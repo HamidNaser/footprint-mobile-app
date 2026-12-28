@@ -6,6 +6,10 @@
  * first), and the answers on the card itself: Yes · Not now · No on the main list, Yes · No in
  * Maybe later (`onNotNow` omitted). A `familyReasoning` reason has no server text; its sentence is
  * built from `relationship` + `via`. A reason with no text is left out; an empty `reasons` is fine.
+ *
+ * `colours` (086 T021, FR-041; optional): the New frame's panel set (`useFrameColours().panel`).
+ * Given: a 1px `line` edge over the `card` gradient, words in `text`, the answers as pills (12px,
+ * 1px line, card fill, 16px corners) and **Yes** `strong` with white. Absent: today's look.
  */
 
 import React, { memo } from 'react';
@@ -19,6 +23,8 @@ import {
   familyReasoningText,
 } from './suggestionsWording';
 import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { ColourFill, colouredStyles } from '../requests/RequestCard';
 
 const MAX_REASONS = 3;
 
@@ -38,43 +44,48 @@ export function reasonLines(suggestion) {
     .slice(0, MAX_REASONS);
 }
 
-const Answer = ({ label, onPress, primary, testID }) => {
+const Answer = ({ label, onPress, primary, testID, colours, look }) => {
   const styles = useStyles();
   return (
   <TouchableOpacity
-    style={[styles.answer, primary && styles.answerPrimary]}
+    style={look ? [styles.answer, look.pill, primary && look.strong] : [styles.answer, primary && styles.answerPrimary]}
     onPress={onPress}
     accessibilityRole="button"
     testID={testID}
   >
-    <Text style={[styles.answerText, primary && styles.answerTextPrimary]}>{label}</Text>
+    <ColourFill colours={colours} radius={look?.pillRadius} hidden={primary} />
+    <Text style={[styles.answerText, primary && styles.answerTextPrimary, look?.pillText, primary && look?.strongText]}>{label}</Text>
   </TouchableOpacity>
 );
 };
 
-const SuggestionCard = memo(({ suggestion, onYes, onNotNow, onNo }) => {
+const SuggestionCard = memo(({ suggestion, onYes, onNotNow, onNo, colours }) => {
   const styles = useStyles();
+  const { palette } = useLook();
+  const nl = colouredStyles(colours, palette.onPrimary);
+  const answerColours = { colours, look: nl };
   const id = suggestion?.userId;
   const kindLine = cardKindLine(suggestion?.kind, suggestion?.relationship);
   return (
-    <View style={styles.card} testID={`suggestion-card-${id}`}>
+    <View style={[styles.card, nl?.card]} testID={`suggestion-card-${id}`}>
+      <ColourFill colours={colours} radius={nl?.cardRadius} />
       <View style={styles.person}>
         <Avatar src={suggestion?.avatarUrl} name={suggestion?.displayName} size={44} />
         <View style={styles.who}>
-          <Text style={styles.name}>{suggestion?.displayName}</Text>
-          <Text style={styles.kind}>{kindLine}</Text>
+          <Text style={[styles.name, nl?.text]}>{suggestion?.displayName}</Text>
+          <Text style={[styles.kind, nl?.quiet]}>{kindLine}</Text>
         </View>
       </View>
       {reasonLines(suggestion).map((line, i) => (
         // eslint-disable-next-line react/no-array-index-key
-        <Text key={i} style={styles.reason}>{line}</Text>
+        <Text key={i} style={[styles.reason, nl?.quiet]}>{line}</Text>
       ))}
       <View style={styles.answers}>
-        <Answer label={SUGGESTION_YES_TEXT} primary onPress={() => onYes?.(suggestion)} testID={`suggestion-yes-${id}`} />
+        <Answer {...answerColours} label={SUGGESTION_YES_TEXT} primary onPress={() => onYes?.(suggestion)} testID={`suggestion-yes-${id}`} />
         {onNotNow && (
-          <Answer label={SUGGESTION_NOT_NOW_TEXT} onPress={() => onNotNow(suggestion)} testID={`suggestion-not-now-${id}`} />
+          <Answer {...answerColours} label={SUGGESTION_NOT_NOW_TEXT} onPress={() => onNotNow(suggestion)} testID={`suggestion-not-now-${id}`} />
         )}
-        <Answer label={SUGGESTION_NO_TEXT} onPress={() => onNo?.(suggestion)} testID={`suggestion-no-${id}`} />
+        <Answer {...answerColours} label={SUGGESTION_NO_TEXT} onPress={() => onNo?.(suggestion)} testID={`suggestion-no-${id}`} />
       </View>
     </View>
   );

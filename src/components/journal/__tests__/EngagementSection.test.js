@@ -329,3 +329,325 @@ describe('No connection: a note says so (Edge Cases: "showing or changing commen
     expect(findPressableByText(tree, 'Reply')).toBeUndefined();
   });
 });
+
+/**
+ * 086 T005: optional `likeSummary {likes, likedByMe}` and `onSubmitComment(text)`.
+ * The heart still calls `onReact('heart')` to add and `onReact(null)` to remove (unchanged).
+ */
+describe('likeSummary (086)', () => {
+  it('shows "1 reaction" for one like and an empty heart when not liked by me', async () => {
+    const tree = await mount({ likeSummary: { likes: 1, likedByMe: false } });
+    expect(allText(tree)).toContain('1 reaction');
+    expect(allText(tree)).not.toContain('1 reactions');
+    expect(icons(tree, 'heart-outline').length).toBeGreaterThan(0);
+  });
+
+  it('shows "N reactions" and a filled heart when liked by me; tapping asks for removal', async () => {
+    const onReact = jest.fn();
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: true }, onReact });
+    expect(allText(tree)).toContain('3 reactions');
+    expect(icons(tree, 'heart').length).toBeGreaterThan(0);
+    expect(icons(tree, 'heart-outline')).toHaveLength(0);
+    await tap(icons(tree, 'heart')[0]);
+    expect(onReact).toHaveBeenCalledWith(null);
+  });
+
+  it('an empty heart tap adds a heart', async () => {
+    const onReact = jest.fn();
+    const tree = await mount({ likeSummary: { likes: 0, likedByMe: false }, onReact });
+    await tap(icons(tree, 'heart-outline')[0]);
+    expect(onReact).toHaveBeenCalledWith('heart');
+  });
+});
+
+describe('onSubmitComment (086)', () => {
+  const viewAllCount = (tree) => {
+    const m = /"View all ","(\d+)"," responses"/.exec(allText(tree));
+    return m ? Number(m[1]) : null;
+  };
+  const type = async (tree, text) => {
+    const input = tree.root.findByProps({ testID: 'response-input' });
+    await act(async () => { input.props.onChangeText(text); });
+  };
+  const send = (tree) => tap(tree.root.findByProps({ name: 'send' }));
+
+  it('appends the returned comment and clears the box on success', async () => {
+    const saved = { id: 'n1', author: { id: ME, name: 'Mira Sample' }, text: 'Lovely day', createdAt: Date.now() };
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, responses: [otherComment] });
+    await type(tree, 'Lovely day');
+    await send(tree);
+    expect(onSubmitComment).toHaveBeenCalledWith('Lovely day');
+    expect(allText(tree)).toContain('Thank you both!');
+    expect(allText(tree)).toContain('Lovely day');
+    expect(tree.root.findByProps({ testID: 'response-input' }).props.value).toBe('');
+  });
+
+  it('keeps the typed words on failure', async () => {
+    const onSubmitComment = jest.fn().mockRejectedValue(new Error('offline'));
+    const tree = await mount({ onSubmitComment });
+    await type(tree, 'Do not lose me');
+    await send(tree);
+    expect(tree.root.findByProps({ testID: 'response-input' }).props.value).toBe('Do not lose me');
+  });
+
+  it('shows the new comment and raises the count when there are already 5 comments', async () => {
+    const existing = [1, 2, 3, 4, 5].map((i) => ({ id: `e${i}`, author: { id: OTHER, name: 'Sami Sample' }, text: `Old ${i}`, createdAt: Date.now() - i * 1000 }));
+    const saved = { id: 'n1', author: { id: ME, name: 'Mira Sample' }, text: 'Brand new words', createdAt: Date.now() };
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, responses: existing });
+    expect(viewAllCount(tree)).toBe(5);
+    await type(tree, 'Brand new words');
+    await send(tree);
+    expect(allText(tree)).toContain('Brand new words');
+    expect(viewAllCount(tree)).toBe(6);
+  });
+
+  it('with an entryId, shows the new comment and counts it with 5 fetched comments', async () => {
+    const fetched = [1, 2, 3, 4, 5].map((i) => ({ id: `f${i}`, author: { id: OTHER, name: 'Sami Sample' }, text: `Fetched ${i}`, createdAt: Date.now() - i * 1000 }));
+    CommentsApi.getComments.mockResolvedValue(fetched);
+    const saved = { id: 'n2', author: { id: ME, name: 'Mira Sample' }, text: 'Saved via entry', createdAt: Date.now() };
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, entryId: 'entry-1', currentUserId: ME });
+    await type(tree, 'Saved via entry');
+    await send(tree);
+    expect(allText(tree)).toContain('Saved via entry');
+    expect(viewAllCount(tree)).toBe(6);
+  });
+
+  it('shows a comment once when its id also arrives in the fetched list', async () => {
+    const saved = { id: 'n3', author: { id: ME, name: 'Mira Sample' }, text: 'Only once please', createdAt: Date.now() };
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, entryId: 'entry-1', currentUserId: ME });
+    await type(tree, 'Only once please');
+    await send(tree);
+    CommentsApi.getComments.mockResolvedValue([otherComment, saved]);
+    await act(async () => { tree.update(<EngagementSection reactions={{}} isExpanded={false} onSubmitComment={onSubmitComment} entryId="entry-1" currentUserId={ME} />); });
+    await act(async () => { tree.update(<EngagementSection reactions={{}} isExpanded onSubmitComment={onSubmitComment} entryId="entry-1" currentUserId={ME} />); });
+    await flush();
+    expect(allText(tree).split('Only once please').length - 1).toBe(1);
+    expect(tree.root.findAllByProps({ testID: 'comment-row-n3' }).length).toBeGreaterThan(0);
+  });
+
+  it('ignores a second tap while the first comment is still being saved', async () => {
+    let resolveIt;
+    const onSubmitComment = jest.fn().mockImplementation(() => new Promise((r) => { resolveIt = r; }));
+    const tree = await mount({ onSubmitComment });
+    await type(tree, 'Once only');
+    const sendIcon = tree.root.findByProps({ name: 'send' });
+    await tap(sendIcon);
+    await tap(sendIcon);
+    expect(onSubmitComment).toHaveBeenCalledTimes(1);
+    await act(async () => { resolveIt({ id: 'n4', author: { id: ME, name: 'Mira Sample' }, text: 'Once only', createdAt: Date.now() }); });
+    await flush();
+  });
+
+  it('without onSubmitComment still uses onAddResponse and clears at once (as before)', async () => {
+    const onAddResponse = jest.fn();
+    const tree = await mount({ onAddResponse });
+    await type(tree, 'hi');
+    await send(tree);
+    expect(onAddResponse).toHaveBeenCalledWith('hi');
+    expect(tree.root.findByProps({ testID: 'response-input' }).props.value).toBe('');
+  });
+  it('counts a saved comment once when the parent owns the count (commentsCount N -> N+1)', async () => {
+    const saved = { id: 'n9', author: { id: ME, name: 'Mira Sample' }, text: 'Counted once', createdAt: Date.now() };
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const existing = [1, 2, 3, 4, 5].map((i) => ({ id: `e${i}`, author: { id: OTHER, name: 'Sami Sample' }, text: `Old ${i}`, createdAt: Date.now() - i * 1000 }));
+    const el = (n) => <EngagementSection reactions={{}} isExpanded responses={existing} commentsCount={n} onSubmitComment={onSubmitComment} currentUserId={ME} />;
+    let tree;
+    await act(async () => { tree = create(el(5)); });
+    await flush();
+    expect(viewAllCount(tree)).toBe(5);
+    await type(tree, 'Counted once');
+    await send(tree);
+    await act(async () => { tree.update(el(6)); });
+    await flush();
+    expect(viewAllCount(tree)).toBe(6);
+  });
+});
+
+/**
+ * 086 final review, Important 1: a comment just saved through `onSubmitComment` is drawn as the
+ * reader's own row with trash and pencil, so both must act on it: a delete takes it off and lowers
+ * the count (and tells the parent through `onCommentDeleted`), an edit shows the new words.
+ */
+describe('a just-posted comment can be deleted and edited (086)', () => {
+  const viewAllCount = (tree) => {
+    const m = /"View all ","(\d+)"," responses"/.exec(allText(tree));
+    return m ? Number(m[1]) : null;
+  };
+  const type = async (tree, text) => {
+    const input = tree.root.findByProps({ testID: 'response-input' });
+    await act(async () => { input.props.onChangeText(text); });
+  };
+  const send = (tree) => tap(tree.root.findByProps({ name: 'send' }));
+  const fetched = () => [1, 2, 3, 4, 5].map((i) => ({ id: `f${i}`, author: { id: OTHER, name: 'Sami Sample' }, text: `Fetched ${i}`, createdAt: Date.now() - i * 1000 }));
+  const saved = { id: 'p1', author: { id: ME, name: 'Mira Sample' }, text: 'Posted words', createdAt: Date.now() };
+
+  const post = async (props) => {
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, entryId: 'entry-1', currentUserId: ME, ...props });
+    await type(tree, 'Posted words');
+    await send(tree);
+    return tree;
+  };
+  const deleteRow = async (tree, id) => {
+    await tap(tree.root.findByProps({ testID: `comment-delete-${id}` }));
+    await tap(findPressableByTextIn(row(tree, id), 'Yes'));
+  };
+
+  it('post, then delete: the comment is gone, the count drops and the parent is told', async () => {
+    CommentsApi.getComments.mockResolvedValue(fetched());
+    CommentsApi.deleteComment.mockResolvedValue(undefined);
+    const onCommentDeleted = jest.fn();
+    const tree = await post({ onCommentDeleted });
+    expect(viewAllCount(tree)).toBe(6);
+    await deleteRow(tree, 'p1');
+    expect(CommentsApi.deleteComment).toHaveBeenCalledWith('entry-1', 'p1');
+    expect(allText(tree)).not.toContain('Posted words');
+    expect(tree.root.findAllByProps({ testID: 'comment-row-p1' })).toHaveLength(0);
+    expect(viewAllCount(tree)).toBe(5);
+    expect(onCommentDeleted).toHaveBeenCalledTimes(1);
+    expect(onCommentDeleted).toHaveBeenCalledWith('p1');
+  });
+
+  it('post, then edit: the new words are shown', async () => {
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    CommentsApi.editComment.mockResolvedValue({ ...saved, text: 'Better words' });
+    const tree = await post();
+    await tap(tree.root.findByProps({ testID: 'comment-edit-p1' }));
+    const input = textInputsWithTestId(tree, 'comment-edit-input-p1')[0];
+    await act(async () => { input.props.onChangeText('Better words'); });
+    await tap(findPressableByTextIn(row(tree, 'p1'), 'Save'));
+    expect(allText(tree)).toContain('Better words');
+    expect(allText(tree)).not.toContain('Posted words');
+  });
+
+  it('while the list is still loading, a posted comment can still be deleted', async () => {
+    CommentsApi.getComments.mockReturnValue(new Promise(() => {}));
+    CommentsApi.deleteComment.mockResolvedValue(undefined);
+    const tree = await post();
+    expect(allText(tree)).toContain('Posted words');
+    await deleteRow(tree, 'p1');
+    expect(allText(tree)).not.toContain('Posted words');
+    expect(tree.root.findAllByProps({ testID: 'comment-row-p1' })).toHaveLength(0);
+  });
+
+  it('deleting a fetched comment tells the parent too', async () => {
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    CommentsApi.deleteComment.mockResolvedValue(undefined);
+    const onCommentDeleted = jest.fn();
+    const tree = await mount({ entryId: 'entry-1', currentUserId: ME, isOwnMemory: true, onCommentDeleted });
+    await deleteRow(tree, 'c2');
+    expect(onCommentDeleted).toHaveBeenCalledWith('c2');
+  });
+});
+
+/**
+ * 086 final review, Important 2 (FR-044) and 3 (FR-039): with `likeSummary` (the New Home card)
+ * the row is the heart and comment icons, then "N reactions" at 11, in the colours the card hands
+ * down (`panelColours`), and every icon button has a name and a touch area of at least 44.
+ */
+describe('the New engagement row (086 FR-039, FR-044)', () => {
+  const PANEL = { text: '#123456', strong: '#654321' };
+  const flatStyle = (style) => {
+    if (!style) return {};
+    if (Array.isArray(style)) return style.reduce((acc, s) => ({ ...acc, ...flatStyle(s) }), {});
+    return style;
+  };
+  const isTouchable = (n) => typeof n.props?.onPress === 'function' && typeof n.type !== 'string';
+  /** Width/height a touchable reaches, with its hitSlop. */
+  const reach = (n) => {
+    const st = flatStyle(n.props.style);
+    const pad = st.padding || 0;
+    const slop = n.props.hitSlop || {};
+    const w = (st.minWidth || st.width || 0) || (20 + 2 * pad);
+    const h = (st.minHeight || st.height || 0) || (20 + 2 * pad);
+    return {
+      w: Math.max(w, st.minWidth || 0) + (slop.left || 0) + (slop.right || 0),
+      h: Math.max(h, st.minHeight || 0) + (slop.top || 0) + (slop.bottom || 0),
+    };
+  };
+  const reactionsText = (tree) => tree.root.findAll((n) => n.type === 'Text' && [].concat(n.props.children).join('') === '3 reactions')[0];
+
+  it('draws the heart and comment icons first, then "N reactions"', async () => {
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: false }, isExpanded: false, panelColours: PANEL });
+    const json = allText(tree);
+    const heartAt = tree.root.findAll((n) => n.props?.name === 'heart-outline')[0];
+    const words = reactionsText(tree);
+    expect(heartAt).toBeTruthy();
+    expect(words).toBeTruthy();
+    // Document order: the heart (and the comment icon) come before the words.
+    const order = [];
+    const walk = (n) => {
+      if (!n || typeof n === 'string') return;
+      if (n.props?.name === 'heart-outline' || n.props?.name === 'chatbubble-outline') order.push(n.props.name);
+      if (n === words) order.push('words');
+      (n.children || []).forEach(walk);
+    };
+    walk(tree.root);
+    expect(order.indexOf('heart-outline')).toBeLessThan(order.indexOf('words'));
+    expect(order.indexOf('chatbubble-outline')).toBeLessThan(order.indexOf('words'));
+    expect(json).toContain('3 reactions');
+  });
+
+  it('"N reactions" is 11px in the panel text colour', async () => {
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: false }, isExpanded: false, panelColours: PANEL });
+    const style = flatStyle(reactionsText(tree).props.style);
+    expect(style.fontSize).toBe(11);
+    expect(style.color).toBe(PANEL.text);
+    const outline = tree.root.findAll((n) => n.props?.name === 'heart-outline' && typeof n.type !== 'string')[0];
+    expect(outline.props.color).toBe(PANEL.text);
+  });
+
+  it('the heart and comment buttons have names and reach 44', async () => {
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: false }, isExpanded: false, panelColours: PANEL });
+    const heart = pressableAncestor(icons(tree, 'heart-outline')[0]);
+    const comment = pressableAncestor(icons(tree, 'chatbubble-outline')[0]);
+    expect(heart.props.accessibilityLabel).toBe('Heart');
+    expect(comment.props.accessibilityLabel).toBe('Comments');
+    for (const b of [heart, comment]) {
+      expect(b.props.accessibilityRole).toBe('button');
+      expect(reach(b).w).toBeGreaterThanOrEqual(44);
+      expect(reach(b).h).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it('a filled heart is named for removing it', async () => {
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: true }, isExpanded: false, panelColours: PANEL });
+    expect(pressableAncestor(icons(tree, 'heart')[0]).props.accessibilityLabel).toBe('Remove heart');
+  });
+
+  it('with onSubmitComment, the send, pencil and trash buttons have names and reach 44', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment]);
+    const onSubmitComment = jest.fn();
+    const tree = await mount({ likeSummary: { likes: 0, likedByMe: false }, onSubmitComment, entryId: 'entry-1', currentUserId: ME });
+    const input = tree.root.findByProps({ testID: 'response-input' });
+    await act(async () => { input.props.onChangeText('words'); });
+    const send = pressableAncestor(tree.root.findByProps({ name: 'send' }));
+    const pencil = tree.root.findAll((n) => n.props.testID === 'comment-edit-c1' && isTouchable(n))[0];
+    const trash = tree.root.findAll((n) => n.props.testID === 'comment-delete-c1' && isTouchable(n))[0];
+    expect(send.props.accessibilityLabel).toBe('Send');
+    expect(pencil.props.accessibilityLabel).toBe('Edit comment');
+    expect(trash.props.accessibilityLabel).toBe('Delete comment');
+    expect(reach(send).w).toBeGreaterThanOrEqual(44);
+    expect(reach(send).h).toBeGreaterThanOrEqual(44);
+    for (const b of [pencil, trash]) {
+      const st = flatStyle(b.props.style);
+      const slop = b.props.hitSlop || {};
+      expect(14 + (slop.left || 0) + (slop.right || 0)).toBeGreaterThanOrEqual(44);
+      expect(14 + (slop.top || 0) + (slop.bottom || 0)).toBeGreaterThanOrEqual(44);
+      expect(st).toBeTruthy();
+    }
+  });
+
+  it('without likeSummary the row is today\'s (counts first, 14px)', async () => {
+    const tree = await mount({ reactions: { heart: [{ id: 'x', name: 'X' }] }, isExpanded: false });
+    const count = tree.root.findAll((n) => n.type === 'Text' && [].concat(n.props.children).join('') === '1')[0];
+    expect(flatStyle(count.props.style).fontSize).toBe(14);
+    const heart = pressableAncestor(icons(tree, 'heart-outline')[0]);
+    expect(heart.props.accessibilityLabel).toBeUndefined();
+  });
+});

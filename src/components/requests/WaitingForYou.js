@@ -17,6 +17,10 @@
  * its own, so `onAnswerQuestion` is the caller's (Home, by way of `SuggestionsView`) -- its own
  * card leaves "pending" on its own once `useMemoryQuestionsSummary` re-reads, which it does on
  * `notifyWaitingChanged` as well as on mount.
+ *
+ * `colours` (086 T021, FR-041; optional): the New frame's panel set, passed to every
+ * `RequestCard` and `MemoryQuestionCard`; the heading takes its `text`, the notes and failure
+ * lines its `text` at 75%. Absent: today's look. Links (Try again, See all) keep today's colour.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,14 +34,16 @@ import { checkInvitation } from './blockRules';
 import ConfirmedNote from './ConfirmedNote';
 import { RETRY_BUTTON, WAITING_FOR_YOU_TITLE, WAITING_LOAD_FAILED_TEXT, seeAll, waitingForYouHeading, willBeAskedToAgree } from './requestsWording';
 import { makeStyles } from '../../theme/makeStyles';
+import { colouredStyles } from './RequestCard';
 
 // How many of each source's own cards show inline before "See all" -- the same "newest two" shape
 // 039 already uses for the Users side, carried over to the Hub side so neither source crowds the
 // other off Home.
 const INLINE_LIMIT = 2;
 
-export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion }) {
+export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion, colours }) {
   const styles = useStyles();
+  const nl = colouredStyles(colours);
   const [summary, setSummary] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -176,10 +182,10 @@ export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion 
   if (showPlainTitle) {
     return (
       <View style={styles.container} testID="waiting-for-you-failed">
-        <Text style={styles.title}>{WAITING_FOR_YOU_TITLE}</Text>
+        <Text style={[styles.title, nl?.text]}>{WAITING_FOR_YOU_TITLE}</Text>
         {usersFailed && (
           <>
-            <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+            <Text style={[styles.failedText, nl?.quiet]}>{WAITING_LOAD_FAILED_TEXT}</Text>
             <TouchableOpacity onPress={() => load()} accessibilityRole="button" testID="waiting-for-you-retry">
               <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
             </TouchableOpacity>
@@ -187,7 +193,7 @@ export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion 
         )}
         {hubFailed && (
           <>
-            <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+            <Text style={[styles.failedText, nl?.quiet]}>{WAITING_LOAD_FAILED_TEXT}</Text>
             <TouchableOpacity onPress={hub.refresh} accessibilityRole="button" testID="waiting-for-you-hub-retry">
               <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
             </TouchableOpacity>
@@ -203,9 +209,9 @@ export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion 
         <ConfirmedNote key={note.linkId} note={note} onDismiss={dismiss} />
       ))}
       {agreeNotes.map((n) => (
-        <Text key={n.id} style={styles.agree} testID={`request-agree-${n.id}`}>{willBeAskedToAgree(n.name)}</Text>
+        <Text key={n.id} style={[styles.agree, nl?.quiet]} testID={`request-agree-${n.id}`}>{willBeAskedToAgree(n.name)}</Text>
       ))}
-      {hasHeading && <Text style={styles.title}>{waitingForYouHeading(combinedCount)}</Text>}
+      {hasHeading && <Text style={[styles.title, nl?.text]}>{waitingForYouHeading(combinedCount)}</Text>}
       {userCards.map((item) => (
         <RequestCard
           key={item.id}
@@ -219,6 +225,7 @@ export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion 
           onBlock={item.type === 'counter_question' ? undefined : () => blockSender(item)}
           blockFailed={blockFailedId === item.id}
           checkInvitation={() => checkInvitation(accessToken)}
+          colours={colours}
         />
       ))}
       {hubCards.map((item) => (
@@ -229,11 +236,12 @@ export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion 
           failed={hub.failedId === item.id}
           onAnswer={onAnswerQuestion}
           onNotNow={() => hub.sayNotNow(item)}
+          colours={colours}
         />
       ))}
       {usersFailed && (
         <View testID="waiting-for-you-failed">
-          <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+          <Text style={[styles.failedText, nl?.quiet]}>{WAITING_LOAD_FAILED_TEXT}</Text>
           <TouchableOpacity onPress={() => load()} accessibilityRole="button" testID="waiting-for-you-retry">
             <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
           </TouchableOpacity>
@@ -241,7 +249,7 @@ export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion 
       )}
       {hubFailed && (
         <View testID="waiting-for-you-hub-failed">
-          <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+          <Text style={[styles.failedText, nl?.quiet]}>{WAITING_LOAD_FAILED_TEXT}</Text>
           <TouchableOpacity onPress={hub.refresh} accessibilityRole="button" testID="waiting-for-you-hub-retry">
             <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
           </TouchableOpacity>

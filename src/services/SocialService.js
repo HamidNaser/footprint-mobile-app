@@ -310,6 +310,11 @@ export function adaptEntry(entry) {
       : null,
     contentBlocks: (entry.contentBlocks || []).map(adaptBlock),
     reactions: {},
+    // The server's like count and whether the viewer liked it; zero and false when absent.
+    likeSummary: {
+      likes: entry.reactions?.likes ?? 0,
+      likedByMe: entry.reactions?.likedByMe === true,
+    },
     responses: [],
     responsesCount: entry.commentsCount || 0,
     author: {
