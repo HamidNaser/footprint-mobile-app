@@ -98,3 +98,36 @@ describe('useStoryBacklog -- written on this phone', () => {
     expect(ref.current.count).toBe(2);
   });
 });
+
+describe('useStoryBacklog -- the same list object between reads (090 final review)', () => {
+  function mountWithRerender() {
+    const ref = { current: undefined };
+    function Probe() { ref.current = useStoryBacklog(); return null; }
+    let root;
+    act(() => { root = renderer.create(<Probe tick={0} />); });
+    const rerender = (tick) => act(() => { root.update(<Probe tick={tick} />); });
+    return { ref, rerender };
+  }
+
+  it('gives the same data object on a re-render with no new read, while a written memory is listed', async () => {
+    storyBacklogSession.markWritten('a');
+    getStoryBacklog.mockResolvedValue(response());
+    const { ref, rerender } = mountWithRerender();
+    await flush();
+    const first = ref.current.data;
+    rerender(1);
+    expect(ref.current.data).toBe(first);
+    expect(ref.current.data.places[0].memories.map((m) => m.entryId)).toEqual(['b']);
+  });
+
+  it('still leaves out a memory written after the read, on the next render', async () => {
+    getStoryBacklog.mockResolvedValue(response());
+    const { ref, rerender } = mountWithRerender();
+    await flush();
+    expect(ref.current.count).toBe(3);
+    storyBacklogSession.markWritten('b');
+    rerender(1);
+    expect(ref.current.data.places[0].memories.map((m) => m.entryId)).toEqual(['a']);
+    expect(ref.current.count).toBe(2);
+  });
+});

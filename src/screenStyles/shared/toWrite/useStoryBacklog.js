@@ -17,7 +17,7 @@
  *   waiting; never 0.
  * - `retry()` and `reload()` both re-read; `retry` is for the error state's Try again button.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { getStoryBacklog } from '../../../api/StoryBacklogApi';
 import { storyBacklogSession } from '../../../services/storyBacklogSession';
@@ -45,6 +45,24 @@ function withoutWritten(data) {
   if (left === 0 && skipped.length === (data.skipped ?? []).length) return { data, count: data.count };
   const n = data.count;
   return { data: { ...data, places, skipped }, count: Number.isFinite(n) ? n - left : n };
+}
+
+/**
+ * The ids in `data` (places and skipped) written on this phone, as one string: what
+ * `withoutWritten` depends on besides `data` itself. The written set can grow without a new read,
+ * so this is taken on every render; it allocates only for ids actually written.
+ */
+function writtenSignature(data) {
+  const isWritten = storyBacklogSession.isWritten;
+  if (!data || typeof isWritten !== 'function') return '';
+  let signature = '';
+  const visit = (m) => {
+    if (isWritten(m?.entryId)) signature += `${m.entryId}
+`;
+  };
+  for (const place of data.places ?? []) (place?.memories ?? []).forEach(visit);
+  (data.skipped ?? []).forEach(visit);
+  return signature;
 }
 
 export function useStoryBacklog(navigation) {
@@ -91,9 +109,13 @@ export function useStoryBacklog(navigation) {
     };
   }, [navigation, read]);
 
-  // Recomputed on every render (every read and focus re-read renders), so a memory written since
-  // the last read is left out as soon as the list is next shown.
-  const shown = withoutWritten(state.data);
+  // A memory written since the last read is left out as soon as the list is next shown: the
+  // signature is taken on every render. The filtered list is rebuilt only when the read or the
+  // written ids it lists change, so a re-render hands back the same `data` (ToWriteList memoises
+  // its tree on it).
+  const signature = writtenSignature(state.data);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `signature` stands for the written set.
+  const shown = useMemo(() => withoutWritten(state.data), [state.data, signature]);
   const n = shown.count;
   return {
     status: state.status,
