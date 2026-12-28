@@ -61,6 +61,10 @@ export async function wipeLocalAccount({ logout }) {
   // so the generic `@footprint/*` sweep below cannot reach it -- cleared directly here, and
   // again (harmlessly) by the normal `logout` step's own call.
   await step('secureTokens', () => SecureTokenStore.clearTokens());
+  // LocationAskState's `locationAsk.asked`/`locationAsk.enabled` (098) use the generic
+  // `@footprint/` prefix precisely so they are cleared here for free, with the other stored
+  // keys, rather than needing their own step -- see LocationAskState.js's own key comment,
+  // and AccountWipe.test.js for the pinning test.
   await step('asyncStorage', async () => {
     const keys = await AsyncStorage.getAllKeys();
     const mine = keys.filter(
