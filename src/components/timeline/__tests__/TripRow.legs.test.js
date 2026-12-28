@@ -141,15 +141,62 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
     expect(texts(tree)).toContain('Trip to Chicago and St. Louis');
   });
 
-  it('never shows a blank title, even if the title field is somehow empty (SC-007, defensive)', () => {
+  it('falls back to the event\'s own title when trip.title is empty (SC-007, defensive, tier 1)', () => {
+    // `event.title` ('Lisbon', the fixture's default) is still non-empty here, so this exercises
+    // only the first fallback tier (`timelineTripToText(trip.title || event?.title)`) -- never
+    // the trip's own date-range fallback. See the two tests below for the deeper tiers.
     const tree = mount({
       highlight: highlight({ trip: tripWithLegs({ title: '', titleIsDates: false }) }),
     });
 
-    const title = tree.root.findByProps({ testID: 'trip-row' });
-    expect(title).toBeTruthy();
-    expect(texts(tree).some((t) => t.trim().length > 0 && /\d{4}|Trip/i.test(t))).toBe(true);
-    // No empty-string title text node.
+    expect(texts(tree)).toContain('Trip to Lisbon');
+    expect(texts(tree)).not.toContain('');
+  });
+
+  it('falls back to the trip\'s own date range when both trip.title and event.title are empty (SC-007, defensive, tier 2)', () => {
+    const tree = mount({
+      highlight: highlight({
+        event: { type: 'trip', title: '', date: '2019-06-01', precision: 'day' },
+        trip: tripWithLegs({ title: '', titleIsDates: false, start: '2027-03-03', end: '2027-03-07' }),
+      }),
+    });
+
+    // `timelineTripToText('')` is '' (both title sources empty), so `tripTitleText` must reach
+    // `tripDateRangeFallback` -- built from the trip's own `start`/`end`, formatted the same way
+    // `formatMomentDate` always has, never the server's own "Trip, 3 to 7 March" wording (that
+    // path is `titleIsDates`-only, exercised separately below).
+    expect(texts(tree)).toContain('Trip, 3 Mar 2027 – 7 Mar 2027');
+    expect(texts(tree)).not.toContain('');
+  });
+
+  it('falls back to the literal "Trip" when every title and date source is empty (SC-007, defensive, tier 3)', () => {
+    const tree = mount({
+      highlight: highlight({
+        event: { type: 'trip', title: '', date: '', precision: 'day' },
+        trip: tripWithLegs({ title: '', titleIsDates: false, start: '', end: '' }),
+      }),
+    });
+
+    // Every upstream tier is empty: `trip.title`, `event.title`, and `trip.start`/`trip.end` --
+    // the fallback chain's own last resort, `TIMELINE_REASON_CHIP_LABELS.trip`, must still leave
+    // a non-blank title.
+    expect(texts(tree)).toContain('Trip');
+    expect(texts(tree)).not.toContain('');
+  });
+
+  it('reaches the trip\'s own date-range fallback directly when titleIsDates is true and trip.title is empty (SC-007, defensive)', () => {
+    // The `titleIsDates` branch checks `trip.title || tripDateRangeFallback(trip) || ...` --
+    // `tripDateRangeFallback` before `event.title` -- so this must produce the date range even
+    // though `event.title` ('Lisbon', the fixture's default) is still non-empty and would win if
+    // the order were reversed.
+    const tree = mount({
+      highlight: highlight({
+        trip: tripWithLegs({ title: '', titleIsDates: true, start: '2027-03-03', end: '2027-03-07' }),
+      }),
+    });
+
+    expect(texts(tree)).toContain('Trip, 3 Mar 2027 – 7 Mar 2027');
+    expect(texts(tree).some((t) => t.includes('Trip to'))).toBe(false);
     expect(texts(tree)).not.toContain('');
   });
 
