@@ -641,6 +641,32 @@ describe('entry cards', () => {
   });
 });
 
+// 090 final review: the framed cards sit 10 in from each screen edge on New, as the approved
+// picture, New Home's list and the preview do; Classic's feed keeps no side padding.
+const feedList = (tree) =>
+  tree.root.findAll(
+    (n) => typeof n.type !== 'string' && StyleSheet.flatten(n.props.contentContainerStyle)?.paddingBottom === 120,
+  )[0];
+
+describe('entry cards: the side inset', () => {
+  it('is 10 on each side with newLook', async () => {
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(makeLook());
+    const style = StyleSheet.flatten(feedList(tree).props.contentContainerStyle);
+    expect(style.paddingHorizontal).toBe(10);
+    expect(style.paddingTop).toBe(8);
+  });
+
+  it('is none without newLook', async () => {
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(undefined);
+    const style = StyleSheet.flatten(feedList(tree).props.contentContainerStyle);
+    expect(style.paddingHorizontal).toBeUndefined();
+    expect(style.paddingLeft).toBeUndefined();
+    expect(style.paddingRight).toBeUndefined();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 090 T005: the two tabs inside JournalScreen (FR-003, FR-006, FR-016)
 // ---------------------------------------------------------------------------

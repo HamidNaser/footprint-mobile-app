@@ -534,6 +534,12 @@ const newAreaStyles = {
   hidden: { flex: 1, display: 'none' },
 };
 
+/**
+ * 090 final review (FR-019): on New the framed cards sit 10 in from each screen edge, as the
+ * approved picture, New Home's list and the preview have them. Classic's feed has no side padding.
+ */
+const NEW_FEED_INSET = { paddingHorizontal: 10 };
+
 /** 090 T004: the touch area around the New header's cloud button (32 + 6 + 6 = 44, FR-022). */
 const NEW_HEADER_SLOP = { top: 6, bottom: 6, left: 6, right: 6 };
 
@@ -568,6 +574,11 @@ export default function JournalScreen({ navigation, route, newLook }) {
       ? { text: newColours.panel.text, muted: newColours.te?.quiet ?? newColours.panel.text, background: newColours.transparent }
       : null),
     [isNew, newColours],
+  );
+  // The feed's content style: Classic's exactly, plus the side inset on New (one object per look).
+  const feedContentStyle = useMemo(
+    () => (isNew ? [styles.feedContent, NEW_FEED_INSET] : styles.feedContent),
+    [isNew, styles.feedContent],
   );
   // Auth context for user info
   const { user: authUser, isAuthenticated } = useAuth();
@@ -2917,7 +2928,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
               stickyHeaderIndices={displayRows ? displayRows.stickyIndices : undefined}
               onViewableItemsChanged={onViewableItemsChanged}
               onScrollToIndexFailed={handleScrollToIndexFailed}
-              contentContainerStyle={styles.feedContent}
+              contentContainerStyle={feedContentStyle}
               showsVerticalScrollIndicator={false}
               refreshControl={
                 <RefreshControl
