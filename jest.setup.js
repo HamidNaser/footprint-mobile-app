@@ -327,3 +327,21 @@ jest.mock('expo-secure-store', () => {
     isAvailableAsync: jest.fn(async () => true),
   };
 }, { virtual: true });
+
+/**
+ * 090 T011: expo-media-library, by default.
+ *
+ * Registering the New Journal makes `screenStyles/registry` import `JournalScreen` and so
+ * `MediaPicker`, which imports this package; its real source fails to load under Jest ("Super
+ * expression must either be null or a function"). Settings, the navigator and the New screens'
+ * suites all import the registry, so the default lives here rather than in sixteen files. A suite
+ * that drives the library declares its own `jest.mock('expo-media-library', ...)`, and that wins.
+ */
+jest.mock('expo-media-library', () => ({
+  requestPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
+  getPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
+  getAssetInfoAsync: jest.fn().mockResolvedValue({}),
+  getAssetsAsync: jest.fn().mockResolvedValue({ assets: [] }),
+  MediaType: { photo: 'photo', video: 'video' },
+  SortBy: { creationTime: 'creationTime' },
+}));
