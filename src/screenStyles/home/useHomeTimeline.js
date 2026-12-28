@@ -18,7 +18,9 @@
  *   `loadOlder` again is the Try again.
  * - **Focus** (FR-013, R2): every focus after the first re-reads the index and every window
  *   already loaded, then swaps the whole list at once -- no loading state, so deletions vanish
- *   and the scroll position holds. A failed refresh keeps what is shown. The focus callback
+ *   and the scroll position holds. A failed refresh keeps what is shown. A heart or comment
+ *   (`update`) made while it is in flight is laid over its answer, and older windows loaded
+ *   meanwhile are read on to, so neither is undone when it lands. The focus callback
  *   depends only on a stable function, never on result or error state (see `HomeScreen.js`:
  *   a callback keyed on state re-runs on every change while focused, a retry storm).
  * - **Nobody to ask about**: an empty list of ids makes no request at all -- the look-ups refuse
@@ -83,22 +85,41 @@ async function loadWindow(token, authorIds, { from, to }) {
 }
 
 /**
- * The index and its windows, newest first, read back until `untilFrom` is covered (or only the
- * newest window when there is no `untilFrom`). Throws on any failure: never a partial feed.
+ * `feed` read on, window by window, until `untilFrom` is covered (or only its newest window when
+ * there is no `untilFrom`). Throws on any failure: never a partial feed.
  */
-async function readFeed(token, authorIds, untilFrom) {
-  const calendar = await getCalendar(token, authorIds);
-  const windows = planTimelineWindows(calendar?.days);
-  let entries = EMPTY;
-  let loaded = 0;
+async function readOn(token, feed, untilFrom) {
+  const { authorIds, windows } = feed;
+  let { entries, loaded } = feed;
   while (loaded < windows.length) {
+    if (loaded > 0 && (!untilFrom || windows[loaded - 1].from <= untilFrom)) break;
     // eslint-disable-next-line no-await-in-loop
     const got = await loadWindow(token, authorIds, windows[loaded]);
     entries = merged(entries, got);
     loaded += 1;
-    if (!untilFrom || windows[loaded - 1].from <= untilFrom) break;
   }
   return { authorIds, windows, loaded, entries };
+}
+
+/** The index and its windows, newest first, read back until `untilFrom` is covered. */
+async function readFeed(token, authorIds, untilFrom) {
+  const calendar = await getCalendar(token, authorIds);
+  const windows = planTimelineWindows(calendar?.days);
+  return readOn(token, { authorIds, windows, loaded: 0, entries: EMPTY }, untilFrom);
+}
+
+/** The oldest `from` a feed has loaded, or null with nothing loaded. */
+function oldestFrom(feed) {
+  return feed.loaded > 0 ? feed.windows[feed.loaded - 1].from : null;
+}
+
+/** `entries` with each memory's recorded changes (a Map of serverId to change) laid over it. */
+function withChanges(entries, changes) {
+  if (changes.size === 0) return entries;
+  return entries.map((item) => {
+    const change = item && changes.get(item.serverId);
+    return change ? { ...item, ...change } : item;
+  });
 }
 
 export function useHomeTimeline(authorIds) {
@@ -120,6 +141,12 @@ export function useHomeTimeline(authorIds) {
   const epochRef = useRef(0);
   const refreshSeqRef = useRef(0);
   const loadingOlderRef = useRef(false);
+  /**
+   * Changes made with `update` while a focus refresh is in flight, by serverId: the refresh read
+   * the server before them, so they are laid over its answer when it lands (FR-008).
+   */
+  const refreshingRef = useRef(false);
+  const pendingChangesRef = useRef(new Map());
 
   const commitFeed = useCallback((feed) => {
     setState({
@@ -138,6 +165,8 @@ export function useHomeTimeline(authorIds) {
     const epoch = epochRef.current;
     feedRef.current = null;
     loadingOlderRef.current = false;
+    refreshingRef.current = false;
+    pendingChangesRef.current = new Map();
     const people = idsRef.current;
 
     if (people.length === 0) {
@@ -207,15 +236,32 @@ export function useHomeTimeline(authorIds) {
     const epoch = epochRef.current;
     refreshSeqRef.current += 1;
     const seq = refreshSeqRef.current;
-    const untilFrom = feed.loaded > 0 ? feed.windows[feed.loaded - 1].from : null;
+    const current = () => epoch === epochRef.current && seq === refreshSeqRef.current;
+    refreshingRef.current = true;
     try {
-      const next = await readFeed(tokenRef.current, feed.authorIds, untilFrom);
-      if (epoch !== epochRef.current || seq !== refreshSeqRef.current) return;
+      let next = await readFeed(tokenRef.current, feed.authorIds, oldestFrom(feed));
+      // Older windows loaded with `loadOlder` meanwhile: read on to them too, so the list never
+      // shrinks under the reader.
+      for (;;) {
+        if (!current()) return;
+        const want = feedRef.current === feed ? oldestFrom(feed) : null;
+        const covered = next.loaded >= next.windows.length
+          || !want || oldestFrom(next) <= want;
+        if (covered) break;
+        // eslint-disable-next-line no-await-in-loop
+        next = await readOn(tokenRef.current, next, want);
+      }
+      next.entries = withChanges(next.entries, pendingChangesRef.current);
       feedRef.current = next;
       loadingOlderRef.current = false;
       commitFeed(next);
     } catch (error) {
       // Kept as shown: the list on screen is still a whole answer, only an older one.
+    } finally {
+      if (current()) {
+        refreshingRef.current = false;
+        pendingChangesRef.current = new Map();
+      }
     }
   }, [commitFeed, loadFresh]);
 
@@ -230,6 +276,10 @@ export function useHomeTimeline(authorIds) {
     const entries = feed.entries.slice();
     entries[at] = { ...current, ...change };
     feed.entries = entries;
+    if (refreshingRef.current) {
+      const changes = pendingChangesRef.current;
+      changes.set(serverId, { ...changes.get(serverId), ...change });
+    }
     setState((previous) => ({ ...previous, entries }));
   }, []);
 

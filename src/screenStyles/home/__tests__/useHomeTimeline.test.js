@@ -370,6 +370,80 @@ describe('useHomeTimeline', () => {
     expect(latest.entries[0].likeSummary).toEqual({ likes: 1, likedByMe: true });
   });
 
+  it('a heart or comment made while a focus refresh is in flight is still there when it lands', async () => {
+    getCalendar.mockResolvedValue(TWO_WINDOW_DAYS);
+    periodTable({
+      '2026-12-20|month': [
+        entry('n1', '2026-12-20', 10, { likeSummary: { likes: 0, likedByMe: false }, commentsCount: 0 }),
+        entry('n2', '2026-12-20', 20),
+      ],
+    });
+    await mount(['a']);
+    await focus();
+
+    // The refresh reads the server before the heart is sent: its copy has no heart.
+    let releaseCalendar;
+    getCalendar.mockImplementation(() => new Promise((resolve) => {
+      releaseCalendar = () => resolve(TWO_WINDOW_DAYS);
+    }));
+    await focus();
+
+    await act(async () => {
+      latest.update('n1', { likeSummary: { likes: 1, likedByMe: true } });
+      latest.update('n1', (e) => ({ commentsCount: e.commentsCount + 1 }));
+    });
+    expect(latest.entries[1].likeSummary).toEqual({ likes: 1, likedByMe: true });
+
+    await act(async () => {
+      releaseCalendar();
+    });
+    await flush();
+    expect(latest.entries.map((e) => e.serverId)).toEqual(['n2', 'n1']);
+    expect(latest.entries[1].likeSummary).toEqual({ likes: 1, likedByMe: true });
+    expect(latest.entries[1].commentsCount).toBe(1);
+
+    // Once landed, the patch is not applied again over a later server copy.
+    getCalendar.mockResolvedValue(TWO_WINDOW_DAYS);
+    periodTable({
+      '2026-12-20|month': [
+        entry('n1', '2026-12-20', 10, { likeSummary: { likes: 0, likedByMe: false }, commentsCount: 0 }),
+        entry('n2', '2026-12-20', 20),
+      ],
+    });
+    await focus();
+    expect(latest.entries[1].likeSummary).toEqual({ likes: 0, likedByMe: false });
+    expect(latest.entries[1].commentsCount).toBe(0);
+  });
+
+  it('an older window loaded while a focus refresh is in flight is not undone when it lands', async () => {
+    getCalendar.mockResolvedValue(TWO_WINDOW_DAYS);
+    periodTable({
+      '2026-12-20|month': [entry('n1', '2026-12-20', 10)],
+      '2026-06-01|month': [entry('o1', '2026-06-01', 5)],
+    });
+    await mount(['a']);
+    await focus();
+
+    let releaseCalendar;
+    getCalendar.mockImplementation(() => new Promise((resolve) => {
+      releaseCalendar = () => resolve(TWO_WINDOW_DAYS);
+    }));
+    await focus();
+
+    await act(async () => {
+      latest.loadOlder();
+    });
+    await flush();
+    expect(latest.entries.map((e) => e.serverId)).toEqual(['n1', 'o1']);
+
+    await act(async () => {
+      releaseCalendar();
+    });
+    await flush();
+    expect(latest.entries.map((e) => e.serverId)).toEqual(['n1', 'o1']);
+    expect(latest.hasOlder).toBe(false);
+  });
+
   it('a new list of people loads afresh and drops the old answer', async () => {
     getCalendar.mockResolvedValue(TWO_WINDOW_DAYS);
     periodTable({ '2026-12-20|month': [entry('n1', '2026-12-20', 10)] });
