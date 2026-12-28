@@ -50,6 +50,12 @@ describe('New Home wording', () => {
     expect(wording.homeShowButton(50)).toBe('Show 50 people');
   });
 
+  it('the three tabs, For You first (FR-002)', () => {
+    expect(wording.HOME_TABS.map((t) => [t.id, t.label])).toEqual([
+      ['foryou', 'For You'], ['suggestions', 'Suggestions'], ['towrite', 'To write'],
+    ]);
+  });
+
   it('To write intro (FR-024)', () => {
     expect(wording.HOME_TO_WRITE_INTRO).toBe('Tap a memory to write its story.');
   });
