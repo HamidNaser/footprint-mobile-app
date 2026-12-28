@@ -113,7 +113,10 @@ function nextAfter(current) {
     (typeof current === 'object' && current?.date ? { entryId: currentId, date: current.date } : null);
 
   const candidates = list.filter(
-    (memory) => memory.entryId !== currentId && !done.has(memory.entryId),
+    // `written` too (090 final review): `start()` clears `done` on every re-read, and the server
+    // keeps listing a memory written here until its words sync.
+    (memory) =>
+      memory.entryId !== currentId && !done.has(memory.entryId) && !written.has(memory.entryId),
   );
   if (candidates.length === 0) return null;
   if (!anchor) return candidates[0];
