@@ -26,6 +26,12 @@ jest.mock('../../../services/LocationService', () => ({
     extractLocationFromExif: jest.fn(() => null),
   },
 }));
+// 098 T015: this suite is about the narrator line, not location -- stub the ask-once call so a
+// new-entry render here never reaches the real LocationAskState (its own file's tests cover it).
+jest.mock('../../../services/LocationAskState', () => ({
+  __esModule: true,
+  default: { askOnce: jest.fn(async () => {}) },
+}));
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';

@@ -134,6 +134,7 @@ import CaptureDraftStore, {
   draftIdentity,
 } from '../../services/CaptureDraftStore';
 import CaptureLocation from '../../services/CaptureLocation';
+import LocationAskState from '../../services/LocationAskState';
 import { JournalService } from '../../services/JournalService';
 import { SettingsService } from '../../services/SettingsService';
 import { useAuth } from '../../context/AuthContext';
@@ -1014,6 +1015,14 @@ export default function CaptureScreen({ route, navigation }) {
    */
   useEffect(() => {
     if (isEditMode) return undefined;
+
+    // 098 T015 (FR-001, Acceptance Scenario 1/5): ask the phone's own permission box once, as
+    // this new (non-edit) capture session starts -- never for Edit, since this effect already
+    // returned above for that case. `askOnce` is itself the once-ever gate (already asked, the
+    // Settings switch off, or the system permission already settled all resolve to a no-op
+    // inside it), so nothing here needs to re-check any of that, and nothing here renders a
+    // card, banner or modal of the app's own for it.
+    void LocationAskState.askOnce(true);
 
     let cancelled = false;
     (async () => {

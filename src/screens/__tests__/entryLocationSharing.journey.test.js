@@ -193,6 +193,13 @@ jest.mock('../../services/LocationService', () => ({
     extractLocationFromExif: jest.fn(() => null),
   },
 }));
+// 098 T015: this journey is about sharing an already-known location, not the permission ask --
+// stub it so a new-entry render here never reaches the real LocationAskState (its own file's
+// tests cover it; `JournalComposeModal.ask.test.js` covers that the screen calls it).
+jest.mock('../../services/LocationAskState', () => ({
+  __esModule: true,
+  default: { askOnce: jest.fn(async () => {}) },
+}));
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';

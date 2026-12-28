@@ -34,6 +34,7 @@ import { VideoThumbnail } from '../media/VideoThumbnail';
 import { LocationPicker, LocationDisplay } from '../map/LocationPicker';
 import { geographyFromAddress } from '../../utils/locationGeography';
 import LocationService from '../../services/LocationService';
+import LocationAskState from '../../services/LocationAskState';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { withLocation } from '../../services/CaptureLocation';
 import {
@@ -380,6 +381,15 @@ export const JournalComposeModal = ({
   // photo/video still overrides with its own EXIF coordinate at save time.
   useEffect(() => {
     if (!visible || entry) return;
+
+    // 098 T015 (FR-001, Acceptance Scenario 1/5): ask the phone's own permission box once, as
+    // this new entry opens -- never for an entry being edited, since this effect already
+    // returned above for that case. `askOnce` is itself the once-ever gate (already asked, the
+    // Settings switch off, or the system permission already settled all resolve to a no-op
+    // inside it), so nothing here needs to re-check any of that, and nothing here renders a
+    // card, banner or modal of the app's own for it.
+    void LocationAskState.askOnce(true);
+
     let cancelled = false;
 
     (async () => {

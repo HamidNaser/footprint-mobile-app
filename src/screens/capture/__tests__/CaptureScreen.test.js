@@ -693,6 +693,14 @@ jest.mock('react-native-safe-area-context', () => {
   };
 });
 
+// 098 T015: this suite is about capture mechanics, not the location permission ask -- stub it so
+// a new-session mount here never reaches the real LocationAskState (its own file's tests cover
+// it; `CaptureScreen.ask.test.js` covers that this screen calls it).
+jest.mock('../../../services/LocationAskState', () => ({
+  __esModule: true,
+  default: { askOnce: jest.fn(async () => {}) },
+}));
+
 import CaptureDraftStore from '../../../services/CaptureDraftStore';
 import { JournalService } from '../../../services/JournalService';
 import { SyncQueue } from '../../../sync/SyncQueue';
