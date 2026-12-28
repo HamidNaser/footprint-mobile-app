@@ -33,3 +33,12 @@ export const LOCATION_GUESS_ONLY_YOU_TEXT = 'Only you can see this guess';
 export const LOCATION_GUESS_CONFIRM_LABEL = 'Confirm place';
 export const LOCATION_GUESS_CHANGE_LABEL = 'Change place';
 export const LOCATION_GUESS_REMOVE_LABEL = 'Remove place';
+
+// 098 T030 (FR-011, FR-017): `TripRow`'s own legs toggle and each leg's own line -- "the way" is
+// the spec's own word for this (`specs/098-trip-locations-phone/spec.md`'s primary story: "can
+// be opened to show the way: on the way, in Chicago, on the way back"), so the toggle control
+// reuses it rather than the contract's internal term "legs".
+export const TIMELINE_TRIP_SHOW_WAY_TEXT = 'Show the way';
+export const TIMELINE_TRIP_HIDE_WAY_TEXT = 'Hide the way';
+export const TIMELINE_TRIP_LEG_WAY_THERE_TEXT = 'On the way';
+export const TIMELINE_TRIP_LEG_WAY_BACK_TEXT = 'On the way back';

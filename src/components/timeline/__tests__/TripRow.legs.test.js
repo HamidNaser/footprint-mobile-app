@@ -1,0 +1,205 @@
+/**
+ * 098 T029: `TripRow` opens to show its legs in time order (FR-011), a dated title shows as
+ * written (FR-017), and a guessed leg is marked for its author only (Acceptance Scenario 2) --
+ * on top of the pre-existing row this file's own sibling suite (`TripRow.test.js`, 033 T017)
+ * already covers for Hide. See Task 15's own report for the rulings this file exercises: legs
+ * are sorted defensively by `from` (the contract does not promise server order), a leg is only
+ * ever marked guessed from an explicit per-leg field (never inferred from `entryIds`), and the
+ * legs toggle is a control that sits beside the row rather than inside it, so it never disturbs
+ * the row's own pre-existing `onPress` (FR-008's focus wiring, `HighlightList.js`).
+ *
+ * `LifelineApi` is mocked wholesale, the same way `TripRow.test.js` already does -- importing
+ * the real module reaches `ApiClient.js` -> `@react-native-async-storage`, which cannot load
+ * under jest.
+ */
+jest.mock('../../../api/LifelineApi', () => ({
+  setTimelineMark: jest.fn(),
+  clearTimelineMark: jest.fn(),
+  hideTrip: jest.fn(),
+  unhideTrip: jest.fn(),
+  dismissCandidate: jest.fn(),
+  restoreCandidate: jest.fn(),
+}));
+
+jest.mock('../../media/DerivativeImage', () => {
+  const R = require('react');
+  return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
+});
+
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+import { Text, View } from 'react-native';
+import TripRow from '../TripRow';
+import { TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT } from '../timelineWording';
+import { LOCATION_GUESS_WORD, LOCATION_GUESS_ONLY_YOU_TEXT } from '../tripLocationWording';
+
+function textOf(node) {
+  const children = Array.isArray(node.props.children) ? node.props.children.flat(3) : [node.props.children];
+  return children.filter((c) => typeof c === 'string' || typeof c === 'number').join('');
+}
+
+function texts(tree) {
+  return tree.root.findAllByType(Text).map(textOf);
+}
+
+// A testID predicate alone also matches the same testID forwarded onto the underlying host
+// node (the same pitfall `TimelineScreen.memory.test.js` already documents), so every lookup
+// below filters by component type first, the same way that file's own FR-008/FR-018 tests do.
+function viewsByTestID(tree, testID) {
+  return tree.root.findAllByType(View).filter((n) => n.props.testID === testID);
+}
+
+function textsByTestID(tree, testID) {
+  return tree.root.findAllByType(Text).filter((n) => n.props.testID === testID);
+}
+
+function mount(props) {
+  let tree;
+  act(() => {
+    tree = create(<TripRow {...props} />);
+  });
+  return tree;
+}
+
+function tap(tree, testID) {
+  act(() => {
+    tree.root.findByProps({ testID }).props.onPress();
+  });
+}
+
+const highlight = (overrides) => ({
+  event: { type: 'trip', title: 'Lisbon', date: '2019-06-01', precision: 'day' },
+  tripMembers: [],
+  reason: { kind: 'trip', dismissKey: 'trip:2019-06-01' },
+  ...overrides,
+});
+
+// A trip whose legs arrive out of server order on purpose -- the contract makes no promise of
+// order, so the component must sort defensively by `from` rather than trusting array position.
+const tripWithLegs = (overrides) => ({
+  title: 'Chicago and St. Louis',
+  titleIsDates: false,
+  start: '2027-03-03',
+  end: '2027-03-07',
+  legs: [
+    { city: 'St. Louis', role: 'way_back', from: '2027-03-07', to: '2027-03-07', entryIds: ['e3'] },
+    { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2'] },
+    { city: 'St. Louis', role: 'way_there', from: '2027-03-03', to: '2027-03-03', entryIds: ['e1'] },
+  ],
+  ...overrides,
+});
+
+describe('TripRow legs (098 T029/T030, FR-011)', () => {
+  it('has no legs toggle at all when the trip carries no legs (no `trip` object -- back-compat)', () => {
+    const tree = mount({ highlight: highlight() });
+
+    expect(tree.root.findAllByProps({ testID: 'trip-row-legs-toggle' })).toHaveLength(0);
+    expect(texts(tree)).toContain('Trip to Lisbon');
+  });
+
+  it('opens the legs in time order on one tap, and closes them again on a second tap (SC-006, Acceptance Scenario 1)', () => {
+    const tree = mount({ highlight: highlight({ trip: tripWithLegs() }) });
+
+    expect(viewsByTestID(tree, 'trip-row-legs')).toHaveLength(0);
+
+    tap(tree, 'trip-row-legs-toggle');
+
+    const legTexts = textsByTestID(tree, 'trip-row-leg-text').map(textOf);
+    expect(legTexts).toEqual([
+      'On the way · St. Louis',
+      'Chicago',
+      'On the way back · St. Louis',
+    ]);
+
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(viewsByTestID(tree, 'trip-row-legs')).toHaveLength(0);
+  });
+
+  it('leaves home entries out -- the legs shown are exactly the server\'s own legs array, nothing added', () => {
+    const tree = mount({ highlight: highlight({ trip: tripWithLegs() }) });
+
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(viewsByTestID(tree, 'trip-row-leg')).toHaveLength(3);
+  });
+
+  it('reads a dated title exactly as written, never "Trip to" (FR-017)', () => {
+    const tree = mount({
+      highlight: highlight({
+        trip: tripWithLegs({ title: 'Trip, 3 to 7 March', titleIsDates: true }),
+      }),
+    });
+
+    expect(texts(tree)).toContain('Trip, 3 to 7 March');
+    expect(texts(tree).some((t) => t.includes('Trip to Trip, 3 to 7 March'))).toBe(false);
+  });
+
+  it('reads a place title the normal "Trip to" way when titleIsDates is false', () => {
+    const tree = mount({ highlight: highlight({ trip: tripWithLegs() }) });
+
+    expect(texts(tree)).toContain('Trip to Chicago and St. Louis');
+  });
+
+  it('never shows a blank title, even if the title field is somehow empty (SC-007, defensive)', () => {
+    const tree = mount({
+      highlight: highlight({ trip: tripWithLegs({ title: '', titleIsDates: false }) }),
+    });
+
+    const title = tree.root.findByProps({ testID: 'trip-row' });
+    expect(title).toBeTruthy();
+    expect(texts(tree).some((t) => t.trim().length > 0 && /\d{4}|Trip/i.test(t))).toBe(true);
+    // No empty-string title text node.
+    expect(texts(tree)).not.toContain('');
+  });
+
+  it('marks a leg placed by guess, for its author, with the same "only you" wording the guess row uses (Acceptance Scenario 2)', () => {
+    const tree = mount({
+      highlight: highlight({
+        trip: tripWithLegs({
+          legs: [
+            { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2'], locationGuess: true },
+          ],
+        }),
+      }),
+      isOwnTimeline: true,
+    });
+
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(texts(tree).some((t) => t.includes(LOCATION_GUESS_WORD))).toBe(true);
+    expect(texts(tree)).toContain(LOCATION_GUESS_ONLY_YOU_TEXT);
+  });
+
+  it('shows no guess mark on a leg that carries none', () => {
+    const tree = mount({ highlight: highlight({ trip: tripWithLegs() }), isOwnTimeline: true });
+
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-leg-guess')).toHaveLength(0);
+    expect(texts(tree)).not.toContain(LOCATION_GUESS_ONLY_YOU_TEXT);
+  });
+
+  it('keeps the legs toggle and the row\'s own onPress fully independent -- tapping the toggle never calls onPress, and tapping the row never touches the legs state', () => {
+    const onPress = jest.fn();
+    const tree = mount({ highlight: highlight({ trip: tripWithLegs() }), onPress });
+
+    tap(tree, 'trip-row-legs-toggle');
+    expect(onPress).not.toHaveBeenCalled();
+    expect(viewsByTestID(tree, 'trip-row-legs')).toHaveLength(1);
+
+    tap(tree, 'trip-row');
+    expect(onPress).toHaveBeenCalledTimes(1);
+    // The row's own tap is still exactly the focus wiring it always was -- it does not close
+    // the legs a separate tap just opened.
+    expect(viewsByTestID(tree, 'trip-row-legs')).toHaveLength(1);
+  });
+
+  it('still carries Hide on a trip that also has legs -- FR-013 keeps working alongside FR-011', () => {
+    const tree = mount({ highlight: highlight({ trip: tripWithLegs() }), isOwnTimeline: true });
+
+    expect(texts(tree)).toContain(TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT);
+    tap(tree, 'trip-row-legs-toggle');
+    expect(texts(tree)).toContain(TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT);
+  });
+});
