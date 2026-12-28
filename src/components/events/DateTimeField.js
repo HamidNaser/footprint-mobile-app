@@ -7,7 +7,8 @@
  *
  * Props:
  *   value: Date            — current value
- *   onChange: (Date) => {} — called with the chosen day, the rest of `value`'s Date unchanged
+ *   onChange: (Date) => {} — called with the chosen day, as a plain local-midnight Date (there
+ *                            is no time-of-day left to preserve)
  *   accent?: string        — theme color
  */
 
