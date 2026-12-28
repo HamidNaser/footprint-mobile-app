@@ -19,6 +19,15 @@ jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: 'white', palette: require('../../../theme/palettes').palettes.white }),
 }));
 jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
+// T015: the slide-out tests draw Choose people inside; its reads never answer here.
+jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ accessToken: 'tok' }) }));
+jest.mock('../../../services/HomeService', () => ({ getConnections: () => new Promise(() => {}) }));
+jest.mock('@expo/vector-icons', () => {
+  const ReactLib = require('react');
+  const { Text: T } = require('react-native');
+  const Icon = ({ name, color }) => ReactLib.createElement(T, { style: { color } }, name ?? '');
+  return { Ionicons: Icon };
+});
 
 const { FilterSheet } = require('../FilterSheet');
 const { palettes } = require('../../../theme/palettes');
@@ -175,5 +184,49 @@ describe('what tapping does (FR-015)', () => {
     expect(p.onChoosePeople).toHaveBeenCalledTimes(1);
     expect(p.onPick).not.toHaveBeenCalled();
     expect(p.onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('sliding out after Choose people (T015 carried fix)', () => {
+  // The real Modal keeps drawing its content while it slides out; the test Modal draws nothing once
+  // hidden, so here it always draws its children, as the phone does during the slide.
+  const { View } = require('react-native');
+  let renderSpy;
+  beforeEach(() => {
+    renderSpy = jest.spyOn(Modal.prototype, 'render').mockImplementation(function drawAlways() {
+      return React.createElement(View, { testID: 'modal-probe' }, this.props.children);
+    });
+  });
+  afterEach(() => { renderSpy.mockRestore(); });
+
+  const tallProps = (over = {}) => props({ choosing: true, chosen: [], onBack: jest.fn(), onApplyChosen: jest.fn(), ...over });
+
+  it('closing from Choose people keeps the tall content while hidden, not the short options', async () => {
+    const p = tallProps();
+    await mount(p);
+    expect(all('filter-row-everyone')).toHaveLength(0);
+    const tallHeight = flat(host('filter-sheet').props.style).height;
+    expect(tallHeight).toBeGreaterThan(0);
+    // The screen closes: visible false and, as panel is 'closed', choosing false too.
+    await act(async () => { tree.update(<FilterSheet {...p} visible={false} choosing={false} />); });
+    expect(all('filter-row-everyone')).toHaveLength(0);
+    expect(flat(host('filter-sheet').props.style).height).toBe(tallHeight);
+  });
+
+  it('opening again shows the options (short), as the screen asks', async () => {
+    const p = tallProps();
+    await mount(p);
+    await act(async () => { tree.update(<FilterSheet {...p} visible={false} choosing={false} />); });
+    await act(async () => { tree.update(<FilterSheet {...p} visible choosing={false} />); });
+    expect(all('filter-row-everyone')).toHaveLength(1);
+    expect(flat(host('filter-sheet').props.style).height).toBeUndefined();
+  });
+
+  it('closing from the options stays short while hidden', async () => {
+    const p = props({ choosing: false });
+    await mount(p);
+    await act(async () => { tree.update(<FilterSheet {...p} visible={false} />); });
+    expect(all('filter-row-everyone')).toHaveLength(1);
+    expect(flat(host('filter-sheet').props.style).height).toBeUndefined();
   });
 });

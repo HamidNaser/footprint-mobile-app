@@ -17,9 +17,13 @@
  * `onBack` (its back arrow, to the options) and `onApplyChosen(list)` (its bottom button). The dim
  * and Android Back still call `onClose`, so they keep the previous choice.
  *
+ * T015: while hidden (sliding out) the panel keeps the content and height it last showed, so
+ * closing from Choose people never flickers back to the short options; `choosing` is read only while
+ * `visible`. `onApplyChosen(list, namesById)` also hands back the chosen people's grid names.
+ *
  * Colours: `useFrameColours()` (page, panel) inline; dim and grab bar from the palette.
  */
-import React from 'react';
+import React, { useRef } from 'react';
 import { Modal, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -65,6 +69,9 @@ export function FilterSheet({
   const { page, panel } = useFrameColours();
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
+  const lastChoosing = useRef(choosing);
+  if (visible) lastChoosing.current = choosing;
+  const tall = visible ? choosing : lastChoosing.current;
   const iconColour = panel.text;
   const rowStyle = [layout.row, { borderTopColor: panel.line }];
 
@@ -89,13 +96,13 @@ export function FilterSheet({
           style={[
             layout.panel,
             { backgroundColor: page, paddingBottom: 12 + insets.bottom },
-            choosing ? { height: screenHeight * TALL } : null,
+            tall ? { height: screenHeight * TALL } : null,
           ]}
         >
           <View style={layout.grabRow}>
             <View testID="filter-sheet-grab" style={[layout.grab, { backgroundColor: palette.sheetHandle }]} />
           </View>
-          {choosing ? (
+          {tall ? (
             <ChoosePeople chosen={chosen} onApply={onApplyChosen} onBack={onBack} />
           ) : (
             <>

@@ -7,7 +7,9 @@
  * through the frame's `InitialsCircle`; a 3px strong ring and a 17px ✓ disc at lower right when
  * chosen; first name 10px; memory count 11px muted; 12px row / 4px column gaps), then "Up to 50
  * people" after a 51st tap, and the bottom button (`showButtonText`) that hands the working copy to
- * `onApply`.
+ * `onApply(ids, namesById)`: T015 adds the names the grid shows for those of them in it (first
+ * names, "Sam L." when shared), so the tag above the list never reads "Unknown". Someone chosen who
+ * is not in the grid, or a grid not yet ready, gives no name for them.
  *
  * **Working copy.** Starts as `chosen` each time the panel opens (this component mounts then); taps
  * and Clear change only it. Only the bottom button hands it back, so every other close (back arrow,
@@ -124,10 +126,13 @@ function Failure({ colours, onRetry }) {
 }
 
 /** The grid itself, once the connections are known. */
-function PeopleGrid({ lists, working, onToggle }) {
+function PeopleGrid({ lists, working, onToggle, onPeople }) {
   const { palette } = useLook();
   const { page, panel: colours, transparent } = useFrameColours();
   const { status, people, retry } = usePeopleSummaries(lists);
+  useEffect(() => {
+    if (status === 'ready') onPeople(people);
+  }, [status, people, onPeople]);
 
   if (status === 'error') return <Failure colours={colours} onRetry={retry} />;
   if (status !== 'ready') return <Spinner colours={colours} />;
@@ -183,6 +188,16 @@ export function ChoosePeople({ chosen, onApply, onBack }) {
   const connections = useConnectionLists();
   const [working, setWorking] = useState(() => [...(chosen ?? [])]);
   const [limitReached, setLimitReached] = useState(false);
+  /** id -> the name the grid shows, once the grid is ready. */
+  const labels = useRef({});
+  const rememberPeople = useCallback((people) => {
+    labels.current = Object.fromEntries((people ?? []).map((p) => [p.id, p.label]));
+  }, []);
+  const apply = () => {
+    const names = {};
+    working.forEach((id) => { if (labels.current[id]) names[id] = labels.current[id]; });
+    onApply(working, names);
+  };
 
   const toggle = useCallback((id) => {
     const next = toggleChosen(working, id);
@@ -198,7 +213,7 @@ export function ChoosePeople({ chosen, onApply, onBack }) {
   let body;
   if (connections.status === 'error') body = <Failure colours={colours} onRetry={connections.retry} />;
   else if (connections.status !== 'ready') body = <Spinner colours={colours} />;
-  else body = <PeopleGrid lists={connections.lists} working={working} onToggle={toggle} />;
+  else body = <PeopleGrid lists={connections.lists} working={working} onToggle={toggle} onPeople={rememberPeople} />;
 
   return (
     <View testID="choose-people" style={layout.root}>
@@ -236,7 +251,7 @@ export function ChoosePeople({ chosen, onApply, onBack }) {
       ) : null}
       <Pressable
         testID="choose-show"
-        onPress={() => onApply(working)}
+        onPress={apply}
         accessibilityRole="button"
         accessibilityLabel={showButtonText(working.length)}
         style={[layout.show, { backgroundColor: colours.strong }]}

@@ -20,8 +20,8 @@
  * - **Coming back to Home** (FR-013): every focus after the first re-reads people and events;
  *   `useHomeTimeline` re-reads the newest memories on focus itself. While people are re-read the
  *   last ready people for the same chip stay shown, so the list keeps its place and is not
- *   reloaded from nothing; a failure still replaces it. The focus callback depends only on the
- *   two stable retry functions, never on result or error state (see `HomeScreen.js`).
+ *   reloaded from nothing; a failure still replaces it. The focus callback never changes (it calls
+ *   the re-reads through a ref), never keyed on result or error state (see `HomeScreen.js`).
  *
  * State (data-model.md): `tab`, `option` (everyone | family | friends | favorites), `chosen` (account
  * ids, set only by Choose people's bottom button) and `panel` (closed | options | choose).
@@ -35,17 +35,39 @@
  * **Choose people** (T014, FR-017 to FR-019): "Choose people ›" makes the same panel tall
  * (`panel: 'choose'`, `ChoosePeople` inside `FilterSheet`). Its back arrow returns to the options;
  * its bottom button sets `chosen` to the working copy and closes; the dim and Android Back close and
- * keep the previous choice. Narrowing the list to the chosen people and their tag is T015's.
+ * keep the previous choice. The bottom button also hands back the chosen people's grid names
+ * (T015), kept in `names` with the choice, so the people tag never reads "Unknown".
+ *
+ * **Applying it** (T015, FR-016, FR-020 to FR-022, FR-035; data-model *Memory authors*):
+ * - Nobody chosen: the option people's memories, exactly as before. With people chosen the screen
+ *   reads the connections (and, for Favorites, the favourites) itself through the calls
+ *   `useHomeBook` uses, and the memories are `memoryAuthors`: the chosen people inside the
+ *   option's **uncapped** set, the reader left out, so a person past the first 50 still shows.
+ *   While that set is read: the spinner, and no memories are asked for. It cannot be read:
+ *   "Couldn't load your family and friends" with Try again (fails closed, never a guess). It is
+ *   re-read on every return to Home, the list kept meanwhile.
+ * - Events always follow the OPTION's people and chip, never the chosen people (FR-012, R3).
+ * - Chosen people with nothing under the filter (nobody of them in the option, which reads no
+ *   calendar at all, or no memories from them): "Nothing from the people you chose" above the
+ *   list; the events stay.
+ * - `Tags` above the list, on For You only, under the answered note: the option ("Family ✕") and
+ *   the chosen people; tapping one removes it (option → Everyone; people → nobody chosen).
+ * - Filter, choice and names live in this component's state: kept across the three tabs and while
+ *   Home stays mounted, never saved (FR-022).
+ *
+ * **People that fail** are never shown again from before: a failure forgets the last ready people,
+ * so Try again shows the spinner, not the old list (fails closed).
  *
  * No date bar, calendar, day swipe, chips, faces row or story card (FR-033). The round add button is the navigator's, hidden on New Home (FR-004).
  *
  * Colours: `useFrameColours().panel`, inline; every Text sets its colour.
  */
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { useAuth } from '../../context/AuthContext';
+import { getConnections, getFavourites } from '../../services/HomeService';
 import { useHomeBook } from '../../hooks/useHomeBook';
 import { useHomeEvents } from '../../hooks/useHomeEvents';
 import { useWaitingCount } from '../../hooks/useWaitingCount';
@@ -59,12 +81,49 @@ import { useFrameColours } from '../frame/useFrameColours';
 import { ForYouList } from './ForYouList';
 import { useHomeTimeline } from './useHomeTimeline';
 import { FilterSheet } from './FilterSheet';
+import { Tags } from './Tags';
+import { filterTags, memoryAuthors } from './filterModel';
 import { FilterIcon } from './icons';
-import { HOME_FILTER, HOME_PEOPLE_ERROR, HOME_TABS, HOME_TRY_AGAIN } from './wording';
+import {
+  HOME_FILTER, HOME_NOTHING_FROM_CHOSEN, HOME_PEOPLE_ERROR, HOME_TABS, HOME_TRY_AGAIN,
+} from './wording';
 
 /** Each Filter option as today's chip (FR-016). */
 const OPTION_CHIP = Object.freeze({ everyone: 'all', family: 'family', friends: 'friends', favorites: 'favorites' });
 const NOBODY = Object.freeze([]);
+const NO_NAMES = Object.freeze({});
+const SET_IDLE = Object.freeze({ status: 'idle', lists: null, favourites: null });
+const SET_LOADING = Object.freeze({ status: 'loading', lists: null, favourites: null });
+
+/**
+ * The connections (and the favourites, for Favorites) while anyone is chosen: what
+ * `memoryAuthors` needs for the option's uncapped set. A re-read keeps what is known (no spinner);
+ * a failure is `failed` with nothing, never a part.
+ */
+function useChosenSet(active, option) {
+  const { accessToken } = useAuth();
+  const tokenRef = useRef(accessToken);
+  tokenRef.current = accessToken;
+  const needsFavourites = option === 'favorites';
+  const [state, setState] = useState(SET_IDLE);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!active) {
+      setState(SET_IDLE);
+      return undefined;
+    }
+    let live = true;
+    setState((previous) => (previous.status === 'ready' && (!needsFavourites || previous.favourites) ? previous : SET_LOADING));
+    Promise.all([getConnections(tokenRef.current), needsFavourites ? getFavourites(tokenRef.current) : null])
+      .then(([lists, favourites]) => { if (live) setState({ status: 'ready', lists, favourites }); })
+      .catch(() => { if (live) setState({ status: 'failed', lists: null, favourites: null }); });
+    return () => { live = false; };
+  }, [active, needsFavourites, attempt]);
+
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  return { ...state, reload };
+}
 const renderFilterIcon = ({ color, size, strokeWidth }) => <FilterIcon color={color} size={size} strokeWidth={strokeWidth} />;
 
 const layout = {
@@ -89,6 +148,8 @@ export default function NewHomeScreen({ navigation }) {
   const [tab, setTab] = useState('foryou');
   const [option, setOption] = useState('everyone');
   const [chosen, setChosen] = useState(NOBODY);
+  /** id -> the name Choose people's grid showed, for the people tag. */
+  const [names, setNames] = useState(NO_NAMES);
   const [panel, setPanel] = useState('closed');
   const chip = OPTION_CHIP[option];
   const filterOn = option !== 'everyone' || chosen.length > 0;
@@ -101,10 +162,23 @@ export default function NewHomeScreen({ navigation }) {
   }, []);
   const openChoosePeople = useCallback(() => setPanel('choose'), []);
   const backToOptions = useCallback(() => setPanel('options'), []);
-  const applyChosen = useCallback((next) => {
-    setChosen(Object.freeze([...next]));
+  const applyChosen = useCallback((next, namesById) => {
+    const list = Object.freeze([...next]);
+    setChosen(list);
+    setNames((previous) => {
+      const all = { ...previous, ...(namesById || {}) };
+      return Object.fromEntries(list.filter((id) => all[id]).map((id) => [id, all[id]]));
+    });
     setPanel('closed');
   }, []);
+  const removeTag = useCallback((kind) => {
+    if (kind === 'option') setOption('everyone');
+    else {
+      setChosen(NOBODY);
+      setNames(NO_NAMES);
+    }
+  }, []);
+  const tags = useMemo(() => filterTags({ option, chosen, names }), [option, chosen, names]);
 
   // -------------------------------------------------------------------------
   // The answered-question note (FR-003), as today
@@ -126,6 +200,7 @@ export default function NewHomeScreen({ navigation }) {
   /** The last ready people for a chip: kept on screen while the same chip is re-read on focus. */
   const lastReady = useRef(null);
   if (book.status === 'ready') lastReady.current = { chip, book };
+  if (book.status === 'failed') lastReady.current = null;
   const shown = book.status === 'loading' && lastReady.current?.chip === chip ? lastReady.current.book : book;
 
   const peopleKey = shown.people.map((p) => p.id).join(',');
@@ -134,16 +209,31 @@ export default function NewHomeScreen({ navigation }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [peopleKey],
   );
-  const authorIds = useMemo(() => people.map((p) => p.id), [people]);
+  const optionAuthorIds = useMemo(() => people.map((p) => p.id), [people]);
 
+  // Whose memories: the option people, or the chosen ones inside the option (null = not known yet).
+  const anyChosen = chosen.length > 0;
+  const chosenSet = useChosenSet(anyChosen, option);
+  let authors = optionAuthorIds;
+  if (anyChosen) {
+    authors = chosenSet.status === 'ready'
+      ? memoryAuthors({ lists: chosenSet.lists, option, chosen, favourites: chosenSet.favourites })
+      : null;
+  }
+
+  // Events follow the option only, never the chosen people (FR-012, R3).
   const { events, status: eventsStatus, retry: retryEvents } = useHomeEvents({ people, chip });
-  const timeline = useHomeTimeline(authorIds);
+  const timeline = useHomeTimeline(authors ?? NOBODY);
 
   // -------------------------------------------------------------------------
   // Coming back to Home (FR-013)
   // -------------------------------------------------------------------------
 
-  const retryBook = book.retry;
+  const reloadChosen = chosenSet.reload;
+  // The three re-reads through a ref: the focus callback never changes, so a retry function that is
+  // not stable can never re-run it (a re-read is a state change, which would loop).
+  const reReads = useRef(null);
+  reReads.current = { retryEvents, retryBook: book.retry, reloadChosen };
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -151,9 +241,10 @@ export default function NewHomeScreen({ navigation }) {
         focusedOnce.current = true;
         return;
       }
-      retryEvents();
-      retryBook();
-    }, [retryEvents, retryBook]),
+      reReads.current.retryEvents();
+      reReads.current.retryBook();
+      reReads.current.reloadChosen();
+    }, []),
   );
 
   // -------------------------------------------------------------------------
@@ -161,13 +252,18 @@ export default function NewHomeScreen({ navigation }) {
   // -------------------------------------------------------------------------
 
   const renderForYou = () => {
-    if (shown.status === 'failed') {
+    const chosenFailed = anyChosen && chosenSet.status === 'failed';
+    if (shown.status === 'failed' || chosenFailed) {
+      const tryAgain = () => {
+        if (shown.status === 'failed') shown.retry();
+        if (chosenFailed) reloadChosen();
+      };
       return (
         <View style={layout.failure} testID="new-home-people-failure">
           <Text style={[layout.failureText, { color: colours.text }]}>{HOME_PEOPLE_ERROR}</Text>
           <Pressable
             testID="new-home-people-retry"
-            onPress={() => shown.retry()}
+            onPress={tryAgain}
             accessibilityRole="button"
             accessibilityLabel={HOME_TRY_AGAIN}
             style={[layout.button, { borderColor: colours.line, backgroundColor: colours.card[0] }]}
@@ -177,7 +273,7 @@ export default function NewHomeScreen({ navigation }) {
         </View>
       );
     }
-    if (shown.status !== 'ready') {
+    if (shown.status !== 'ready' || authors === null) {
       return (
         <View style={layout.centred} testID="new-home-loading">
           <ActivityIndicator size="large" color={colours.strong} />
@@ -187,17 +283,26 @@ export default function NewHomeScreen({ navigation }) {
     if (people.length === 0) {
       return <Text style={[layout.note, { color: colours.text }]} testID="new-home-chip-empty">{homeEmptyLineFor(chip)}</Text>;
     }
+    const nothingFromChosen = anyChosen && (authors.length === 0
+      || (timeline.status === 'ready' && timeline.entries.length === 0 && !timeline.hasOlder));
     return (
-      <ForYouList
-        timeline={timeline}
-        events={events}
-        eventsFailed={eventsStatus === 'failed'}
-        onRetryEvents={retryEvents}
-        peopleNote={shown.capped ? homeCappedNoteFor(chip) : null}
-        relationOf={shown.relationOf}
-        navigation={navigation}
-        emptyText={homeEmptyLineFor(chip)}
-      />
+      <>
+        {nothingFromChosen ? (
+          <Text style={[layout.note, { color: colours.text }]} testID="new-home-nothing-chosen">
+            {HOME_NOTHING_FROM_CHOSEN}
+          </Text>
+        ) : null}
+        <ForYouList
+          timeline={timeline}
+          events={events}
+          eventsFailed={eventsStatus === 'failed'}
+          onRetryEvents={retryEvents}
+          peopleNote={shown.capped ? homeCappedNoteFor(chip) : null}
+          relationOf={shown.relationOf}
+          navigation={navigation}
+          emptyText={anyChosen ? null : homeEmptyLineFor(chip)}
+        />
+      </>
     );
   };
 
@@ -214,7 +319,12 @@ export default function NewHomeScreen({ navigation }) {
       </View>
       <MemoryAnsweredNote item={answeredNote.item} onOpen={openAnsweredMemory} onClose={answeredNote.close} />
       <View style={layout.body}>
-        {tab === 'foryou' ? renderForYou() : null}
+        {tab === 'foryou' ? (
+          <>
+            <Tags tags={tags} onRemove={removeTag} />
+            {renderForYou()}
+          </>
+        ) : null}
       </View>
       <FilterSheet
         visible={panel !== 'closed'}

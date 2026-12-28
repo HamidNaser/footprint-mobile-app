@@ -22,6 +22,9 @@ export const HOME_MEMORIES_ERROR = "Couldn't load memories";
 /** FR-035 */
 export const HOME_NOTHING_FROM_CHOSEN = 'Nothing from the people you chose';
 
+/** FR-021, FR-044: a tag's accessible name (not worded in spec.md; T015 assumption). */
+export const homeRemoveTag = (label) => `Remove ${label}`;
+
 /** FR-002: the round button's accessible name. */
 export const HOME_FILTER = 'Filter';
 

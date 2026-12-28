@@ -229,7 +229,23 @@ describe('choosing (FR-018, FR-019, US2-2, US2-3)', () => {
     await press('choose-face-p-1');
     expect(p.onApplyChosen).not.toHaveBeenCalled();
     await press('choose-show');
-    expect(p.onApplyChosen).toHaveBeenCalledWith(['p-3', 'p-1']);
+    // T015 (changed on purpose): the chosen people's names as the grid shows them come with the ids,
+    // so the tag above the list never reads "Unknown".
+    expect(p.onApplyChosen).toHaveBeenCalledWith(['p-3', 'p-1'], { 'p-3': 'Priya', 'p-1': 'Sarah' });
+  });
+
+  it('names come only for chosen people the grid shows; one outside it has no name (T015)', async () => {
+    const p = await mount(props({ chosen: ['gone-1'], chosenCount: 1 }));
+    await press('choose-face-p-2');
+    await press('choose-show');
+    expect(p.onApplyChosen).toHaveBeenCalledWith(['gone-1', 'p-2'], { 'p-2': 'Mahmoud' });
+  });
+
+  it('before the grid is ready the button still applies, with no names (T015)', async () => {
+    mockGetAuthorSummaries.mockReturnValue(new Promise(() => {}));
+    const p = await mount(props({ chosen: ['p-1'], chosenCount: 1 }));
+    await press('choose-show');
+    expect(p.onApplyChosen).toHaveBeenCalledWith(['p-1'], {});
   });
 
   it('closing any other way hands nothing back: back arrow, dim, Android Back', async () => {

@@ -76,6 +76,17 @@ jest.mock('../../../hooks/useAnsweredMemoryNote', () => ({
 }));
 const mockUseHomeTimeline = jest.fn();
 jest.mock('../useHomeTimeline', () => ({ useHomeTimeline: (...args) => mockUseHomeTimeline(...args) }));
+/**
+ * T015: with people chosen the screen reads the connections (and favourites for Favorites) itself,
+ * through the calls `useHomeBook` uses; Choose people reads them and the summaries too.
+ */
+const mockGetConnections = jest.fn();
+const mockGetFavourites = jest.fn();
+jest.mock('../../../services/HomeService', () => ({
+  getConnections: (...a) => mockGetConnections(...a),
+  getFavourites: (...a) => mockGetFavourites(...a),
+}));
+jest.mock('../../../api/AuthorSummaryApi', () => ({ getAuthorSummaries: () => new Promise(() => {}) }));
 
 /** The list and the answered note as probes: their props are what this file reads. */
 jest.mock('../ForYouList', () => {
@@ -110,6 +121,8 @@ const timeline = { status: 'ready', entries: [], hasOlder: false, retry: jest.fn
 const eventsResult = (over = {}) => ({ events: [{ id: 'e-1', date: '2026-12-30' }], status: 'ready', days: [], retry: jest.fn(), ...over });
 const noteResult = (over = {}) => ({ item: null, close: jest.fn(), ...over });
 
+const CONNECTIONS = { self: 'me', family: ['p-1', 'p-2'], friends: ['p-3'], past: [] };
+
 const navigation = { navigate: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}) };
 
 let tree;
@@ -133,6 +146,8 @@ beforeEach(() => {
   mockUseWaitingCount.mockReset().mockReturnValue(null);
   mockUseAnsweredMemoryNote.mockReset().mockReturnValue(noteResult());
   mockUseHomeTimeline.mockReset().mockReturnValue(timeline);
+  mockGetConnections.mockReset().mockResolvedValue(CONNECTIONS);
+  mockGetFavourites.mockReset().mockResolvedValue([]);
 });
 afterEach(() => { act(() => tree?.unmount()); tree = null; });
 
@@ -493,5 +508,228 @@ describe('the Filter button and panel (T013: FR-002, FR-015, FR-016, FR-021, FR-
     // Reopening the Filter starts at the options, not the grid.
     await act(async () => { tabsProps().trailing.onPress(); });
     expect(sheet().choosing).toBe(false);
+  });
+});
+
+describe('applying the filter (T015: FR-016, FR-020 to FR-022, FR-035, FR-038; US2-1, US2-2)', () => {
+  const { FilterSheet } = require('../FilterSheet');
+  const { Tags } = require('../Tags');
+  const tabsProps = () => tree.root.findByType(UnderlineTabs).props;
+  const sheet = () => tree.root.findByType(FilterSheet).props;
+  const timelineIds = () => mockUseHomeTimeline.mock.calls.at(-1)[0];
+  const eventsArgs = () => mockUseHomeEvents.mock.calls.at(-1)[0];
+  const tagTexts = () => tree.root.findAllByType(Tags).flatMap((t) => t.findAllByType(Text))
+    .map((t) => [].concat(t.props.children).join(''));
+  const flush = () => act(async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); });
+  const pick = async (option) => {
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onPick(option); });
+  };
+  const choose = async (ids, names = {}) => {
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onChoosePeople(); });
+    await act(async () => { sheet().onApplyChosen(ids, names); });
+    await flush();
+  };
+
+  it('nobody chosen: the option people\'s memories, no connections read by the screen, no tags', async () => {
+    await mount();
+    expect(timelineIds()).toEqual(['me', 'p-1']);
+    expect(mockGetConnections).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType(Tags)).toHaveLength(1);
+    expect(tagTexts()).toEqual([]);
+  });
+
+  it('two people chosen: only their memories; events stay the option\'s; tag "Sarah, Priya ✕" (US2-2)', async () => {
+    await mount();
+    await choose(['p-1', 'p-3'], { 'p-1': 'Sarah', 'p-3': 'Priya' });
+    expect(mockGetConnections).toHaveBeenCalledWith('tok');
+    expect(timelineIds()).toEqual(['p-1', 'p-3']);
+    expect(eventsArgs().chip).toBe('all');
+    expect(eventsArgs().people.map((p) => p.id)).toEqual(['me', 'p-1']);
+    expect(list()).toHaveLength(1);
+    expect(list()[0].props.events).toEqual(eventsResult().events);
+    expect(tagTexts()).toEqual(['Sarah, Priya ✕']);
+    expect(tabsProps().trailing.active).toBe(true);
+  });
+
+  it('three chosen: the tag reads "3 people ✕"', async () => {
+    await mount();
+    await choose(['p-1', 'p-2', 'p-3']);
+    expect(tagTexts()).toEqual(['3 people ✕']);
+  });
+
+  it('the people tag uses the names handed back, kept when the next choice comes without them', async () => {
+    await mount();
+    await choose(['p-1'], { 'p-1': 'Sarah' });
+    expect(tagTexts()).toEqual(['Sarah ✕']);
+    await choose(['p-1', 'p-2'], { 'p-2': 'Mahmoud' });
+    expect(tagTexts()).toEqual(['Sarah, Mahmoud ✕']);
+    expect(tagTexts().join()).not.toContain('Unknown');
+  });
+
+  it('a chosen person past the first 50 still shows (the option\'s uncapped set)', async () => {
+    const family = Array.from({ length: 60 }, (_, i) => `f-${i}`);
+    mockGetConnections.mockResolvedValue({ self: 'me', family, friends: [], past: [] });
+    await mount();
+    await choose(['f-59', 'me']);
+    expect(timelineIds()).toEqual(['f-59']);
+  });
+
+  it('only chosen people who also pass the option (FR-020)', async () => {
+    mockUseHomeBook.mockImplementation(({ chip }) => readyBook({ people: people(...(chip === 'family' ? ['p-1', 'p-2'] : ['me', 'p-1'])) }));
+    await mount();
+    await pick('family');
+    await choose(['p-1', 'p-3'], { 'p-1': 'Sarah', 'p-3': 'Priya' });
+    expect(timelineIds()).toEqual(['p-1']);
+    expect(eventsArgs().chip).toBe('family');
+    expect(eventsArgs().people.map((p) => p.id)).toEqual(['p-1', 'p-2']);
+    expect(tagTexts()).toEqual(['Family ✕', 'Sarah, Priya ✕']);
+  });
+
+  it('Favorites with people chosen reads the favourites too', async () => {
+    mockGetFavourites.mockResolvedValue(['p-3']);
+    await mount();
+    await pick('favorites');
+    await choose(['p-1', 'p-3']);
+    expect(mockGetFavourites).toHaveBeenCalledWith('tok');
+    expect(timelineIds()).toEqual(['p-3']);
+  });
+
+  it('nobody chosen passes the option: "Nothing from the people you chose", no calendar read, events stay', async () => {
+    await mount();
+    await pick('family');
+    await choose(['p-3'], { 'p-3': 'Priya' });
+    expect(timelineIds()).toEqual([]);
+    expect(texts()).toContain('Nothing from the people you chose');
+    expect(list()).toHaveLength(1);
+    expect(list()[0].props.events).toEqual(eventsResult().events);
+    expect(list()[0].props.emptyText).toBeFalsy();
+  });
+
+  it('chosen people with no memories: "Nothing from the people you chose" (FR-035)', async () => {
+    await mount();
+    await choose(['p-1']);
+    expect(timelineIds()).toEqual(['p-1']);
+    expect(texts()).toContain('Nothing from the people you chose');
+    mockUseHomeTimeline.mockReturnValue({ ...timeline, entries: [{ serverId: 's-1' }] });
+    await act(async () => { tree.update(<NewHomeScreen navigation={navigation} route={{ name: 'HomeMain' }} />); });
+    expect(texts()).not.toContain('Nothing from the people you chose');
+  });
+
+  it('while the chosen people\'s set is read: a spinner and no memories read', async () => {
+    mockGetConnections.mockReturnValue(new Promise(() => {}));
+    await mount();
+    await choose(['p-1'], { 'p-1': 'Sarah' });
+    expect(byTestID('new-home-loading')).toHaveLength(1);
+    expect(list()).toHaveLength(0);
+    expect(timelineIds()).toEqual([]);
+    // The tags are drawn at once, so the choice can be removed whatever is loading.
+    expect(tagTexts()).toEqual(['Sarah ✕']);
+  });
+
+  it('the chosen people\'s set that cannot be read: "Couldn\'t load your family and friends", Try again reads again', async () => {
+    mockGetConnections.mockRejectedValue(new Error('down'));
+    await mount();
+    await choose(['p-1'], { 'p-1': 'Sarah' });
+    expect(list()).toHaveLength(0);
+    expect(timelineIds()).toEqual([]);
+    expect(texts()).toContain("Couldn't load your family and friends");
+    mockGetConnections.mockResolvedValue(CONNECTIONS);
+    const reads = mockGetConnections.mock.calls.length;
+    await press('new-home-people-retry');
+    await flush();
+    expect(mockGetConnections).toHaveBeenCalledTimes(reads + 1);
+    expect(timelineIds()).toEqual(['p-1']);
+    expect(list()).toHaveLength(1);
+  });
+
+  it('coming back to Home re-reads the chosen people\'s set, keeping the list meanwhile', async () => {
+    await mount();
+    await choose(['p-1']);
+    const reads = mockGetConnections.mock.calls.length;
+    mockGetConnections.mockReturnValue(new Promise(() => {}));
+    await act(async () => { mockFocusers.forEach((f) => f()); });
+    expect(mockGetConnections).toHaveBeenCalledTimes(reads + 1);
+    expect(list()).toHaveLength(1);
+    expect(timelineIds()).toEqual(['p-1']);
+  });
+
+  it('tapping the option tag goes back to Everyone; tapping the people tag clears the choice', async () => {
+    await mount();
+    await pick('friends');
+    await choose(['p-3'], { 'p-3': 'Priya' });
+    expect(tagTexts()).toEqual(['Friends ✕', 'Priya ✕']);
+    await press('home-tag-option');
+    expect(mockUseHomeBook).toHaveBeenLastCalledWith({ chip: 'all' });
+    expect(tagTexts()).toEqual(['Priya ✕']);
+    expect(sheet().option).toBe('everyone');
+    await press('home-tag-people');
+    expect(tagTexts()).toEqual([]);
+    expect(sheet().chosen).toEqual([]);
+    expect(timelineIds()).toEqual(['me', 'p-1']);
+    expect(tabsProps().trailing.active).toBe(false);
+  });
+
+  it('tags show on For You only', async () => {
+    await mount();
+    await pick('family');
+    expect(tree.root.findAllByType(Tags)).toHaveLength(1);
+    await press('underline-tab-suggestions');
+    expect(tree.root.findAllByType(Tags)).toHaveLength(0);
+    await press('underline-tab-towrite');
+    expect(tree.root.findAllByType(Tags)).toHaveLength(0);
+  });
+
+  it('tags sit above the list, under the answered note', async () => {
+    await mount();
+    await pick('family');
+    const order = tree.root.findAll((n) => [MemoryAnsweredNote, Tags, ForYouList].includes(n.type)).map((n) => n.type);
+    expect(order).toEqual([MemoryAnsweredNote, Tags, ForYouList]);
+  });
+
+  it('filter and choice are kept across the three tabs (FR-022)', async () => {
+    await mount();
+    await pick('family');
+    await choose(['p-1'], { 'p-1': 'Sarah' });
+    await press('underline-tab-suggestions');
+    await press('underline-tab-towrite');
+    await press('underline-tab-foryou');
+    expect(tagTexts()).toEqual(['Family ✕', 'Sarah ✕']);
+    expect(timelineIds()).toEqual(['p-1']);
+    expect(mockUseHomeBook).toHaveBeenLastCalledWith({ chip: 'family' });
+  });
+
+  it('and are not saved: a new Home starts at Everyone with nobody chosen (FR-022)', async () => {
+    await mount();
+    await pick('family');
+    await choose(['p-1'], { 'p-1': 'Sarah' });
+    act(() => tree.unmount());
+    await mount();
+    expect(tagTexts()).toEqual([]);
+    expect(mockUseHomeBook).toHaveBeenLastCalledWith({ chip: 'all' });
+    expect(tabsProps().trailing.active).toBe(false);
+  });
+});
+
+describe('people that fail are never shown again from before (T015 carried fix, fails closed)', () => {
+  it('after a failure, Try again shows a spinner, not the old people', async () => {
+    const book = readyBook();
+    mockUseHomeBook.mockReturnValue(book);
+    await mount();
+    expect(list()).toHaveLength(1);
+
+    mockUseHomeBook.mockReturnValue({ status: 'failed', failure: 'connections', people: [], capped: false, relationOf, retry: book.retry });
+    await act(async () => { mockFocusers.forEach((f) => f()); });
+    expect(list()).toHaveLength(0);
+    expect(texts()).toContain("Couldn't load your family and friends");
+
+    mockUseHomeBook.mockReturnValue({ status: 'loading', failure: null, people: [], capped: false, relationOf, retry: book.retry });
+    await press('new-home-people-retry');
+    expect(book.retry).toHaveBeenCalled();
+    await act(async () => { tree.update(<NewHomeScreen navigation={navigation} route={{ name: 'HomeMain' }} />); });
+    expect(list()).toHaveLength(0);
+    expect(byTestID('new-home-loading')).toHaveLength(1);
+    expect(mockUseHomeTimeline.mock.calls.at(-1)[0]).toEqual([]);
   });
 });
