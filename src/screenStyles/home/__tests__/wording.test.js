@@ -63,8 +63,8 @@ describe('New Home wording', () => {
     ]);
   });
 
-  it('To write intro (FR-024)', () => {
-    expect(wording.HOME_TO_WRITE_INTRO).toBe('Tap a memory to write its story.');
+  it('has no To write intro of its own: the shared list (ToWriteList) draws it (FR-024)', () => {
+    expect(wording.HOME_TO_WRITE_INTRO).toBeUndefined();
   });
 
   it('contains no word of meaning or feeling', () => {

@@ -1,6 +1,6 @@
 /**
  * 086 T017 -- `useStoryBacklog(navigation)`: the one To write list read, shared by the New phone
- * Home and Journal (FR-028..FR-030). Reads on mount and on every focus, starts the writing session
+ * Home and Journal (FR-028..FR-030). Reads on mount and on every later focus, starts the writing session
  * on every good read, a failed first read is an error, a failed re-read keeps the list.
  */
 jest.mock('../../../../api/StoryBacklogApi', () => ({ getStoryBacklog: jest.fn() }));
@@ -78,10 +78,20 @@ describe('useStoryBacklog', () => {
     getStoryBacklog.mockResolvedValueOnce(response({ count: 4 })).mockResolvedValueOnce(response({ count: 2 }));
     const { ref } = mount(nav);
     await flush();
+    await nav.focus(); // the screen arriving: no second read
     await nav.focus();
     expect(getStoryBacklog).toHaveBeenCalledTimes(2);
     expect(ref.current.count).toBe(2);
     expect(storyBacklogSession.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads once on mount: the first focus (the screen arriving) does not read again', async () => {
+    const nav = makeNav();
+    getStoryBacklog.mockResolvedValue(response());
+    mount(nav);
+    await flush();
+    await nav.focus();
+    expect(getStoryBacklog).toHaveBeenCalledTimes(1);
   });
 
   it('stops listening on unmount', async () => {
@@ -111,6 +121,7 @@ describe('useStoryBacklog', () => {
     getStoryBacklog.mockResolvedValueOnce(data).mockRejectedValueOnce(new Error('503'));
     const { ref } = mount(nav);
     await flush();
+    await nav.focus(); // the screen arriving: no second read
     await nav.focus();
     expect(ref.current.status).toBe('ready');
     expect(ref.current.data).toBe(data);
@@ -124,6 +135,7 @@ describe('useStoryBacklog', () => {
     getStoryBacklog.mockResolvedValueOnce(response()).mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce(response({ count: 1 }));
     const { ref } = mount(nav);
     await flush();
+    await nav.focus(); // the screen arriving: no second read
     await nav.focus();
     await act(async () => { ref.current.reload(); await Promise.resolve(); await Promise.resolve(); });
     expect(ref.current.notice).toBeNull();

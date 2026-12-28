@@ -143,14 +143,15 @@ export const JOURNAL_ENDPOINTS = {
   GET_CHANGES: '/journals/changes',  // Get changes since last sync
 };
 
-/**
- * Feature 046: imported memories still waiting for words, and Skip / Put back
- * (contracts/api.md). The backlog's memory ids are SERVER ids.
- */
+/** Feature 086: one person's memory summary (count and latest), for the New Home's people. */
 export const AUTHOR_SUMMARY_ENDPOINTS = {
   SUMMARY: '/journals/author-summary',
 };
 
+/**
+ * Feature 046: imported memories still waiting for words, and Skip / Put back
+ * (contracts/api.md). The backlog's memory ids are SERVER ids.
+ */
 export const STORY_BACKLOG_ENDPOINTS = {
   BACKLOG: '/journals/story-backlog',
   SKIP: '/journals/entries/:id/story-skip',

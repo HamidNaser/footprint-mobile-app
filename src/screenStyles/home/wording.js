@@ -59,9 +59,6 @@ export const homeShowButton = (count) => {
   return count === 1 ? 'Show 1 person' : `Show ${count} people`;
 };
 
-/** FR-024 */
-export const HOME_TO_WRITE_INTRO = 'Tap a memory to write its story.';
-
 /** FR-002: the three tabs, in order (For You first). */
 export const HOME_TABS = Object.freeze([
   Object.freeze({ id: 'foryou', label: 'For You' }),

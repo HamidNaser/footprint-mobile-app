@@ -4,8 +4,10 @@
  *
  * Returns `{ status: 'loading'|'error'|'ready', data, count, notice, retry, reload }`.
  *
- * - Reads on mount and on every navigation 'focus' (the same pattern as `useStoryBacklogCount`),
- *   so coming back from writing shows the list as it is now (FR-029). `navigation` is optional.
+ * - Reads on mount and on every later navigation 'focus', so coming back from writing shows the
+ *   list as it is now (FR-029). The first 'focus' is the screen arriving, which the mount read
+ *   already covers, so it is skipped (as `useHomeTimeline` does): one read per arrival, not two.
+ *   `navigation` is optional.
  * - Every good read calls `storyBacklogSession.start(data)`, so Next on the writing page works
  *   from the list the person is looking at (as today's StoryBacklogScreen does).
  * - A failed first read is `status: 'error'` -- never "nothing left". A failed re-read keeps the
@@ -49,10 +51,18 @@ export function useStoryBacklog(navigation) {
     return read();
   }, [read]);
 
+  const focusedOnceRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
     read();
-    const unsubscribe = navigation?.addListener?.('focus', read);
+    const onFocus = () => {
+      if (!focusedOnceRef.current) {
+        focusedOnceRef.current = true;
+        return;
+      }
+      read();
+    };
+    const unsubscribe = navigation?.addListener?.('focus', onFocus);
     return () => {
       mountedRef.current = false;
       if (typeof unsubscribe === 'function') unsubscribe();

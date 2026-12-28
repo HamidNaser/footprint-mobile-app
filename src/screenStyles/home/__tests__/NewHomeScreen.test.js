@@ -200,7 +200,7 @@ describe('the Home stub (084 phone-plug-in.md)', () => {
     expect(getStackRoutes('home')).toEqual([]);
   });
 
-  it('has a stand-in Preview (until T023) that draws without a navigator or requests', async () => {
+  it('has a Preview (the picker card) that draws the three tabs without a navigator or requests', async () => {
     expect(typeof home.Preview).toBe('function');
     await act(async () => { tree = renderer.create(<home.Preview width={74} height={104} />); });
     expect(tree.root.findAllByType(NewPage)[0].props.preview).toBe(true);
@@ -923,6 +923,8 @@ describe('the To write tab (T020: FR-002, FR-029, FR-032; US3-3)', () => {
   it('coming back from writing re-reads: the list and the badge show the list as it is now (FR-029, US3-3)', async () => {
     mockGetStoryBacklog.mockResolvedValue(backlogOf(5));
     await mount();
+    await refocus(); // Home arriving: the mount read covers it, no second read
+    expect(mockGetStoryBacklog).toHaveBeenCalledTimes(1);
     await press('underline-tab-towrite');
     expect(toWriteBadge()).toEqual(['5']);
 
