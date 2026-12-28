@@ -33,6 +33,7 @@ import { MediaPicker, pickMedia, MediaPickerType } from '../media/MediaPicker';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 import { LocationPicker, LocationDisplay } from '../map/LocationPicker';
 import LocationGuessRow from './LocationGuessRow';
+import { JournalApi } from '../../api/JournalApi';
 import LocationService from '../../services/LocationService';
 import LocationAskState from '../../services/LocationAskState';
 import { buildContentBlocks } from '../../utils/journalBlocks';
@@ -339,6 +340,18 @@ export const JournalComposeModal = ({
   const [showAudioRecorder, setShowAudioRecorder] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState(null);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
+  // 098 T025/T026 (FR-008, FR-009): the guess row's own session state, never persisted and
+  // never read from `entry` -- confirm/remove act on the Hub directly (bypassing the offline
+  // write queue, the same idiom `MemoryDetailModal`'s own delete-this-story action uses) and
+  // must stop showing the guess immediately, without waiting on a second round trip. Reset
+  // alongside the rest of this modal's state below.
+  const [guessDismissed, setGuessDismissed] = useState(false);
+  // Whether the guess's own full-screen "change" picker (FR-008: "a full page, not a pop-up")
+  // is open. Deliberately a separate flag from `showLocationPicker` above, which is the
+  // ordinary "add/edit the real place" picker wired to local state only -- the guess's picker
+  // commits straight to the server on Done (see `handleGuessLocationSelected`).
+  const [showGuessLocationPicker, setShowGuessLocationPicker] = useState(false);
+  const accessToken = useSignedInToken();
   const [showTextNoteInput, setShowTextNoteInput] = useState(false);
   const [pendingNote, setPendingNote] = useState('');
   const [locationSharing, setLocationSharing] = useState(LocationSharingOptions.PRIVATE);
@@ -350,6 +363,11 @@ export const JournalComposeModal = ({
   // Reset state when modal opens/closes
   useEffect(() => {
     if (visible) {
+      // 098 T025/T026: a fresh open (any entry, or none) starts with no guess dismissed this
+      // session and the guess's own full-screen picker closed -- never carried over from
+      // whatever the modal was last showing.
+      setGuessDismissed(false);
+      setShowGuessLocationPicker(false);
       if (entry) {
         // Editing mode - populate from existing entry
         const textContent = entry.contentBlocks
@@ -523,6 +541,78 @@ export const JournalComposeModal = ({
       setIsSaving(false);
     }
   };
+
+  /**
+   * 098 T025/T026 (FR-008, US3 Acceptance Scenario 2): confirm the server's own guess as the
+   * entry's real place. Calls the Hub directly, bypassing the offline write queue entirely --
+   * there is no local draft of this change to queue, the same reasoning
+   * `MemoryDetailModal.handleDeleteStory` already uses for its own direct call.
+   *
+   * On success the row goes straight to showing the real place without a second round trip:
+   * the guess object already carries exactly the place the server just saved
+   * (contracts/phone-contract.md: "the entry now carries the guessed place as its real
+   * location"), so it is used here rather than waiting on a re-fetch.
+   */
+  const handleGuessConfirm = useCallback(async () => {
+    const guess = entry?.locationGuess;
+    const entryId = entry?.serverId || entry?.id;
+    if (!guess || !entryId) return;
+    try {
+      await JournalApi.confirmLocationGuess(entryId);
+      setSelectedLocation({ lat: guess.lat, lng: guess.lng, name: guess.name });
+      setGuessDismissed(true);
+    } catch (error) {
+      console.error('[JournalCompose] Confirm guess error:', error);
+      Alert.alert('Error', "Couldn't confirm this place. Please try again.");
+    }
+  }, [entry]);
+
+  /**
+   * 098 T025/T026 (FR-009, US3 Acceptance Scenario 4): remove the guess for good. Same direct
+   * Hub call as confirm above -- the contract's own "permanent no-guess mark" means a later
+   * read never carries `locationGuess` again, so this only has to stop showing it now.
+   */
+  const handleGuessRemove = useCallback(async () => {
+    const entryId = entry?.serverId || entry?.id;
+    if (!entryId) return;
+    try {
+      await JournalApi.removeLocationGuess(entryId);
+      setGuessDismissed(true);
+    } catch (error) {
+      console.error('[JournalCompose] Remove guess error:', error);
+      Alert.alert('Error', "Couldn't remove this guess. Please try again.");
+    }
+  }, [entry]);
+
+  /** 098 T025 (FR-008, Acceptance Scenario 3): "change" opens the full-screen picker. */
+  const handleGuessChange = useCallback(() => {
+    setShowGuessLocationPicker(true);
+  }, []);
+
+  /**
+   * 098 T025 (FR-008, Acceptance Scenario 3): the guess's own full-screen picker's `onSelect`.
+   * Done reports a place and saves it as the entry's real location through the existing
+   * `JournalApi.updateEntry` -- the whole current entry, not just `{location}`, because
+   * `_formatEntryForApi` always writes every field it knows (title, contentBlocks, mood, ...),
+   * so sending anything less would PATCH those fields back to empty. Cancel reports nothing
+   * (`onClose` alone), and the picker's own "Remove place" reports `onSelect(null)` -- neither
+   * is in the contract for this action, so both are treated the same way: no API call, the
+   * guess stays exactly as it was.
+   */
+  const handleGuessLocationSelected = useCallback(async (location) => {
+    setShowGuessLocationPicker(false);
+    if (!location) return;
+    const entryId = entry?.serverId || entry?.id;
+    if (!entryId) return;
+    try {
+      await JournalApi.updateEntry(entryId, { ...entry, location });
+      setSelectedLocation(location);
+      setGuessDismissed(true);
+    } catch (error) {
+      console.error('[JournalCompose] Change guess error:', error);
+      Alert.alert('Error', "Couldn't save this place. Please try again.");
+    }
+  }, [entry]);
 
   /**
    * Handle close with confirmation
@@ -800,13 +890,23 @@ export const JournalComposeModal = ({
               `selectedLocation`/local state, so there is nothing here to go stale offline
               (data-model.md: "Shown, never stored on the phone") and nothing for a non-author
               viewer to see (097's own contract already keeps the field off their response
-              entirely -- see `LocationGuessRow.js`'s own header). Confirm/change/remove are not
-              wired to the server yet -- that is Task 14's job (T025/T026); this task only shows
-              the row when a guess is present and hides it the moment a real place exists.
+              entirely -- see `LocationGuessRow.js`'s own header).
+
+              098 T025/T026: confirm/change/remove are now wired to real handlers, each a
+              direct Hub call (see each handler's own comment above). `guessDismissed` is this
+              session's own "acted on it already" flag -- confirm and change also set
+              `selectedLocation`, which alone would hide this row via the `!selectedLocation`
+              check below, but `guessDismissed` is still read explicitly so "remove" (which sets
+              no real place) hides the row too.
             */}
-            {!selectedLocation && entry?.locationGuess && (
+            {!selectedLocation && entry?.locationGuess && !guessDismissed && (
               <View style={styles.locationContainer}>
-                <LocationGuessRow guess={entry.locationGuess} />
+                <LocationGuessRow
+                  guess={entry.locationGuess}
+                  onConfirm={handleGuessConfirm}
+                  onChange={handleGuessChange}
+                  onRemove={handleGuessRemove}
+                />
               </View>
             )}
           </ScrollView>
@@ -874,6 +974,27 @@ export const JournalComposeModal = ({
         onClose={() => setShowLocationPicker(false)}
         onSelect={setSelectedLocation}
         initialLocation={selectedLocation}
+        primaryColor={primaryColor}
+      />
+
+      {/*
+        098 T025 (FR-008, Acceptance Scenario 3): the guess's own "change" picker -- a full
+        page, not a pop-up (`fullScreen`, matching `CaptureScreen.js`'s own usage at its own
+        Place row). A separate instance from the ordinary picker above: that one only ever
+        updates local state for the normal Save flow, while this one's own `onSelect`
+        (`handleGuessLocationSelected`) commits straight to the server on Done.
+      */}
+      <LocationPicker
+        visible={showGuessLocationPicker}
+        fullScreen
+        initialLocation={
+          entry?.locationGuess
+            ? { lat: entry.locationGuess.lat, lng: entry.locationGuess.lng, name: entry.locationGuess.name }
+            : null
+        }
+        onSelect={handleGuessLocationSelected}
+        onClose={() => setShowGuessLocationPicker(false)}
+        accessToken={accessToken}
         primaryColor={primaryColor}
       />
 

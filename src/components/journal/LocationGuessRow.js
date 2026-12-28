@@ -29,12 +29,13 @@
  * </p>
  *
  * <p>
- * <b>Confirm/change/remove are stubs here (Task 14's own job).</b> This task (T024/T027) builds
- * only the row's display and visibility; the actions that make the three icons actually confirm,
- * open the full-page picker, or remove the guess through the server are wired by a later task.
- * `onConfirm`/`onChange`/`onRemove` are optional props, called with no arguments on press and
- * otherwise a no-op, so a parent that does not yet exist can wire them later without this file
- * changing shape.
+ * <b>`onConfirm`/`onChange`/`onRemove` stay optional, no-arg callback props (Task 13's own
+ * shape, unchanged by Task 14).</b> This file still builds only the row's display and
+ * visibility; the actions that make the three icons actually confirm, open the full-page
+ * picker, or remove the guess through the server are real handlers Task 14 (T025/T026) wires
+ * in from `JournalComposeModal.js` -- the entry id, the server calls, and the "change" full
+ * screen's own state all live there, not here, so this presentational row needs no `entryId`
+ * prop and no knowledge of the API at all.
  * </p>
  */
 import React from 'react';
@@ -42,12 +43,19 @@ import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
+// 098 T028 (FR-014): every string this row shows -- including the three icons' own
+// accessibility labels, visible text to a screen reader -- lives in the wording file so Task
+// 15/T032's forbidden-occasion-word sweep covers them. Re-exported under the same two names so
+// this file's own `LocationGuessRow.test.js` (Task 13, unchanged) keeps importing them from here.
+import {
+  LOCATION_GUESS_WORD,
+  LOCATION_GUESS_ONLY_YOU_TEXT,
+  LOCATION_GUESS_CONFIRM_LABEL,
+  LOCATION_GUESS_CHANGE_LABEL,
+  LOCATION_GUESS_REMOVE_LABEL,
+} from '../timeline/tripLocationWording';
 
-// 098 T028 will move these into `components/timeline/tripLocationWording.js` (T032) for the
-// forbidden-occasion-word check (FR-014); kept local, exported, for now -- the same pattern
-// `AddedLaterMark.js` uses for its own single string.
-export const LOCATION_GUESS_WORD = 'guess';
-export const LOCATION_GUESS_ONLY_YOU_TEXT = 'Only you can see this guess';
+export { LOCATION_GUESS_WORD, LOCATION_GUESS_ONLY_YOU_TEXT };
 
 function guessLabel(guess) {
   const place = guess?.name || null;
@@ -75,7 +83,7 @@ export default function LocationGuessRow({ guess, onConfirm, onChange, onRemove 
           <TouchableOpacity
             testID="location-guess-confirm"
             accessibilityRole="button"
-            accessibilityLabel="Confirm place"
+            accessibilityLabel={LOCATION_GUESS_CONFIRM_LABEL}
             style={styles.iconButton}
             onPress={() => onConfirm?.()}
           >
@@ -84,7 +92,7 @@ export default function LocationGuessRow({ guess, onConfirm, onChange, onRemove 
           <TouchableOpacity
             testID="location-guess-change"
             accessibilityRole="button"
-            accessibilityLabel="Change place"
+            accessibilityLabel={LOCATION_GUESS_CHANGE_LABEL}
             style={styles.iconButton}
             onPress={() => onChange?.()}
           >
@@ -93,7 +101,7 @@ export default function LocationGuessRow({ guess, onConfirm, onChange, onRemove 
           <TouchableOpacity
             testID="location-guess-remove"
             accessibilityRole="button"
-            accessibilityLabel="Remove place"
+            accessibilityLabel={LOCATION_GUESS_REMOVE_LABEL}
             style={styles.iconButton}
             onPress={() => onRemove?.()}
           >
