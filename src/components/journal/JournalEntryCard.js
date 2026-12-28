@@ -70,9 +70,13 @@ import { getJournalTextStyle } from '../../theme/journalLook';
 import { isFontAvailable, useFontsReady } from '../../theme/fonts';
 // 086 T006: the New screens' frame colours, read only by a card drawn with `newLook`.
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
+// 090 T002: the frame's own gradient, for the Journal's optional card frame.
+import { Gradient } from '../../screenStyles/frame/Gradient';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
+// 090 T002: the corners of the Journal's optional card frame.
+const OUTER_RADIUS = 10;
 const CONTENT_WIDTH = SCREEN_WIDTH - (CARD_PADDING * 2);
 
 /**
@@ -767,6 +771,19 @@ const JournalEntryCardBody = ({
   const newStyles = useNewLookStyles();
   const { look: theme, palette } = useLook();
   const panel = newLook && frame ? frame.panel : null;
+  // 090 T002 (FR-019): the Journal's optional frame `{ colors, border }`. `NewLookCard` passes the
+  // colour set under the same name, which has no `colors`, so only a real frame is read here.
+  const outer = !newLook && frame && Array.isArray(frame.colors) ? frame : null;
+  const outerStyle = useMemo(() => (outer ? {
+    borderWidth: 1,
+    borderColor: outer.border,
+    borderRadius: OUTER_RADIUS,
+    marginBottom: 6,
+    shadowColor: palette.shadow,
+    shadowOpacity: 13 / 255,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
+  } : null), [outer, palette.shadow]);
   const primaryColor = primaryColorProp === undefined
     ? (panel ? panel.strong : palette.accent)
     : primaryColorProp;
@@ -1238,7 +1255,8 @@ const JournalEntryCardBody = ({
   );
 
   return (
-    <View style={newLook ? style : [styles.card, style]}>
+    <View style={newLook ? style : outer ? [outerStyle, style] : [styles.card, style]}>
+      {outer && <Gradient colors={outer.colors} radius={OUTER_RADIUS - 1} />}
       {/* Header */}
       {header}
 

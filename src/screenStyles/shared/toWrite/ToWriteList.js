@@ -22,7 +22,7 @@
  *   itself and draws no header or tabs.
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { Gradient } from '../../frame/Gradient';
@@ -57,7 +57,7 @@ const PIN = 'M12 21s-7-6.5-7-11a7 7 0 0114 0c0 4.5-7 11-7 11zM12 8a2 2 0 100 4 2
 const layout = {
   scroll: { flex: 1 },
   content: { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 20, flexGrow: 1 },
-  intro: { fontSize: 11, opacity: 0.72, marginHorizontal: 3, marginBottom: 7 },
+  intro: { fontSize: 11, opacity: 0.72, marginHorizontal: 3, marginBottom: 8 },
   card: { borderRadius: RADIUS, marginBottom: 5 },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingVertical: 8, paddingHorizontal: 9, gap: 10 },
   titles: { flex: 1 },
@@ -69,7 +69,7 @@ const layout = {
   flag: { width: 30, height: 30, borderRadius: 15 },
   seal: { width: 30, height: 30, borderRadius: 15 },
   pin: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  thumb: { width: 44, height: 40, borderRadius: 6 },
+  thumb: { width: 44, height: 40, borderRadius: 9 },
   children: { paddingHorizontal: 6, paddingBottom: 1 },
   strip: { paddingHorizontal: 9, paddingBottom: 9 },
   stripRow: { flexDirection: 'row', gap: 5, height: 56 },
@@ -269,7 +269,7 @@ function GroupCard({ node, ctx }) {
   );
 }
 
-function Message({ text, onRetry, testID }) {
+function Message({ text, onRetry, onImport, testID }) {
   const { panel } = useFrameColours();
   return (
     <View style={layout.state} testID={testID}>
@@ -285,11 +285,16 @@ function Message({ text, onRetry, testID }) {
           <Text style={[layout.buttonText, { color: panel.text }]}>Try again</Text>
         </Pressable>
       ) : null}
+      {onImport ? (
+        <View testID="to-write-import">
+          <Pill label="Import photos" variant="filled" onPress={onImport} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
-export function ToWriteList({ backlog, navigation, returnTo }) {
+export function ToWriteList({ backlog, navigation, returnTo, onImport }) {
   const { panel } = useFrameColours();
   const status = backlog ? backlog.status : 'loading';
   const data = status === 'ready' ? backlog.data : null;
@@ -305,6 +310,19 @@ export function ToWriteList({ backlog, navigation, returnTo }) {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+
+  // 090 T008 (FR-013): pull to refresh re-reads the list; a failed read is the hook's notice.
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await backlog.reload();
+    } catch (error) {
+      console.warn('[ToWriteList] could not refresh', error);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [backlog]);
 
   const toggle = useCallback((key) => {
     setOpenKeys((current) => {
@@ -374,7 +392,7 @@ export function ToWriteList({ backlog, navigation, returnTo }) {
     const toWrite = tree.filter((node) => node.kind !== 'skipped');
     const ctx = { open, toggle, write, putBack, busy };
     body = nothingImported ? (
-      <Message testID="to-write-empty" text={NOTHING_IMPORTED} />
+      <Message testID="to-write-empty" text={NOTHING_IMPORTED} onImport={onImport} />
     ) : (
       <>
         {toWrite.length > 0 ? <Text testID="to-write-intro" style={[layout.intro, text]}>{INTRO}</Text> : null}
@@ -386,7 +404,12 @@ export function ToWriteList({ backlog, navigation, returnTo }) {
   }
 
   return (
-    <ScrollView testID="to-write-list" style={layout.scroll} contentContainerStyle={layout.content}>
+    <ScrollView
+      testID="to-write-list"
+      style={layout.scroll}
+      contentContainerStyle={layout.content}
+      refreshControl={backlog ? <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={panel.strong} /> : undefined}
+    >
       {shownNotice ? <Text testID="to-write-notice" style={[layout.notice, text]}>{shownNotice}</Text> : null}
       {body}
     </ScrollView>

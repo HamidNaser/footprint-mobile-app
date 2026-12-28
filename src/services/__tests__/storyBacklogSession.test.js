@@ -169,3 +169,56 @@ describe('memoryLine', () => {
     expect(memoryLine(null)).toBeNull();
   });
 });
+
+describe('storyBacklogSession: the written set (090 T006)', () => {
+  it('isWritten is false for anything not written', () => {
+    expect(storyBacklogSession.isWritten('a5')).toBe(false);
+    expect(storyBacklogSession.isWritten(undefined)).toBe(false);
+  });
+
+  it('markWritten fills it, and start() keeps it', () => {
+    storyBacklogSession.start(backlog());
+    storyBacklogSession.markWritten('a5');
+    expect(storyBacklogSession.isWritten('a5')).toBe(true);
+    storyBacklogSession.start(backlog());
+    expect(storyBacklogSession.isWritten('a5')).toBe(true);
+    // The existing marks are still cleared on each read.
+    expect(storyBacklogSession.isDone('a5')).toBe(false);
+  });
+
+  it('reset() clears it', () => {
+    storyBacklogSession.markWritten('a5');
+    storyBacklogSession.reset();
+    expect(storyBacklogSession.isWritten('a5')).toBe(false);
+  });
+
+  it('markSkipped and markGone do not fill it', () => {
+    storyBacklogSession.markSkipped('b2');
+    storyBacklogSession.markGone('c3');
+    expect(storyBacklogSession.isWritten('b2')).toBe(false);
+    expect(storyBacklogSession.isWritten('c3')).toBe(false);
+  });
+
+  it('ignores an empty id', () => {
+    storyBacklogSession.markWritten(null);
+    expect(storyBacklogSession.isWritten(null)).toBe(false);
+  });
+});
+
+describe('storyBacklogSession: Next never offers a memory written on this phone (090 final review)', () => {
+  it('skips a written memory after the list is read again, while the server still lists it', () => {
+    storyBacklogSession.start(backlog());
+    storyBacklogSession.markWritten('a5');
+    // Back to the list: the focus re-read starts the session again, and the server still lists a5
+    // because the saved words have not synced yet.
+    storyBacklogSession.start(backlog());
+    expect(storyBacklogSession.nextAfter('b9').entryId).toBe('b2');
+  });
+
+  it('says nothing is left when the only other listed memory was written on this phone', () => {
+    storyBacklogSession.start({ count: 2, places: [{ placeId: 'p', memories: [m('x1', '2020-01-01'), m('x2', '2019-01-01')] }], skipped: [] });
+    storyBacklogSession.markWritten('x1');
+    storyBacklogSession.start({ count: 2, places: [{ placeId: 'p', memories: [m('x1', '2020-01-01'), m('x2', '2019-01-01')] }], skipped: [] });
+    expect(storyBacklogSession.nextAfter('x2')).toBeNull();
+  });
+});

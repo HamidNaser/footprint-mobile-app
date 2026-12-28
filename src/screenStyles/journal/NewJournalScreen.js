@@ -1,0 +1,86 @@
+/**
+ * 090 T005 (FR-003, FR-006, FR-016, FR-018): the New Journal.
+ *
+ * Today's `JournalScreen` with `newLook`: the frame's tinted `NewPage`, the New header
+ * (`NewJournalHeader`), the underline tabs **Today** (first, chosen on opening) and **Untold
+ * moments**, and the frame's colours (`useFrameColours`, White and Dark). This wrapper owns the
+ * chosen tab; JournalScreen keeps Today mounted and hidden while Untold moments shows, and itself
+ * forces Today on a link to a memory, a saved new capture and a tap on the new-entries banner.
+ *
+ * `newLook` is present for the whole life of this screen and memoised on the tab, so
+ * JournalScreen's `useColours` hook is called on every render. `withScreenStyle` draws this or
+ * Classic as two different component types, so a change of style remounts the screen rather than
+ * flipping `newLook` on a live one. The round add button is the navigator's (084's
+ * `StyledCaptureFab`), drawn around this screen whatever the tab.
+ *
+ * 090 T009 (FR-003, FR-007 to FR-013): Untold moments is 086's shared To write list, read by one
+ * `useStoryBacklog(navigation)` here, so the list and its badge share one read. The hook reads on
+ * mount and on every later 'focus' of the Journal tab (coming back from writing, or from another
+ * tab); the list adds pull to refresh. The badge is the hook's `count` (memories written on this
+ * phone left out; null when unknown or 0, so no badge). The cloud button keeps its own count.
+ * The list is `newLook.Untold` (`UntoldList`, a module-level component, so it is never remounted
+ * and keeps its open cards across tab switches); the backlog reaches it through
+ * `UntoldBacklogContext`, not through `newLook`, so `newLook` stays the same object on a re-read.
+ * JournalScreen mounts it from the first show and hides it on Today, outside Today's area, so it
+ * has no date bar, no quick bar and no background picture: the plain tinted page.
+ */
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+
+import JournalScreen from '../../screens/JournalScreen';
+import { NewPage } from '../frame/NewPage';
+import { UnderlineTabs } from '../frame/UnderlineTabs';
+import { useFrameColours } from '../frame/useFrameColours';
+import { ToWriteList } from '../shared/toWrite/ToWriteList';
+import { useStoryBacklog } from '../shared/toWrite/useStoryBacklog';
+import NewJournalHeader from './NewJournalHeader';
+
+export const TAB_TODAY = 'today';
+export const TAB_UNTOLD = 'untold';
+
+/** The count of memories still to write, for the Untold moments badge (T009: the list's count). */
+export const UntoldCountContext = createContext(null);
+
+/** The one backlog read (`useStoryBacklog`), for the Untold moments list (T009). */
+export const UntoldBacklogContext = createContext(null);
+
+/** Untold moments: the shared To write list, coming back to the Journal from writing. */
+export function UntoldList({ navigation }) {
+  const backlog = useContext(UntoldBacklogContext);
+  const openImport = useCallback(() => navigation.navigate('Import'), [navigation]);
+  return <ToWriteList backlog={backlog} navigation={navigation} returnTo="Journal" onImport={openImport} />;
+}
+
+/** The tab row JournalScreen draws under the header: `{ tab, onTabChange }`. */
+export function JournalTabs({ tab, onTabChange }) {
+  const untoldCount = useContext(UntoldCountContext);
+  const tabs = useMemo(() => [
+    { id: TAB_TODAY, label: 'Today' },
+    { id: TAB_UNTOLD, label: 'Untold moments', count: untoldCount ?? 0 },
+  ], [untoldCount]);
+  return <UnderlineTabs tabs={tabs} activeId={tab} onChange={onTabChange} />;
+}
+
+export default function NewJournalScreen({ navigation, route }) {
+  const [tab, setTab] = useState(TAB_TODAY);
+  // T009: one read for the list and its badge.
+  const backlog = useStoryBacklog(navigation);
+  const untoldCount = backlog.count;
+
+  const newLook = useMemo(() => ({
+    tab,
+    onTabChange: setTab,
+    Page: NewPage,
+    Header: NewJournalHeader,
+    Tabs: JournalTabs,
+    Untold: UntoldList,
+    useColours: useFrameColours,
+  }), [tab]);
+
+  return (
+    <UntoldBacklogContext.Provider value={backlog}>
+      <UntoldCountContext.Provider value={untoldCount}>
+        <JournalScreen navigation={navigation} route={route} newLook={newLook} />
+      </UntoldCountContext.Provider>
+    </UntoldBacklogContext.Provider>
+  );
+}
