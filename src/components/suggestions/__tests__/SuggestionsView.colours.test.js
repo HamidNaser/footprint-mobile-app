@@ -217,3 +217,75 @@ describe('without colours (today)', () => {
     expect(flat(byId(root, 'invite-family-button')).backgroundColor).toBe(palette.primary);
   });
 });
+
+/* ------------------------------------------------ fix round 1: counts and the intro (FR-023) */
+
+describe('with colours: "Suggestions N" / "Maybe later N" and the intro above the switch', () => {
+  const { later } = require('../../../services/SuggestionsService');
+  const { SUGGESTIONS_INTRO_TEXT, SUGGESTIONS_TAB_TEXT, MAYBE_LATER_TEXT } = require('../suggestionsWording');
+  const OMAR = { ...YUSUF, userId: 'u-omar', displayName: 'Omar Nasser' };
+  const SARA = { ...YUSUF, userId: 'u-sara', displayName: 'Sara Nasser' };
+  const tabText = (root, key) => textOf(labelIn(byId(root, `suggestions-tab-${key}`)));
+
+  it('each pill carries its list\'s count, and Maybe later is read once on mount', async () => {
+    getSuggestions.mockImplementation((list) => Promise.resolve({ suggestions: list === 'main' ? [YUSUF, OMAR] : [SARA] }));
+    const root = await mount({ colours: PANEL });
+    expect(tabText(root, 'main')).toBe(`${SUGGESTIONS_TAB_TEXT} 2`);
+    expect(tabText(root, 'later')).toBe(`${MAYBE_LATER_TEXT} 1`);
+    expect(getSuggestions.mock.calls.filter(([l]) => l === 'later')).toHaveLength(1);
+  });
+
+  it('an unknown Maybe later count (still loading) shows the word alone, never 0', async () => {
+    getSuggestions.mockImplementation((list) => (list === 'main'
+      ? Promise.resolve({ suggestions: [YUSUF] }) : new Promise(() => {})));
+    const root = await mount({ colours: PANEL });
+    expect(tabText(root, 'main')).toBe(`${SUGGESTIONS_TAB_TEXT} 1`);
+    expect(tabText(root, 'later')).toBe(MAYBE_LATER_TEXT);
+  });
+
+  it('a Maybe later read that fails shows the word alone; the main list is untouched', async () => {
+    getSuggestions.mockImplementation((list) => (list === 'main'
+      ? Promise.resolve({ suggestions: [YUSUF] }) : Promise.reject(new Error('down'))));
+    const root = await mount({ colours: PANEL });
+    expect(tabText(root, 'later')).toBe(MAYBE_LATER_TEXT);
+    expect(byId(root, 'suggestion-card-u-yusuf')).toBeTruthy();
+    expect(byId(root, 'suggestions-failure')).toBeUndefined();
+  });
+
+  it('a count of 0 shows the word alone on both pills', async () => {
+    getSuggestions.mockResolvedValue({ suggestions: [] });
+    const root = await mount({ colours: PANEL });
+    expect(tabText(root, 'main')).toBe(SUGGESTIONS_TAB_TEXT);
+    expect(tabText(root, 'later')).toBe(MAYBE_LATER_TEXT);
+  });
+
+  it('Not now moves the count with the card', async () => {
+    getSuggestions.mockImplementation((list) => Promise.resolve({ suggestions: list === 'main' ? [YUSUF, OMAR] : [SARA] }));
+    later.mockResolvedValue({});
+    const root = await mount({ colours: PANEL });
+    await act(async () => { byId(root, 'suggestion-not-now-u-yusuf').props.onPress(); });
+    await settle();
+    expect(tabText(root, 'main')).toBe(`${SUGGESTIONS_TAB_TEXT} 1`);
+    expect(tabText(root, 'later')).toBe(`${MAYBE_LATER_TEXT} 2`);
+  });
+
+  it('the intro line sits above the switch, once', async () => {
+    const root = await mount({ colours: PANEL });
+    const order = root.findAll((n) => n.props.testID === 'suggestions-tab-main'
+      || (n.type === Text && textOf(n) === SUGGESTIONS_INTRO_TEXT));
+    expect(order[0].type).toBe(Text);
+    expect(root.findAll((n) => n.type === Text && textOf(n) === SUGGESTIONS_INTRO_TEXT)).toHaveLength(1);
+    expect(flat(order[0]).color).toBe(PANEL.text);
+  });
+
+  it('without colours: no counts, Maybe later is not read on mount, and the intro stays below the switch', async () => {
+    getSuggestions.mockImplementation((list) => Promise.resolve({ suggestions: list === 'main' ? [YUSUF, OMAR] : [SARA] }));
+    const root = await mount();
+    expect(tabText(root, 'main')).toBe(SUGGESTIONS_TAB_TEXT);
+    expect(tabText(root, 'later')).toBe(MAYBE_LATER_TEXT);
+    expect(getSuggestions.mock.calls.filter(([l]) => l === 'later')).toHaveLength(0);
+    const order = root.findAll((n) => n.props.testID === 'suggestions-tab-main'
+      || (n.type === Text && textOf(n) === SUGGESTIONS_INTRO_TEXT));
+    expect(order[0].type).not.toBe(Text);
+  });
+});

@@ -31,6 +31,9 @@
  * gradient, pills of 12px words with 16px corners, and the chosen switch and **Yes** `strong` with
  * white (`palette.onPrimary`). The bottom sheets never take it: they keep today's look. Absent:
  * today's rendering exactly.
+ * With `colours` the switch also reads "Suggestions N" / "Maybe later N" (FR-023; word alone for 0
+ * or unknown), Maybe later is read once on mount for its count, and the intro line sits above the
+ * switch (prototype phone-homes).
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -52,6 +55,7 @@ import {
   SUGGESTIONS_INTRO_TEXT,
   SUGGESTIONS_RETRY_TEXT,
   SUGGESTIONS_TAB_TEXT,
+  switchLabelWithCount,
 } from './suggestionsWording';
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
@@ -129,6 +133,13 @@ export default function SuggestionsView({
     setAnswerFailed(false);
     load(tab);
   }, [tab, load]);
+
+  // 086 T021 (FR-023): the New look's "Maybe later N" needs that list's length, so with `colours`
+  // it is read once on mount too. A failed or pending read leaves the count unknown (word alone).
+  const hasColours = Boolean(colours);
+  useEffect(() => {
+    if (hasColours) load('later');
+  }, [hasColours, load]);
 
   /** Take the card off `list` at once; put it back, and say so, if the server did not take it. */
   const answer = useCallback(async (list, suggestion, send) => {
@@ -301,7 +312,7 @@ export default function SuggestionsView({
     }
     return (
       <>
-        <Text style={[styles.intro, nl?.quiet]}>{SUGGESTIONS_INTRO_TEXT}</Text>
+        {!nl && <Text style={styles.intro}>{SUGGESTIONS_INTRO_TEXT}</Text>}
         {current.items.map((s) => (
           <SuggestionCard key={s.userId} suggestion={s} onYes={yes} onNotNow={notNow} onNo={noFromMain} colours={colours} />
         ))}
@@ -313,9 +324,11 @@ export default function SuggestionsView({
     <View style={styles.container} testID="suggestions-view">
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {waiting}
+        {nl && <Text style={[styles.intro, styles.introAbove, nl.quiet]}>{SUGGESTIONS_INTRO_TEXT}</Text>}
         <View style={styles.switchRow}>
           {LISTS.map(({ key, label }) => {
             const selected = key === tab;
+            const count = lists[key].status === 'ready' ? lists[key].items.length : null;
             return (
               <TouchableOpacity
                 key={key}
@@ -333,7 +346,7 @@ export default function SuggestionsView({
                     ? [styles.switchLabel, nl.pillText, selected && nl.strongText]
                     : [styles.switchLabel, selected && styles.switchLabelSelected]}
                 >
-                  {label}
+                  {nl ? switchLabelWithCount(label, count) : label}
                 </Text>
               </TouchableOpacity>
             );
@@ -385,6 +398,7 @@ const useStyles = makeStyles((p) => ({
   inviteRow: { flexDirection: 'row', gap: 8, marginTop: 20 },
   inviteItem: { flex: 1 },
   intro: { fontSize: 14, color: p.textSlateMuted, marginBottom: 12 },
+  introAbove: { marginTop: 8, marginBottom: 0 },
   empty: { fontSize: 15, color: p.textSlateMuted, textAlign: 'center', paddingVertical: 24 },
   centred: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 60 },
   box: { padding: 16, borderRadius: 16, backgroundColor: p.surface },
