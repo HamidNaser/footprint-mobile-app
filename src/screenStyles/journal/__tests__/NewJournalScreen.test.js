@@ -14,6 +14,11 @@
 
 let mockEntries = [];
 let mockDayEntries = [];
+// 090 T005: what `getEntriesByJournalId` (the "newest written" read behind FR-012) returns, and
+// the realtime hook's state, so a case can save a memory while away or raise the new-entries banner.
+let mockWritten = [];
+const mockCardMounts = { count: 0 };
+const mockRealtime = { hasNewEntries: false, newEntryCount: 0, clearNewEntries: () => {} };
 
 jest.setTimeout(30000);
 
@@ -107,6 +112,9 @@ jest.mock('../../../services/SettingsService', () => {
     getStorageMode: jest.fn(async () => 'cloud_sync'),
     isSyncEnabled: jest.fn(async () => true),
     get: jest.fn(async () => null),
+    // 090 T005: the real LookProvider (White and Dark cases) listens for the theme.
+    addListener: jest.fn(() => () => {}),
+    setTheme: jest.fn(async () => {}),
   };
   return {
     __esModule: true,
@@ -130,8 +138,13 @@ jest.mock('../../../context/AuthContext', () => ({
 }));
 
 jest.mock('../../../hooks/useJournalRealtime', () => ({
-  useJournalRealtime: () => ({}),
+  useJournalRealtime: () => mockRealtime,
 }));
+
+// 090 T005: the frame's own parts, mounted for real by the wrapper cases.
+jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
+jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
+jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 // T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
 jest.mock('../../../hooks/useStoryBacklogCount', () => {
@@ -139,17 +152,34 @@ jest.mock('../../../hooks/useStoryBacklogCount', () => {
   return { __esModule: true, useStoryBacklogCount, default: useStoryBacklogCount };
 });
 
+// Runs on mount as before; 090 T005 adds `__blur()` / `__focus()` (JournalScreen.calendar.test.js's
+// helper) so a case can leave the Journal, save a memory, and come back.
 jest.mock('@react-navigation/native', () => {
   const React = require('react');
+  const focused = new Map();
   return {
     useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn() }),
     useFocusEffect: (effect) => {
       React.useEffect(() => {
-        const cleanup = effect();
+        focused.set(effect, effect());
         return () => {
+          const cleanup = focused.get(effect);
+          focused.delete(effect);
           if (typeof cleanup === 'function') cleanup();
         };
       }, [effect]);
+    },
+    __blur: () => {
+      focused.forEach((cleanup, effect) => {
+        if (typeof cleanup === 'function') cleanup();
+        focused.set(effect, null);
+      });
+    },
+    __focus: () => {
+      focused.forEach((cleanup, effect) => {
+        if (typeof cleanup === 'function') cleanup();
+        focused.set(effect, effect());
+      });
     },
   };
 });
@@ -183,7 +213,7 @@ jest.mock('../../../hooks/useJournal', () => ({
 jest.mock('../../../services/DatabaseService', () => {
   const service = {
     getEntryByServerId: jest.fn(async () => null),
-    getEntriesByJournalId: jest.fn(async () => []),
+    getEntriesByJournalId: jest.fn(async () => mockWritten),
     getEntriesInRange: jest.fn(async () => mockDayEntries),
     getCalendarIndexRows: jest.fn(async () => []),
   };
@@ -235,7 +265,13 @@ jest.mock('../../../components/journal/JournalEntryCard', () => {
   return {
     __esModule: true,
     isOwnMemory: () => true,
-    JournalEntryCard: ({ entry }) => React.createElement(View, { testID: `card-${entry.localId}` }),
+    // 090 T005: counts its mounts, so a case can tell "hidden" from "unmounted and drawn again".
+    JournalEntryCard: ({ entry }) => {
+      React.useEffect(() => {
+        mockCardMounts.count += 1;
+      }, []);
+      return React.createElement(View, { testID: `card-${entry.localId}` });
+    },
   };
 });
 
@@ -245,6 +281,14 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import JournalScreen from '../../../screens/JournalScreen';
+import NewJournalScreen from '../NewJournalScreen';
+import NewJournalHeader from '../NewJournalHeader';
+import { NewPage } from '../../frame/NewPage';
+import { useFrameColours } from '../../frame/useFrameColours';
+import { screenStyleColours } from '../../../theme/screenStyleColours';
+import { LookProvider } from '../../../theme/LookProvider';
+import { TileVisibility } from '../../../hooks/mediaVisibility';
+import { CalendarSheet } from '../../../components/journal/CalendarSheet';
 import { JournalEntryCard } from '../../../components/journal/JournalEntryCard';
 import { ConnectionStatusIndicator } from '../../../components/common/ConnectionStatusIndicator';
 import { SyncStatusBadge } from '../../../components/common/SyncStatusBadge';
@@ -297,11 +341,11 @@ const makeLook = (overrides = {}) => ({
 
 const mounted = [];
 
-async function render(newLook) {
+async function render(newLook, route) {
   const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
   let tree;
   await act(async () => {
-    tree = create(<JournalScreen navigation={navigation} newLook={newLook} />);
+    tree = create(<JournalScreen navigation={navigation} route={route} newLook={newLook} />);
   });
   await flush();
   mounted.push(tree);
@@ -356,6 +400,11 @@ const chipOnScreen = (tree) =>
 beforeEach(() => {
   mockEntries = [];
   mockDayEntries = [];
+  mockWritten = [];
+  mockRealtime.hasNewEntries = false;
+  mockRealtime.newEntryCount = 0;
+  mockRealtime.clearNewEntries = () => {};
+  mockCardMounts.count = 0;
   headerProps.length = 0;
   tabsProps.length = 0;
   useStoryBacklogCount.mockReturnValue(null);
@@ -438,7 +487,10 @@ describe('with newLook: page, header and tabs (FR-002, US1 scenario 2)', () => {
     expect(tabs).toBeDefined();
     const last = tabsProps[tabsProps.length - 1];
     expect(last.tab).toBe('today');
-    expect(last.onTabChange).toBe(look.onTabChange);
+    // 090 T005 (changed on purpose): JournalScreen now hands Tabs its own handler, which adds the
+    // second-tap-on-Today rule (FR-006) and passes every choice on to `onTabChange`.
+    act(() => last.onTabChange('untold'));
+    expect(look.onTabChange).toHaveBeenCalledWith('untold');
 
     // Under the header: later in document order.
     const order = tree.root.findAll((n) => ['fake-header', 'fake-tabs'].includes(n.props.testID) && typeof n.type === 'string')
@@ -564,5 +616,295 @@ describe('entry cards', () => {
     const cards = tree.root.findAllByType(JournalEntryCard);
     expect(cards.length).toBeGreaterThan(0);
     expect('frame' in cards[0].props).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 090 T005: the two tabs inside JournalScreen (FR-003, FR-006, FR-016)
+// ---------------------------------------------------------------------------
+
+const hidden = (node) => StyleSheet.flatten(node.props.style)?.display === 'none';
+const calendarSheet = (tree) => tree.root.findByType(CalendarSheet);
+const lastTabs = () => tabsProps[tabsProps.length - 1];
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+async function rerender(tree, newLook, route) {
+  const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
+  await act(async () => {
+    tree.update(<JournalScreen navigation={navigation} route={route} newLook={newLook} />);
+  });
+  await flush();
+}
+
+describe('with newLook: Today and Untold moments (FR-003, FR-006)', () => {
+  it('shows Today\'s content and keeps Untold mounted but hidden on Today', async () => {
+    const { tree } = await render(makeLook());
+    const today = hostByTestId(tree, 'journal-today-area');
+    const untold = hostByTestId(tree, 'journal-untold-area');
+    expect(today).toBeDefined();
+    expect(hidden(today)).toBe(false);
+    expect(today.findAllByProps({ testID: 'date-bar' }).length).toBeGreaterThan(0);
+    expect(untold).toBeDefined();
+    expect(hidden(untold)).toBe(true);
+    expect(untold.findAllByProps({ testID: 'fake-untold' }).length).toBeGreaterThan(0);
+  });
+
+  it('hides Today (still mounted) and shows Untold on the other tab', async () => {
+    const { tree } = await render(makeLook({ tab: 'untold' }));
+    const today = hostByTestId(tree, 'journal-today-area');
+    expect(hidden(today)).toBe(true);
+    expect(today.findAllByProps({ testID: 'date-bar' }).length).toBeGreaterThan(0);
+    expect(hidden(hostByTestId(tree, 'journal-untold-area'))).toBe(false);
+  });
+
+  it('hands Untold the navigation and whether it is the tab shown', async () => {
+    const { tree } = await render(makeLook({ tab: 'untold' }));
+    const untold = tree.root.findByType(FakeUntold);
+    expect(untold.props.active).toBe(true);
+    expect(typeof untold.props.navigation.navigate).toBe('function');
+    await rerender(tree, makeLook({ tab: 'today' }));
+    expect(tree.root.findByType(FakeUntold).props.active).toBe(false);
+  });
+
+  it('keeps the banners on both tabs, above the tab content', async () => {
+    const { tree } = await render(makeLook({ tab: 'untold' }));
+    expect(tree.root.findAllByType(ConnectionStatusIndicator)).toHaveLength(1);
+    expect(tree.root.findAllByType(SyncStatusBadge)).toHaveLength(1);
+    expect(hostByTestId(tree, 'journal-today-area').findAllByType(SyncStatusBadge)).toHaveLength(0);
+  });
+
+  it('returns to the same day and pick: nothing is unmounted by a tab change', async () => {
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(makeLook());
+    await act(async () => calendarSheet(tree).props.onPick({ kind: 'month', year: 2025, month: 3 }));
+    await flush();
+    const mountsBefore = mockCardMounts.count;
+    const picked = calendarSheet(tree).props.picked;
+    expect(picked).toEqual({ kind: 'month', year: 2025, month: 3 });
+
+    await rerender(tree, makeLook({ tab: 'untold' }));
+    await rerender(tree, makeLook({ tab: 'today' }));
+
+    expect(calendarSheet(tree).props.picked).toEqual(picked);
+    expect(mockCardMounts.count).toBe(mountsBefore);
+  });
+
+  it('counts Today\'s cards as not visible while Untold shows, so media stops', async () => {
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(makeLook());
+    expect(tree.root.findAllByType(JournalEntryCard)[0].props.isVisible).toBe(true);
+
+    await rerender(tree, makeLook({ tab: 'untold' }));
+    const card = tree.root.findAllByType(JournalEntryCard)[0];
+    expect(card.props.isVisible).toBe(false);
+    // The photo and video tiles read the nearest TileVisibility: the card's own says no.
+    const providers = tree.root.findAllByType(TileVisibility).filter((p) => p.findAllByType(JournalEntryCard).length === 1);
+    expect(providers[providers.length - 1].props.visible).toBe(false);
+
+    await rerender(tree, makeLook({ tab: 'today' }));
+    expect(tree.root.findAllByType(JournalEntryCard)[0].props.isVisible).toBe(true);
+  });
+
+  it('Today tapped while on Today clears a month pick and selects today\'s date', async () => {
+    const look = makeLook();
+    const { tree } = await render(look);
+    await act(async () => calendarSheet(tree).props.onPick({ kind: 'month', year: 2025, month: 3 }));
+    await flush();
+    expect(calendarSheet(tree).props.picked.kind).toBe('month');
+
+    await act(async () => lastTabs().onTabChange('today'));
+    await flush();
+    expect(calendarSheet(tree).props.picked).toEqual({ kind: 'day', date: todayKey() });
+    expect(look.onTabChange).toHaveBeenCalledWith('today');
+  });
+
+  it('Today tapped while on Today leaves a picked day for today\'s date', async () => {
+    const { tree } = await render(makeLook());
+    await act(async () => calendarSheet(tree).props.onPick({ kind: 'day', date: '2025-01-02' }));
+    await flush();
+    expect(calendarSheet(tree).props.picked).toEqual({ kind: 'day', date: '2025-01-02' });
+
+    await act(async () => lastTabs().onTabChange('today'));
+    await flush();
+    expect(calendarSheet(tree).props.picked).toEqual({ kind: 'day', date: todayKey() });
+  });
+
+  it('Today tapped from Untold moments returns where it was (no jump)', async () => {
+    const look = makeLook({ tab: 'untold' });
+    const { tree } = await render(look);
+    await act(async () => calendarSheet(tree).props.onPick({ kind: 'year', year: 2024 }));
+    await flush();
+
+    await act(async () => lastTabs().onTabChange('today'));
+    await flush();
+    expect(look.onTabChange).toHaveBeenCalledWith('today');
+    expect(calendarSheet(tree).props.picked).toEqual({ kind: 'year', year: 2024 });
+  });
+
+  it('Untold tapped is passed on and changes nothing on Today', async () => {
+    const look = makeLook();
+    const { tree } = await render(look);
+    await act(async () => calendarSheet(tree).props.onPick({ kind: 'year', year: 2024 }));
+    await flush();
+    await act(async () => lastTabs().onTabChange('untold'));
+    await flush();
+    expect(look.onTabChange).toHaveBeenCalledWith('untold');
+    expect(calendarSheet(tree).props.picked).toEqual({ kind: 'year', year: 2024 });
+  });
+});
+
+describe('with newLook: what selects Today (FR-003)', () => {
+  it('a link to a memory (openMemory) selects Today', async () => {
+    jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
+    const look = makeLook({ tab: 'untold' });
+    await render(look, { params: { openMemory: { entryId: 'srv-1', returnTo: 'Timeline', requestedAt: 1 } } });
+    expect(look.onTabChange).toHaveBeenCalledWith('today');
+  });
+
+  it('a tap on the new-entries banner selects Today and refreshes as today', async () => {
+    mockRealtime.hasNewEntries = true;
+    mockRealtime.newEntryCount = 2;
+    const clear = jest.fn();
+    mockRealtime.clearNewEntries = clear;
+    const look = makeLook({ tab: 'untold' });
+    const { tree } = await render(look);
+
+    const banner = tree.root.findAllByType(TouchableOpacity)
+      .find((n) => textsAnywhere(n).some((t) => t.includes('Tap to refresh')));
+    expect(banner).toBeDefined();
+    await act(async () => { await banner.props.onPress(); });
+    await flush();
+    expect(look.onTabChange).toHaveBeenCalledWith('today');
+    expect(clear).toHaveBeenCalled();
+  });
+
+  const leave = async () => {
+    await act(async () => { require('@react-navigation/native').__blur(); });
+    await flush();
+  };
+  const comeBack = async () => {
+    await act(async () => { require('@react-navigation/native').__focus(); });
+    await flush();
+    await flush();
+  };
+
+  it('a new memory saved while away (the existing focus check) selects Today', async () => {
+    const look = makeLook({ tab: 'untold' });
+    await render(look);
+    await leave();
+    mockWritten = [{ ...photoOnly('saved-new'), createdAt: Date.now() + 1000 }];
+    await comeBack();
+    expect(look.onTabChange).toHaveBeenCalledWith('today');
+  });
+
+  it('coming back from the writing page with no new memory does not', async () => {
+    mockWritten = [photoOnly('imported-1')];
+    const look = makeLook({ tab: 'untold' });
+    await render(look);
+    await leave();
+    // The writing page saved words onto an existing (imported) memory: same id, nothing new.
+    mockWritten = [{ ...photoOnly('imported-1'), updatedAt: Date.now() + 1000 }];
+    await comeBack();
+    expect(look.onTabChange).not.toHaveBeenCalled();
+  });
+
+  it('Classic is untouched: the banner only refreshes and no tab is told anything', async () => {
+    mockRealtime.hasNewEntries = true;
+    mockRealtime.newEntryCount = 1;
+    const clear = jest.fn();
+    mockRealtime.clearNewEntries = clear;
+    const { tree } = await render(undefined);
+    expect(hostByTestId(tree, 'journal-today-area')).toBeUndefined();
+    expect(hostByTestId(tree, 'journal-untold-area')).toBeUndefined();
+    const banner = tree.root.findAllByType(TouchableOpacity)
+      .find((n) => textsAnywhere(n).some((t) => t.includes('Tap to refresh')));
+    await act(async () => { await banner.props.onPress(); });
+    expect(clear).toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 090 T005: the New Journal wrapper (FR-003, FR-016, FR-018)
+// ---------------------------------------------------------------------------
+
+describe('NewJournalScreen', () => {
+  async function renderNew(look = 'white', route) {
+    const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
+    let tree;
+    await act(async () => {
+      tree = create(
+        <LookProvider initialLook={look}>
+          <NewJournalScreen navigation={navigation} route={route} />
+        </LookProvider>,
+      );
+    });
+    await flush();
+    mounted.push(tree);
+    return { tree, navigation };
+  }
+
+  it('draws JournalScreen with a newLook of the frame parts', async () => {
+    const { tree } = await renderNew();
+    const screen = tree.root.findByType(JournalScreen);
+    const look = screen.props.newLook;
+    expect(look.Page).toBe(NewPage);
+    expect(look.Header).toBe(NewJournalHeader);
+    expect(look.useColours).toBe(useFrameColours);
+    expect(typeof look.Tabs).toBe('function');
+    expect(look.tab).toBe('today');
+  });
+
+  it('shows the tabs Today and Untold moments, Today first and chosen on opening', async () => {
+    const { tree } = await renderNew();
+    const labels = tree.root
+      .findAll((n) => typeof n.type === 'string' && /^underline-tab-label-/.test(n.props.testID || ''))
+      .map((n) => [n.props.testID, n.props.children]);
+    expect(labels).toEqual([
+      ['underline-tab-label-today', 'Today'],
+      ['underline-tab-label-untold', 'Untold moments'],
+    ]);
+    expect(hostByTestId(tree, 'underline-tab-today').props.accessibilityState).toEqual({ selected: true });
+    expect(hostByTestId(tree, 'underline-tab-untold').props.accessibilityState).toEqual({ selected: false });
+  });
+
+  it('switches tabs: Untold shows and Today is kept, hidden; Today brings it back', async () => {
+    const { tree } = await renderNew();
+    await tap(tree, 'underline-tab-untold');
+    expect(hostByTestId(tree, 'underline-tab-untold').props.accessibilityState).toEqual({ selected: true });
+    expect(hidden(hostByTestId(tree, 'journal-today-area'))).toBe(true);
+    expect(hidden(hostByTestId(tree, 'journal-untold-area'))).toBe(false);
+
+    await tap(tree, 'underline-tab-today');
+    expect(hidden(hostByTestId(tree, 'journal-today-area'))).toBe(false);
+    expect(hidden(hostByTestId(tree, 'journal-untold-area'))).toBe(true);
+  });
+
+  it('keeps newLook the same object while the tab is unchanged', async () => {
+    const { tree } = await renderNew();
+    const first = tree.root.findByType(JournalScreen).props.newLook;
+    // A second tap on Today: the tab stays, so the object stays.
+    await tap(tree, 'underline-tab-today');
+    expect(tree.root.findByType(JournalScreen).props.newLook).toBe(first);
+  });
+
+  it('has no badge on Untold moments yet (no count is known)', async () => {
+    const { tree } = await renderNew();
+    expect(hostByTestId(tree, 'underline-tab-badge-untold')).toBeUndefined();
+  });
+
+  it.each(['white', 'dark'])('takes its colours from the frame in %s', async (look) => {
+    const { tree } = await renderNew(look);
+    const expected = screenStyleColours(look, '#0066ad');
+    const label = hostByTestId(tree, 'underline-tab-label-today');
+    expect(StyleSheet.flatten(label.props.style).color).toBe(expected.panel.text);
+    const bar = StyleSheet.flatten(hostByTestId(tree, 'date-bar').props.style);
+    expect(bar.backgroundColor).toBe(expected.transparent);
+  });
+
+  it('White and Dark draw different tab colours', async () => {
+    expect(screenStyleColours('white', '#0066ad').panel.text).not.toBe(screenStyleColours('dark', '#0066ad').panel.text);
   });
 });
