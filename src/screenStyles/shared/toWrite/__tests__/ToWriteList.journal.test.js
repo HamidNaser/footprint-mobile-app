@@ -96,3 +96,16 @@ describe('Import photos (edge case: nothing imported)', () => {
     expect(importButton(root)).toHaveLength(0);
   });
 });
+
+describe('look values the Journal spec states and 086 leaves open (090 FR-020, FR-021)', () => {
+  it('the hint line sits 8px above the list (FR-020)', async () => {
+    const root = await draw({ backlog: makeBacklog() });
+    expect(StyleSheet.flatten(root.findByProps({ testID: 'to-write-intro' }).props.style).marginBottom).toBe(8);
+  });
+
+  it('a memory thumbnail is 44×40 with about 9px corners (FR-021)', async () => {
+    const root = await draw({ backlog: makeBacklog() });
+    const thumb = StyleSheet.flatten(root.findByProps({ testID: 'to-write-thumb-e1' }).props.style);
+    expect(thumb).toEqual(expect.objectContaining({ width: 44, height: 40, borderRadius: 9 }));
+  });
+});

@@ -57,7 +57,7 @@ const PIN = 'M12 21s-7-6.5-7-11a7 7 0 0114 0c0 4.5-7 11-7 11zM12 8a2 2 0 100 4 2
 const layout = {
   scroll: { flex: 1 },
   content: { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 20, flexGrow: 1 },
-  intro: { fontSize: 11, opacity: 0.72, marginHorizontal: 3, marginBottom: 7 },
+  intro: { fontSize: 11, opacity: 0.72, marginHorizontal: 3, marginBottom: 8 },
   card: { borderRadius: RADIUS, marginBottom: 5 },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingVertical: 8, paddingHorizontal: 9, gap: 10 },
   titles: { flex: 1 },
@@ -69,7 +69,7 @@ const layout = {
   flag: { width: 30, height: 30, borderRadius: 15 },
   seal: { width: 30, height: 30, borderRadius: 15 },
   pin: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  thumb: { width: 44, height: 40, borderRadius: 6 },
+  thumb: { width: 44, height: 40, borderRadius: 9 },
   children: { paddingHorizontal: 6, paddingBottom: 1 },
   strip: { paddingHorizontal: 9, paddingBottom: 9 },
   stripRow: { flexDirection: 'row', gap: 5, height: 56 },
