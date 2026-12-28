@@ -147,6 +147,10 @@ export const JOURNAL_ENDPOINTS = {
  * Feature 046: imported memories still waiting for words, and Skip / Put back
  * (contracts/api.md). The backlog's memory ids are SERVER ids.
  */
+export const AUTHOR_SUMMARY_ENDPOINTS = {
+  SUMMARY: '/journals/author-summary',
+};
+
 export const STORY_BACKLOG_ENDPOINTS = {
   BACKLOG: '/journals/story-backlog',
   SKIP: '/journals/entries/:id/story-skip',
