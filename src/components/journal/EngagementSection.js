@@ -8,7 +8,7 @@
  * - Reply input (expanded)
  */
 
-import React, { memo, useState, useCallback, useEffect } from 'react';
+import React, { memo, useState, useCallback, useEffect, useRef } from 'react';
 import { useBusyWhile } from '../../services/busyRegistry';
 import Avatar from '../Avatar';
 import {
@@ -326,6 +326,9 @@ export const EngagementSection = memo(({
   const baseComments = usingEntryComments ? (fetchedComments || []) : (responses || []);
   const newPosted = postedComments.filter((c) => !c?.id || !baseComments.some((b) => b.id === c.id));
   const displayedComments = newPosted.length ? [...baseComments, ...newPosted] : baseComments;
+  // Only four are shown; once a comment was saved through `onSubmitComment` show the newest four so
+  // the person's own words are visible (FR-008). Without one, the first four, as before.
+  const visibleComments = newPosted.length ? displayedComments.slice(-4) : displayedComments.slice(0, 4);
 
   // Calculate totals - only count arrays (new format reactions)
   const totalReactions = likeSummary
@@ -334,7 +337,7 @@ export const EngagementSection = memo(({
     ? Object.values(reactions).reduce((sum, users) => sum + (Array.isArray(users) ? users.length : 0), 0)
     : 0;
   const totalResponses = usingEntryComments && fetchedComments !== null
-    ? fetchedComments.length
+    ? fetchedComments.length + newPosted.length
     : (commentsCount || (responses?.length || 0)) + newPosted.length;
 
   const handleToggle = useCallback(() => {
@@ -367,16 +370,21 @@ export const EngagementSection = memo(({
     setShowReactionPicker(true);
   }, []);
 
+  const submittingRef = useRef(false);
   const handleSubmitResponse = useCallback(async () => {
     const text = responseText.trim();
     if (!text) return;
     if (onSubmitComment) {
+      if (submittingRef.current) return; // a second tap while saving would post it twice
+      submittingRef.current = true;
       try {
         const saved = await onSubmitComment(text);
         if (saved) setPostedComments((prev) => [...prev, saved]);
         setResponseText('');
       } catch (e) {
         // Keep the typed words; nothing is lost.
+      } finally {
+        submittingRef.current = false;
       }
       return;
     }
@@ -500,7 +508,7 @@ export const EngagementSection = memo(({
               {displayedComments.length > 0 && (
                 <View style={styles.responsesSection}>
                   <Text style={styles.sectionLabel}>Responses</Text>
-                  {displayedComments.slice(0, 4).map((comment, index) => (
+                  {visibleComments.map((comment, index) => (
                     usingEntryComments ? (
                       <CommentRow
                         key={comment.id || index}

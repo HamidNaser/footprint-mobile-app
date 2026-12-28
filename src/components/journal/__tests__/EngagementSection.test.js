@@ -361,6 +361,10 @@ describe('likeSummary (086)', () => {
 });
 
 describe('onSubmitComment (086)', () => {
+  const viewAllCount = (tree) => {
+    const m = /"View all ","(\d+)"," responses"/.exec(allText(tree));
+    return m ? Number(m[1]) : null;
+  };
   const type = async (tree, text) => {
     const input = tree.root.findByProps({ testID: 'response-input' });
     await act(async () => { input.props.onChangeText(text); });
@@ -385,6 +389,58 @@ describe('onSubmitComment (086)', () => {
     await type(tree, 'Do not lose me');
     await send(tree);
     expect(tree.root.findByProps({ testID: 'response-input' }).props.value).toBe('Do not lose me');
+  });
+
+  it('shows the new comment and raises the count when there are already 5 comments', async () => {
+    const existing = [1, 2, 3, 4, 5].map((i) => ({ id: `e${i}`, author: { id: OTHER, name: 'Sami Sample' }, text: `Old ${i}`, createdAt: Date.now() - i * 1000 }));
+    const saved = { id: 'n1', author: { id: ME, name: 'Mira Sample' }, text: 'Brand new words', createdAt: Date.now() };
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, responses: existing });
+    expect(viewAllCount(tree)).toBe(5);
+    await type(tree, 'Brand new words');
+    await send(tree);
+    expect(allText(tree)).toContain('Brand new words');
+    expect(viewAllCount(tree)).toBe(6);
+  });
+
+  it('with an entryId, shows the new comment and counts it with 5 fetched comments', async () => {
+    const fetched = [1, 2, 3, 4, 5].map((i) => ({ id: `f${i}`, author: { id: OTHER, name: 'Sami Sample' }, text: `Fetched ${i}`, createdAt: Date.now() - i * 1000 }));
+    CommentsApi.getComments.mockResolvedValue(fetched);
+    const saved = { id: 'n2', author: { id: ME, name: 'Mira Sample' }, text: 'Saved via entry', createdAt: Date.now() };
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, entryId: 'entry-1', currentUserId: ME });
+    await type(tree, 'Saved via entry');
+    await send(tree);
+    expect(allText(tree)).toContain('Saved via entry');
+    expect(viewAllCount(tree)).toBe(6);
+  });
+
+  it('shows a comment once when its id also arrives in the fetched list', async () => {
+    const saved = { id: 'n3', author: { id: ME, name: 'Mira Sample' }, text: 'Only once please', createdAt: Date.now() };
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, entryId: 'entry-1', currentUserId: ME });
+    await type(tree, 'Only once please');
+    await send(tree);
+    CommentsApi.getComments.mockResolvedValue([otherComment, saved]);
+    await act(async () => { tree.update(<EngagementSection reactions={{}} isExpanded={false} onSubmitComment={onSubmitComment} entryId="entry-1" currentUserId={ME} />); });
+    await act(async () => { tree.update(<EngagementSection reactions={{}} isExpanded onSubmitComment={onSubmitComment} entryId="entry-1" currentUserId={ME} />); });
+    await flush();
+    expect(allText(tree).split('Only once please').length - 1).toBe(1);
+    expect(tree.root.findAllByProps({ testID: 'comment-row-n3' }).length).toBeGreaterThan(0);
+  });
+
+  it('ignores a second tap while the first comment is still being saved', async () => {
+    let resolveIt;
+    const onSubmitComment = jest.fn().mockImplementation(() => new Promise((r) => { resolveIt = r; }));
+    const tree = await mount({ onSubmitComment });
+    await type(tree, 'Once only');
+    const sendIcon = tree.root.findByProps({ name: 'send' });
+    await tap(sendIcon);
+    await tap(sendIcon);
+    expect(onSubmitComment).toHaveBeenCalledTimes(1);
+    await act(async () => { resolveIt({ id: 'n4', author: { id: ME, name: 'Mira Sample' }, text: 'Once only', createdAt: Date.now() }); });
+    await flush();
   });
 
   it('without onSubmitComment still uses onAddResponse and clears at once (as before)', async () => {
