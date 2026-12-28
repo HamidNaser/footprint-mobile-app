@@ -9,8 +9,11 @@
  * Upcoming = the event's civil day >= `today`. Past events go after their own day's memories,
  * but only once the loaded range reaches that day (the oldest loaded memory's date <= the
  * event's day); the rest come at the end once history is exhausted. Every date is compared as
- * a string ("YYYY-MM-DD", or a memory's "YYYY-MM" / "YYYY") -- never `new Date(dateOnly)`.
+ * a string ("YYYY-MM-DD"; a memory's day is `timelineSortKey`, the day the list sorts it on) -- never
+ * `new Date(dateOnly)`.
  */
+
+import { timelineSortKey } from './useHomeTimeline';
 
 export const COMING_UP_MAX = 3;
 
@@ -28,7 +31,8 @@ function datedEvents(events) {
   const out = [];
   (Array.isArray(events) ? events : []).forEach((event) => {
     const day = eventDay(event);
-    if (!day || seen.has(event.id)) return;
+    // An event with no id cannot be keyed or de-duplicated, so it is skipped.
+    if (!day || event.id == null || seen.has(event.id)) return;
     seen.add(event.id);
     out.push({ day, event });
   });
@@ -51,8 +55,8 @@ export function upcomingEvents(events, today) {
   return byDay(upcoming, false).slice(0, COMING_UP_MAX).map(({ event }) => event);
 }
 
-/** A memory's date with any time part dropped: "YYYY-MM-DD", "YYYY-MM" or "YYYY". */
-const memoryDate = (memory) => (typeof memory?.date === 'string' ? memory.date.slice(0, 10) : '');
+/** The day a memory sorts on (month-only on the 1st, year-only on 1 January), or ''. */
+const memoryDate = (memory) => timelineSortKey(memory);
 
 /**
  * `memories` newest first (as loaded), `events` the Home events, `today` "YYYY-MM-DD",
@@ -75,7 +79,9 @@ export function buildListRows({ memories = [], events = [], today, exhausted = f
 
   const list = Array.isArray(memories) ? memories : [];
   list.forEach((memory, index) => {
-    pushEventsNewerThan(memoryDate(memory));
+    const date = memoryDate(memory);
+    // A memory with no readable date says nothing about how far back the list reaches.
+    if (date) pushEventsNewerThan(date);
     const id = memory?.localId ?? memory?.id;
     rows.push({ type: 'memory', key: id != null ? `memory-${id}` : `memory-at-${index}`, memory });
   });

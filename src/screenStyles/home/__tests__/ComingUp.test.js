@@ -209,6 +209,43 @@ describe('buildListRows', () => {
     expect(ids(rows)).toEqual(['memory-m1', 'event-e10', 'memory-m2', 'event-e2025', 'memory-m3']);
   });
 
+  it("a month- or year-only memory sorts on the 1st / 1 January: that day's event follows it", () => {
+    const month = buildListRows({
+      memories: [mem('m2', '2026-08')],
+      events: [ev('e1', '2026-08-01'), ev('e2', '2026-08-02')],
+      today: TODAY,
+      exhausted: true,
+    });
+    expect(ids(month)).toEqual(['event-e2', 'memory-m2', 'event-e1']);
+    const year = buildListRows({
+      memories: [{ localId: 'm3', date: '2025-06-15', datePrecision: 'year' }],
+      events: [ev('e3', '2025-01-01'), ev('e4', '2025-01-02')],
+      today: TODAY,
+      exhausted: true,
+    });
+    expect(ids(year)).toEqual(['event-e4', 'memory-m3', 'event-e3']);
+  });
+
+  it('a memory with no readable date does not release older events before history is exhausted', () => {
+    const input = {
+      memories: [mem('m1', '2026-12-20'), mem('m2', null)],
+      events: [ev('old', '2026-12-10')],
+      today: TODAY,
+    };
+    expect(ids(buildListRows({ ...input, exhausted: false }))).toEqual(['memory-m1', 'memory-m2']);
+    expect(ids(buildListRows({ ...input, exhausted: true }))).toEqual(['memory-m1', 'memory-m2', 'event-old']);
+  });
+
+  it('an event with no id is skipped, never keyed event-undefined', () => {
+    const rows = buildListRows({
+      events: [ev(undefined, '2026-12-25'), ev(undefined, '2026-12-24'), ev('ok', '2026-12-23')],
+      today: TODAY,
+      exhausted: true,
+    });
+    expect(ids(rows)).toEqual(['event-ok']);
+    expect(upcomingEvents([ev(undefined, '2026-12-30')], TODAY)).toEqual([]);
+  });
+
   it('keys stay unique: a repeated event id is listed once; a memory falls back to id, then position', () => {
     const rows = buildListRows({
       memories: [{ id: 'srv1', date: '2026-12-20' }, { date: '2026-12-19' }],
