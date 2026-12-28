@@ -223,6 +223,23 @@ jest.mock('../../../services/JournalService', () => {
   return { __esModule: true, JournalService: service, default: service };
 });
 
+/**
+ * 098 (fix round after whole-branch review, Critical 1): `CaptureScreen`'s edit-mode mount
+ * effect now also fetches `locationGuess` fresh from the Hub (`JournalApi.getEntry`, by the
+ * memory's own server id, which this file's own `importedEntry` fixture always carries) -- the
+ * real module reaches `ApiClient` -> `NetworkMonitor` -> `@react-native-community/netinfo`,
+ * whose real native module throws on its first touch under jest. See
+ * `CaptureScreen.test.js`'s own copy of this mock for the full explanation.
+ */
+jest.mock('../../../api/JournalApi', () => ({
+  __esModule: true,
+  JournalApi: {
+    getEntry: jest.fn(async () => null),
+    confirmLocationGuess: jest.fn(async () => ({})),
+    removeLocationGuess: jest.fn(async () => ({})),
+  },
+}));
+
 // A stateful stand-in, as `CaptureScreen.returnTo.test.js` has it (one draft per slot).
 jest.mock('../../../services/CaptureDraftStore', () => {
   const slotDirectory = (slot) => `file:///documents/capture-drafts/${slot}/`;

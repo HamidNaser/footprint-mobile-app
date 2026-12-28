@@ -592,12 +592,22 @@ export const JournalComposeModal = ({
   /**
    * 098 T025 (FR-008, Acceptance Scenario 3): the guess's own full-screen picker's `onSelect`.
    * Done reports a place and saves it as the entry's real location through the existing
-   * `JournalApi.updateEntry` -- the whole current entry, not just `{location}`, because
-   * `_formatEntryForApi` always writes every field it knows (title, contentBlocks, mood, ...),
-   * so sending anything less would PATCH those fields back to empty. Cancel reports nothing
-   * (`onClose` alone), and the picker's own "Remove place" reports `onSelect(null)` -- neither
-   * is in the contract for this action, so both are treated the same way: no API call, the
-   * guess stays exactly as it was.
+   * `JournalApi.updateEntry`. Cancel reports nothing (`onClose` alone), and the picker's own
+   * "Remove place" reports `onSelect(null)` -- neither is in the contract for this action, so
+   * both are treated the same way: no API call, the guess stays exactly as it was.
+   *
+   * 098 fix round after whole-branch review, Important 1: the payload is built from this
+   * modal's own **current** local state -- `text`/`attachedMedia`/`audioRecordings`/
+   * `textNotes`/`visibility`/`locationSharing` -- the exact same `buildContentBlocks` call
+   * `handleSave` above already makes, **never** a bare `{...entry, location}`. The `entry` prop
+   * is the snapshot this modal opened with; `_formatEntryForApi` always writes every field it
+   * is given (title, contentBlocks, mood, ...), so sending that stale snapshot back with only
+   * `location` swapped in would silently discard any text, photo, note or audience changed
+   * since the modal opened -- exactly what a person editing this entry while a guess sits on it
+   * would have done. Only the fields this modal has no UI for at all (date, title, mood,
+   * weather, tags, journalId, createdAt/updatedAt, answersRequestId) still come from `entry`,
+   * because there is no "live" value for them to prefer -- the stale copy and the true one are
+   * the same thing for those.
    */
   const handleGuessLocationSelected = useCallback(async (location) => {
     setShowGuessLocationPicker(false);
@@ -605,14 +615,42 @@ export const JournalComposeModal = ({
     const entryId = entry?.serverId || entry?.id;
     if (!entryId) return;
     try {
-      await JournalApi.updateEntry(entryId, { ...entry, location });
+      const blockLocation = {
+        lat: location.lat,
+        lng: location.lng,
+        name: location.name,
+        accuracy: location.accuracy,
+        capturedAt: location.capturedAt,
+        city: location.city,
+        region: location.region,
+        country: location.country,
+        countryCode: location.countryCode,
+      };
+      const mediaLocation = (m) =>
+        m.location || LocationService.extractLocationFromExif(m.exif) || blockLocation;
+      const contentBlocks = buildContentBlocks({
+        text,
+        attachedMedia,
+        audioRecordings,
+        textNotes,
+        blockLocation,
+        mediaLocation,
+      });
+      await JournalApi.updateEntry(entryId, {
+        ...entry,
+        contentBlocks,
+        visibility: visibility === CLOSE_FAMILY_VALUE ? VisibilityOptions.PRIVATE : visibility,
+        ...(visibility === CLOSE_FAMILY_VALUE ? { pendingAudienceKind: CLOSE_FAMILY_VALUE } : {}),
+        locationSharing,
+        location,
+      });
       setSelectedLocation(location);
       setGuessDismissed(true);
     } catch (error) {
       console.error('[JournalCompose] Change guess error:', error);
       Alert.alert('Error', "Couldn't save this place. Please try again.");
     }
-  }, [entry]);
+  }, [entry, text, attachedMedia, audioRecordings, textNotes, visibility, locationSharing]);
 
   /**
    * Handle close with confirmation

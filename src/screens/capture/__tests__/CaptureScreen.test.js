@@ -332,6 +332,26 @@ jest.mock('../../../services/JournalService', () => {
   return { __esModule: true, JournalService: service, default: service };
 });
 
+/**
+ * 098 (fix round after whole-branch review, Critical 1): the edit-mode mount effect now also
+ * fetches `locationGuess` fresh from the Hub (`JournalApi.getEntry`, by the memory's own server
+ * id) -- the real module reaches `ApiClient` -> `NetworkMonitor` -> `@react-native-community/
+ * netinfo`, whose real native module throws on its very first touch under jest
+ * ("Cannot read properties of undefined (reading 'isInternetReachable')"), which crashed the
+ * first edit-mode mount of whichever describe ran first in this file. `getEntry` resolves to
+ * `null` (no guess) by default here -- this file's own cases are about pieces, dates, places and
+ * deletion, not about the guess row, which has its own dedicated suite
+ * (`CaptureScreen.locationGuess.test.js`).
+ */
+jest.mock('../../../api/JournalApi', () => ({
+  __esModule: true,
+  JournalApi: {
+    getEntry: jest.fn(async () => null),
+    confirmLocationGuess: jest.fn(async () => ({})),
+    removeLocationGuess: jest.fn(async () => ({})),
+  },
+}));
+
 jest.mock('../../../context/AuthContext', () => ({
   __esModule: true,
   // 067: a real-shaped access token, not a placeholder -- `places/name` 401s without one

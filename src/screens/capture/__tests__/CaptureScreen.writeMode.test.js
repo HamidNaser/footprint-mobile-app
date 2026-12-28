@@ -255,6 +255,22 @@ jest.mock('../../../services/JournalService', () => {
   return { __esModule: true, JournalService: service, default: service };
 });
 
+/**
+ * 098 (fix round after whole-branch review, Critical 1): the edit-mode mount effect now also
+ * fetches `locationGuess` fresh from the Hub (`JournalApi.getEntry`, by the memory's own server
+ * id), which reaches `ApiClient` -> `NetworkMonitor` -> `@react-native-community/netinfo`,
+ * whose real native module throws on its first touch under jest. See
+ * `CaptureScreen.test.js`'s own copy of this mock for the full explanation.
+ */
+jest.mock('../../../api/JournalApi', () => ({
+  __esModule: true,
+  JournalApi: {
+    getEntry: jest.fn(async () => null),
+    confirmLocationGuess: jest.fn(async () => ({})),
+    removeLocationGuess: jest.fn(async () => ({})),
+  },
+}));
+
 jest.mock('../../../context/AuthContext', () => ({
   __esModule: true,
   useAuth: jest.fn(() => ({ user: { id: 'user-1' }, isAuthenticated: true })),

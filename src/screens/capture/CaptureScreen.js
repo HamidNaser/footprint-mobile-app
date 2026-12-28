@@ -152,6 +152,8 @@ import DualShutterCamera from '../../components/capture/DualShutterCamera';
 import SaveAudienceSheet from '../../components/capture/SaveAudienceSheet';
 import { CalendarSheetBody } from '../../components/journal/CalendarSheetBody';
 import { LocationPicker } from '../../components/map/LocationPicker';
+import LocationGuessRow from '../../components/journal/LocationGuessRow';
+import { JournalApi } from '../../api/JournalApi';
 
 /**
  * A capture that produced nothing, in words that say what was lost and what was not.
@@ -788,6 +790,38 @@ export default function CaptureScreen({ route, navigation }) {
   const [isDateSheetOpen, setIsDateSheetOpen] = useState(false);
   /** Whether the Place full screen (`LocationPicker`, `fullScreen` mode) is open. */
   const [isPlaceSheetOpen, setIsPlaceSheetOpen] = useState(false);
+  /**
+   * 098 (fix round after whole-branch review, Critical 1; FR-007, FR-010, US3): the author's own
+   * server-worked-out guess for this memory, shown in the Place row's own slot in place of the
+   * ordinary "Add place"/place-name row, when there is a guess and no real place yet.
+   *
+   * `locationGuess` is "Shown, never stored on the phone" (data-model.md) -- the local read this
+   * screen already does (`JournalService.getEntry`, below) never carries it, so it is fetched
+   * fresh from the Hub by this memory's own server id, once, in the same edit-mode mount effect
+   * that reads everything else. `null` until that read resolves (or the memory has no server id
+   * yet, or carries no guess) -- the row renders nothing then, same as `LocationGuessRow` itself.
+   */
+  const [editLocationGuess, setEditLocationGuess] = useState(null);
+  /**
+   * This session's own "already acted on the guess" flag (confirm/remove, both direct Hub
+   * calls with no local draft of their own -- see each handler's own comment). Confirm also
+   * sets `editLocation`, which alone would take the guess row off screen via the "no real
+   * place yet" check below, but remove does not, so this flag is read explicitly too.
+   */
+  const [guessDismissed, setGuessDismissed] = useState(false);
+  /**
+   * Whether the guess's own full-screen "change" picker is open -- a second, separate
+   * `LocationPicker` instance from the ordinary Place row's own (`isPlaceSheetOpen` below),
+   * because it is seeded with the guess's own coordinates rather than `editLocation`. Its own
+   * `onSelect` is `handlePlaceSelected`, the exact same handler the ordinary Place row's picker
+   * already uses -- so "change" defers to this screen's own existing Save mechanics
+   * (`editLocation`/`locationChange`/`startEditDraft`) exactly like every other edit here,
+   * rather than committing anything to the server itself (fix round after whole-branch review,
+   * Important 1: a direct `updateEntry` call here would need to reconstruct this screen's own
+   * live `pieces`/date/time state by hand to avoid sending something stale -- reusing the
+   * existing mechanics sidesteps that risk entirely rather than re-solving it).
+   */
+  const [showGuessLocationPicker, setShowGuessLocationPicker] = useState(false);
   /** Write mode: the words are saved, so the page offers Back to the list and Next. */
   const [writeSaved, setWriteSaved] = useState(false);
   /** Write mode: what Skip or Next has to say (a failure, or nothing left). */
@@ -851,6 +885,13 @@ export default function CaptureScreen({ route, navigation }) {
   const editDraftLiveRef = useRef(false);
   /** The one `startEdit` for this session, so a second change does not begin a second edit. */
   const editStartRef = useRef(null);
+  /**
+   * 098: this memory's own server id, read once in the edit-mode mount effect below, purely so
+   * `handleGuessConfirm`/`handleGuessRemove` (which fire later, from a tap, long after that
+   * effect's own closure is gone) have something to call the Hub with. A ref, not state: it is
+   * never rendered, and the memory's server id cannot itself change while this screen is open.
+   */
+  const editEntryServerIdRef = useRef(null);
   /** A note being added, as a second tap can see it before any render has happened. */
   const typeInFlightRef = useRef(false);
   /**
@@ -1181,6 +1222,30 @@ export default function CaptureScreen({ route, navigation }) {
       setEditDatePrecision(memory.entry.datePrecision ?? 'day');
       setEditTime(memory.entry.time ?? null);
       setEditLocation(memory.entry.location ?? null);
+
+      // 098 (fix round after whole-branch review, Critical 1): reset this session's own guess
+      // state before the fresh-fetch below settles, then fetch `locationGuess` from the Hub
+      // directly -- the local read just above (`JournalService.getEntry`) never carries it
+      // (data-model.md: "Shown, never stored on the phone"), so there is nothing to read it
+      // from here. A memory that has never synced carries no server id yet and so can never
+      // carry a guess either; the fetch is skipped rather than attempted with nothing to ask
+      // for. Not awaited: a slow or failed guess check must never hold up pieces being restored
+      // below, and a failure here is swallowed (logged, not surfaced) -- the row simply does
+      // not appear, the same outcome a real "no guess" answer would give.
+      setEditLocationGuess(null);
+      setGuessDismissed(false);
+      setShowGuessLocationPicker(false);
+      editEntryServerIdRef.current = memory.entry.serverId ?? null;
+      if (memory.entry.serverId) {
+        JournalApi.getEntry(memory.entry.serverId)
+          .then((serverEntry) => {
+            if (cancelled || !mountedRef.current) return;
+            setEditLocationGuess(serverEntry?.locationGuess ?? null);
+          })
+          .catch((error) => {
+            console.warn('[CaptureScreen] could not check for a location guess', error);
+          });
+      }
 
       if (memory.existing?.pieces?.length) {
         // An unsaved edit of this very memory (US2-7): it is the newer of the two, and the
@@ -1749,6 +1814,103 @@ export default function CaptureScreen({ route, navigation }) {
       void startEditDraft();
     },
     [startEditDraft],
+  );
+
+  // ============================================================
+  // 098 (fix round after whole-branch review, Critical 1): the guess row's own three actions,
+  // shown in the Place row's slot in edit mode when there is a guess and no real place yet.
+  // Confirm/remove are direct Hub calls (no body, so no risk of a stale local snapshot --
+  // the "Important 1" finding does not apply to either); change reuses `handlePlaceSelected`
+  // above exactly, so it defers to this screen's own existing Save mechanics instead of
+  // committing anything itself. See each handler's own comment.
+  // ============================================================
+
+  const openGuessLocationPicker = useCallback(() => setShowGuessLocationPicker(true), []);
+  const closeGuessLocationPicker = useCallback(() => setShowGuessLocationPicker(false), []);
+
+  /**
+   * Confirm the server's own guess as this memory's real place (FR-008, Acceptance Scenario 2).
+   * A direct Hub call, bypassing the draft store entirely -- there is no local edit of this
+   * change to queue, the same reasoning `JournalComposeModal.handleGuessConfirm` already uses.
+   *
+   * `editLocation` is set from the guess's own place, straight away, with no second round trip
+   * (the guess object already *is* the place the server just saved) -- but `locationChange` is
+   * left untouched: the server already holds this exact place from this call alone, so there is
+   * nothing for a later Save to additionally send. `startEditDraft` is not called either, for
+   * the same reason -- nothing here is an unsaved local edit waiting on this screen's own Save.
+   */
+  const handleGuessConfirm = useCallback(async () => {
+    const guess = editLocationGuess;
+    const entryId = editEntryServerIdRef.current;
+    if (!guess || !entryId) return;
+    try {
+      await JournalApi.confirmLocationGuess(entryId);
+      if (mountedRef.current) {
+        setEditLocation({ lat: guess.lat, lng: guess.lng, name: guess.name });
+        setGuessDismissed(true);
+      }
+    } catch (error) {
+      console.warn('[CaptureScreen] could not confirm this place', error);
+      if (mountedRef.current) {
+        Alert.alert('Error', "Couldn't confirm this place. Please try again.");
+      }
+    }
+  }, [editLocationGuess]);
+
+  /**
+   * Remove the guess for good (FR-009, Acceptance Scenario 4). Same direct-Hub-call reasoning
+   * as confirm above -- the contract's own "permanent no-guess mark" means a later read never
+   * carries `locationGuess` again, so this only has to stop showing it now.
+   */
+  const handleGuessRemove = useCallback(async () => {
+    const entryId = editEntryServerIdRef.current;
+    if (!entryId) return;
+    try {
+      await JournalApi.removeLocationGuess(entryId);
+      if (mountedRef.current) setGuessDismissed(true);
+    } catch (error) {
+      console.warn('[CaptureScreen] could not remove this guess', error);
+      if (mountedRef.current) {
+        Alert.alert('Error', "Couldn't remove this guess. Please try again.");
+      }
+    }
+  }, []);
+
+  /**
+   * "Change" opens the full-screen picker (FR-008, Acceptance Scenario 3) seeded with the
+   * guess's own place -- a second, separate `LocationPicker` instance from the ordinary Place
+   * row's own, open on `showGuessLocationPicker` rather than `isPlaceSheetOpen`, so the two
+   * never fight over `initialLocation`. Its own `onSelect` is `handlePlaceSelected` (unchanged,
+   * reused as-is), so Done is exactly the ordinary Place row's own Done -- `editLocation`/
+   * `locationChange` are set and the edit draft starts, and the picked place is sent on this
+   * screen's next Save, built from this screen's own live `pieces`/date/time state the same way
+   * every other edit here already is (fix round, Important 1: this is what sidesteps a stale
+   * snapshot, by never taking a snapshot of anything here at all). Cancel, and the picker's own
+   * "Remove place" (`onSelect(null)`, not in the contract for this action and treated the same
+   * as Cancel -- the ordinary Place row's own `locationChange = 'removed'` path running here
+   * would blank out a place this memory never had), both only close the picker and touch no
+   * other state.
+   */
+  const handleGuessChange = useCallback(() => {
+    openGuessLocationPicker();
+  }, [openGuessLocationPicker]);
+
+  /**
+   * The guess's own picker's `onSelect`. A real place reuses `handlePlaceSelected` exactly (see
+   * `handleGuessChange`'s own comment); `null` -- Cancel reports nothing at all, and the
+   * picker's own "Remove place" reports `onSelect(null)` -- is deliberately **not** passed
+   * through to `handlePlaceSelected`, which would set `locationChange = 'removed'` and send
+   * `clearLocation: true` on this memory's next Save even though it never had a place to clear.
+   * Neither corner case is in the contract for this action, so both are treated the same way
+   * this screen's sibling fix (`JournalComposeModal.handleGuessLocationSelected`) treats them:
+   * no state change at all.
+   */
+  const handleGuessLocationSelected = useCallback(
+    (location) => {
+      if (!location) return;
+      handlePlaceSelected(location);
+    },
+    [handlePlaceSelected],
   );
 
   /** FR-007: deleting a memory asks first, same shape as Discard's own confirmation. */
@@ -2512,20 +2674,39 @@ export default function CaptureScreen({ route, navigation }) {
               <Ionicons name="chevron-forward" size={16} color={palette.textMuted} />
             </TouchableOpacity>
 
-            <TouchableOpacity
-              testID="capture-place-row"
-              accessibilityRole="button"
-              accessibilityLabel="Place"
-              style={styles.editMetaRow}
-              onPress={openPlaceSheet}
-            >
-              <Ionicons name="location-outline" size={18} color={palette.textLabel} />
-              <Text style={styles.editMetaLabel}>Place</Text>
-              <Text testID="capture-place-value" style={styles.editMetaValue} numberOfLines={1}>
-                {placeLabel(editLocation)}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={palette.textMuted} />
-            </TouchableOpacity>
+            {/*
+              098 (fix round after whole-branch review, Critical 1; FR-007, FR-010, US3): the
+              author's own guess, in this row's own slot, in place of the ordinary Place row --
+              never alongside it. `editLocationGuess` is only ever set once this screen's own
+              fresh-fetch resolves (see the edit-mode mount effect's own comment); `!editLocation`
+              defends "a real place wins" the same way `JournalComposeModal`'s own guess row
+              does, on top of 097's server-side guarantee that the two never co-occur;
+              `!guessDismissed` is this session's own "already acted on it" flag, needed because
+              "remove" alone sets no real place.
+            */}
+            {editLocationGuess && !editLocation && !guessDismissed ? (
+              <LocationGuessRow
+                guess={editLocationGuess}
+                onConfirm={handleGuessConfirm}
+                onChange={handleGuessChange}
+                onRemove={handleGuessRemove}
+              />
+            ) : (
+              <TouchableOpacity
+                testID="capture-place-row"
+                accessibilityRole="button"
+                accessibilityLabel="Place"
+                style={styles.editMetaRow}
+                onPress={openPlaceSheet}
+              >
+                <Ionicons name="location-outline" size={18} color={palette.textLabel} />
+                <Text style={styles.editMetaLabel}>Place</Text>
+                <Text testID="capture-place-value" style={styles.editMetaValue} numberOfLines={1}>
+                  {placeLabel(editLocation)}
+                </Text>
+                <Ionicons name="chevron-forward" size={16} color={palette.textMuted} />
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               testID="capture-delete-button"
@@ -2809,6 +2990,29 @@ export default function CaptureScreen({ route, navigation }) {
           initialLocation={editLocation}
           onSelect={handlePlaceSelected}
           onClose={closePlaceSheet}
+          accessToken={accessToken}
+        />
+      )}
+
+      {showGuessLocationPicker && (
+        // 098 (fix round after whole-branch review, Critical 1, Important 1; FR-008,
+        // Acceptance Scenario 3): the guess row's own "change" picker -- a full page, not a
+        // pop-up, separate from the ordinary Place picker above only in which flag opens it and
+        // what it is seeded with (the guess's own place, not `editLocation`, which is empty
+        // while a guess is all there is). Its own `onSelect` goes through
+        // `handleGuessLocationSelected`, which reuses `handlePlaceSelected` for a real pick --
+        // deferring to this screen's own existing Save mechanics rather than any direct server
+        // call, which is what keeps this action from ever sending a stale snapshot of anything.
+        <LocationPicker
+          visible
+          fullScreen
+          initialLocation={
+            editLocationGuess
+              ? { lat: editLocationGuess.lat, lng: editLocationGuess.lng, name: editLocationGuess.name }
+              : null
+          }
+          onSelect={handleGuessLocationSelected}
+          onClose={closeGuessLocationPicker}
           accessToken={accessToken}
         />
       )}

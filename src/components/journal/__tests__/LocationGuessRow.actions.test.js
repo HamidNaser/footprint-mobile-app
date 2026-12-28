@@ -248,6 +248,31 @@ describe('JournalComposeModal: the guess row\'s actions (098 T025/T026)', () => 
       }
     );
 
+    it(
+      'builds Done\'s update from the text typed since the modal opened, not the stale ' +
+        'entry prop (fix round after whole-branch review, Important 1: no silently ' +
+        'discarded edits)',
+      async () => {
+        JournalApi.updateEntry.mockResolvedValue({});
+        const tree = await open(BASE_ENTRY);
+
+        // BASE_ENTRY.contentBlocks seeds the modal's own text state with "Hello" -- then the
+        // person keeps typing, with the guess still sitting there unresolved.
+        const textInput = tree.root.findByProps({ placeholder: "What's on your mind?" });
+        await act(async () => {
+          textInput.props.onChangeText('Edited after the guess arrived');
+        });
+
+        await press(tree, 'location-guess-change');
+        await press(tree, 'location-picker-done');
+
+        const [, payload] = JournalApi.updateEntry.mock.calls[0];
+        const sent = JSON.stringify(payload.contentBlocks);
+        expect(sent).toContain('Edited after the guess arrived');
+        expect(sent).not.toContain('Hello');
+      }
+    );
+
     it('on Cancel, keeps the guess unchanged with no API call at all (Acceptance Scenario 3)', async () => {
       const tree = await open(BASE_ENTRY);
 
