@@ -248,6 +248,26 @@ describe('ToWriteList: the tree', () => {
     expect(has(root, 'to-write-memory-e6')).toBe(false);
   });
 
+  it('opens a memory that sits directly under the newest country (no state) first', async () => {
+    const data = backlogData();
+    data.places[0].memories.unshift(mem('e7', '2026-12-10', { ...US, city: 'Denver' }));
+    const { root } = await draw(makeBacklog({ data }));
+    expect(one(root, 'to-write-group-country:US').props.accessibilityState).toEqual({ expanded: true });
+    expect(has(root, 'to-write-strip-e7')).toBe(true);
+    expect(one(root, 'to-write-arrow-e7').props.accessibilityState).toEqual({ expanded: true });
+    expect(has(root, 'to-write-strip-e1')).toBe(false);
+  });
+
+  it('seeds the open cards from the first data that has memories, not from an empty first read', async () => {
+    const backlog = makeBacklog({ data: backlogData({ count: 0, skippedCount: 0, places: [], skipped: [], pictures: [] }), count: 0 });
+    const { root, nav } = await draw(backlog);
+    expect(texts(root)).toContain(NOTHING_LEFT);
+    await redraw({ ...backlog, data: backlogData(), count: 6 }, nav);
+    expect(one(root, 'to-write-group-country:US').props.accessibilityState).toEqual({ expanded: true });
+    expect(one(root, `to-write-group-${KANSAS}`).props.accessibilityState).toEqual({ expanded: true });
+    expect(has(root, 'to-write-strip-e1')).toBe(true);
+  });
+
   it('opens and closes a card on its header; several may be open', async () => {
     const { root } = await draw(makeBacklog());
     await press(one(root, 'to-write-group-country:JO'));
@@ -369,6 +389,60 @@ describe('ToWriteList: memories', () => {
     expect(texts(root)).toContain(PUT_BACK_FAILED);
     expect(backlog.reload).not.toHaveBeenCalled();
     console.warn.mockRestore();
+  });
+});
+
+describe('ToWriteList: Put back re-read', () => {
+  it('a re-read that fails after Put back is caught, not left unhandled', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    unskipStory.mockResolvedValue(undefined);
+    const backlog = makeBacklog({ reload: jest.fn(async () => { throw new Error('offline'); }) });
+    const { root } = await draw(backlog);
+    await press(one(root, 'to-write-group-skipped'));
+    await expect(press(one(root, 'to-write-put-back-e6').findByProps({ testID: 'frame-pill' }))).resolves.toBeUndefined();
+    expect(backlog.reload).toHaveBeenCalledTimes(1);
+    expect(texts(root)).not.toContain(PUT_BACK_FAILED);
+    console.warn.mockRestore();
+  });
+});
+
+describe('ToWriteList: screen readers (FR-044)', () => {
+  // On iOS an accessible element hides everything inside it from VoiceOver, so a button nested in
+  // another button cannot be reached. Every button must sit outside any other accessible element.
+  const insideAccessible = (node) => {
+    for (let up = node.parent; up; up = up.parent) {
+      const p = up.props || {};
+      // (A wrapper component such as Pill passes onPress down; only what is drawn as accessible counts.)
+      if (p.accessible === true || p.accessibilityRole) return true;
+    }
+    return false;
+  };
+
+  it("a memory's arrow and Put back are not inside the row's own button; the row still opens the writing page", async () => {
+    openMemoryToWrite.mockResolvedValue({ localId: 'local-6' });
+    const { root, nav } = await draw(makeBacklog());
+    await press(one(root, 'to-write-group-skipped'));
+    for (const id of ['e1', 'e2', 'e6']) {
+      expect(insideAccessible(byId(root, `to-write-arrow-${id}`)[0])).toBe(false);
+    }
+    expect(insideAccessible(one(root, 'to-write-put-back-e6').findByProps({ testID: 'frame-pill' }))).toBe(false);
+    const row = byId(root, 'to-write-memory-e6')[0];
+    expect(row.props.accessibilityRole).toBe('button');
+    expect(row.props.accessibilityLabel).toMatch(/^Write /);
+    expect(row.findAll((n) => n.props.testID === 'to-write-arrow-e6')).toHaveLength(0);
+    expect(row.findAll((n) => n.props.testID === 'frame-pill')).toHaveLength(0);
+    await press(row);
+    expect(openMemoryToWrite).toHaveBeenCalledWith('e6');
+    expect(nav.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('group headers hold no button inside their own button', async () => {
+    const { root } = await draw(makeBacklog());
+    await press(one(root, 'to-write-group-skipped'));
+    for (const header of root.findAll((n) => typeof n.type !== 'string' && /^to-write-group-/.test(n.props.testID || '') && n.props.accessibilityRole)) {
+      const inner = header.findAll((n) => n !== header && (typeof n.props.onPress === 'function' || n.props.accessibilityRole));
+      expect(inner.filter((n) => n.props.testID !== header.props.testID)).toHaveLength(0);
+    }
   });
 });
 

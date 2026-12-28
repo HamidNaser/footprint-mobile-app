@@ -61,6 +61,8 @@ const layout = {
   card: { borderRadius: RADIUS, marginBottom: 5 },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingVertical: 8, paddingHorizontal: 9, gap: 10 },
   titles: { flex: 1 },
+  // A memory's row: its own button (thumbnail and titles) beside Put back and the arrow, never around them.
+  rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' },
   title: { fontSize: 13, fontWeight: '600' },
   second: { fontSize: 11, opacity: 0.72, marginTop: 1 },
   arrow: { width: ARROW, height: ARROW, borderRadius: ARROW / 2, alignItems: 'center', justifyContent: 'center' },
@@ -168,20 +170,23 @@ function MemoryCard({ node, skipped, open, busy, onToggle, onWrite, onPutBack })
   const label = dateText || metaText;
   return (
     <CardShell testID={`to-write-card-${memoryKey(entryId)}`} open={open}>
-      <Pressable
-        testID={`to-write-memory-${entryId}`}
-        style={layout.header}
-        onPress={write}
-        disabled={busy}
-        accessibilityRole="button"
-        accessibilityLabel={`Write ${label}, ${metaText}`}
-      >
-        <View style={[layout.thumb, { backgroundColor: panel.selected }]}>
-          {thumbnailUrls[0] ? (
-            <Image testID={`to-write-thumb-${entryId}`} source={{ uri: thumbnailUrls[0] }} style={layout.thumb} resizeMode="cover" />
-          ) : null}
-        </View>
-        <Titles title={dateText} second={metaText} />
+      {/* FR-044: siblings, not nested. On iOS an accessible element hides the buttons inside it. */}
+      <View testID={`to-write-row-${entryId}`} style={layout.header}>
+        <Pressable
+          testID={`to-write-memory-${entryId}`}
+          style={layout.rowMain}
+          onPress={write}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel={`Write ${label}, ${metaText}`}
+        >
+          <View style={[layout.thumb, { backgroundColor: panel.selected }]}>
+            {thumbnailUrls[0] ? (
+              <Image testID={`to-write-thumb-${entryId}`} source={{ uri: thumbnailUrls[0] }} style={layout.thumb} resizeMode="cover" />
+            ) : null}
+          </View>
+          <Titles title={dateText} second={metaText} />
+        </Pressable>
         {skipped ? (
           <View testID={`to-write-put-back-${entryId}`}>
             <Pill label="Put back" onPress={() => onPutBack(node)} />
@@ -198,7 +203,7 @@ function MemoryCard({ node, skipped, open, busy, onToggle, onWrite, onPutBack })
         >
           <Chevron open={open} colour={panel.text} />
         </Pressable>
-      </Pressable>
+      </View>
       {open ? (
         <View testID={`to-write-strip-${entryId}`} style={layout.strip}>
           <View testID={`to-write-strip-row-${entryId}`} style={layout.stripRow}>
@@ -290,10 +295,12 @@ export function ToWriteList({ backlog, navigation, returnTo }) {
   const data = status === 'ready' ? backlog.data : null;
   const tree = useMemo(() => (data ? buildToWriteTree(data, { today: todayCivil() }) : null), [data]);
 
-  // Open cards: seeded once, from the first ready data; kept while mounted and across re-reads.
+  // Open cards: seeded once, from the first ready data that has something in it (an empty first
+  // read does not use up first showing); kept while mounted and across re-reads.
   const [openKeys, setOpenKeys] = useState(null);
-  if (openKeys === null && tree) setOpenKeys(new Set(firstOpenKeys(tree)));
-  const open = openKeys || (tree ? new Set(firstOpenKeys(tree)) : new Set());
+  const seedable = tree && tree.length > 0;
+  if (openKeys === null && seedable) setOpenKeys(new Set(firstOpenKeys(tree)));
+  const open = openKeys || (seedable ? new Set(firstOpenKeys(tree)) : new Set());
 
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -340,7 +347,12 @@ export function ToWriteList({ backlog, navigation, returnTo }) {
       setNotice(PUT_BACK_FAILED);
       return;
     }
-    await backlog.reload();
+    try {
+      // The hook reports a failed re-read itself (its notice); never leave the rejection unhandled.
+      await backlog.reload();
+    } catch (error) {
+      console.warn('[ToWriteList] could not re-read after Put back', error);
+    }
   }), [once, backlog]);
 
   const text = { color: panel.text };
