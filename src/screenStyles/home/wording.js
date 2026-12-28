@@ -22,6 +22,12 @@ export const HOME_MEMORIES_ERROR = "Couldn't load memories";
 /** FR-035 */
 export const HOME_NOTHING_FROM_CHOSEN = 'Nothing from the people you chose';
 
+/** FR-002: the round button's accessible name. */
+export const HOME_FILTER = 'Filter';
+
+/** FR-044: the dimmed area's accessible name (not worded in spec.md; T013 assumption). */
+export const HOME_CLOSE_PANEL = 'Close';
+
 /** FR-015 */
 export const HOME_FILTER_TITLE = 'Show memories from';
 export const HOME_FILTER_OPTIONS = Object.freeze({

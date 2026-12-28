@@ -366,3 +366,92 @@ describe('coming back to Home (FR-013)', () => {
     expect(byTestID('new-home-loading')).toHaveLength(0);
   });
 });
+
+describe('the Filter button and panel (T013: FR-002, FR-015, FR-016, FR-021, FR-038, FR-044)', () => {
+  const { FilterSheet } = require('../FilterSheet');
+  const { FilterIcon } = require('../icons');
+  const tabsProps = () => tree.root.findByType(UnderlineTabs).props;
+  const sheet = () => tree.root.findByType(FilterSheet).props;
+
+  it('the tab row carries a "Filter" button on For You only, not active at first', async () => {
+    await mount();
+    const { trailing } = tabsProps();
+    expect(trailing.label).toBe('Filter');
+    expect(trailing.active).toBe(false);
+    expect(typeof trailing.onPress).toBe('function');
+    // The three-lines icon, drawn by the frame's round button in the tab row.
+    const tabRow = tree.root.findByType(UnderlineTabs);
+    expect(tabRow.findAllByType(FilterIcon)).toHaveLength(1);
+    // The frame's round button: accessible name and 44 touch area (FR-044).
+    const button = pressable('round-icon-button');
+    expect(button.props.accessibilityLabel).toBe('Filter');
+    expect(button.props.hitSlop).toEqual({ top: 6, bottom: 6, left: 6, right: 6 });
+
+    await press('underline-tab-suggestions');
+    expect(tabsProps().trailing).toBeUndefined();
+    await press('underline-tab-towrite');
+    expect(tabsProps().trailing).toBeUndefined();
+    await press('underline-tab-foryou');
+    expect(tabsProps().trailing.label).toBe('Filter');
+  });
+
+  it('the panel is closed at first and opens from the Filter button with the current option', async () => {
+    await mount();
+    expect(sheet().visible).toBe(false);
+    await act(async () => { tabsProps().trailing.onPress(); });
+    expect(sheet().visible).toBe(true);
+    expect(sheet().option).toBe('everyone');
+    expect(sheet().chosenCount).toBe(0);
+  });
+
+  it.each([['family', 'family'], ['friends', 'friends'], ['favorites', 'favorites']])(
+    'picking %s applies it on today\'s chip and closes; the Filter button is filled',
+    async (option, chip) => {
+      await mount();
+      await act(async () => { tabsProps().trailing.onPress(); });
+      await act(async () => { sheet().onPick(option); });
+      expect(sheet().visible).toBe(false);
+      expect(sheet().option).toBe(option);
+      expect(mockUseHomeBook).toHaveBeenLastCalledWith({ chip });
+      expect(mockUseHomeEvents.mock.calls.at(-1)[0].chip).toBe(chip);
+      expect(tabsProps().trailing.active).toBe(true);
+    },
+  );
+
+  it('picking Everyone again turns the Filter button back to plain', async () => {
+    await mount();
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onPick('family'); });
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onPick('everyone'); });
+    expect(mockUseHomeBook).toHaveBeenLastCalledWith({ chip: 'all' });
+    expect(tabsProps().trailing.active).toBe(false);
+  });
+
+  it('the dim or Android Back (onClose) closes without changing the option', async () => {
+    await mount();
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onClose(); });
+    expect(sheet().visible).toBe(false);
+    expect(sheet().option).toBe('everyone');
+    expect(mockUseHomeBook).toHaveBeenLastCalledWith({ chip: 'all' });
+  });
+
+  it('the option is kept across the three tabs', async () => {
+    await mount();
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onPick('friends'); });
+    await press('underline-tab-towrite');
+    await press('underline-tab-foryou');
+    expect(tabsProps().trailing.active).toBe(true);
+    expect(mockUseHomeBook).toHaveBeenLastCalledWith({ chip: 'friends' });
+  });
+
+  it('Choose people is wired to the panel (T014 builds what it opens)', async () => {
+    await mount();
+    await act(async () => { tabsProps().trailing.onPress(); });
+    expect(typeof sheet().onChoosePeople).toBe('function');
+    await act(async () => { sheet().onChoosePeople(); });
+    expect(sheet().option).toBe('everyone');
+  });
+});

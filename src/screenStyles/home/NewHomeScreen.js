@@ -23,9 +23,17 @@
  *   reloaded from nothing; a failure still replaces it. The focus callback depends only on the
  *   two stable retry functions, never on result or error state (see `HomeScreen.js`).
  *
- * State (data-model.md): `tab`; `option` is fixed at `everyone` until the Filter (T013 to T015)
- * adds its setter, `chosen` and `panel`. No date bar, calendar, day swipe, chips, faces row or
- * story card (FR-033). The round add button is the navigator's, hidden on New Home (FR-004).
+ * State (data-model.md): `tab`, `option` (everyone | family | friends | favorites), `chosen` (account
+ * ids; always empty until Choose people, T014/T015, adds its setter) and `panel` (closed | options).
+ *
+ * **Filter** (T013, FR-002, FR-015, FR-021, FR-038): on For You only the tab row's `trailing` round
+ * button "Filter" (three lines of decreasing length), filled (`active`) while any filter is on
+ * (option other than Everyone, or anyone chosen). It opens `FilterSheet`; picking one of the four
+ * options sets `option` and closes, which re-reads people and events on that option's chip as
+ * today's chips did; the dim and Android Back close with no change. "Choose people ›" is T014's:
+ * here it calls `openChoosePeople`, which does nothing yet.
+ *
+ * No date bar, calendar, day swipe, chips, faces row or story card (FR-033). The round add button is the navigator's, hidden on New Home (FR-004).
  *
  * Colours: `useFrameColours().panel`, inline; every Text sets its colour.
  */
@@ -46,10 +54,14 @@ import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { useFrameColours } from '../frame/useFrameColours';
 import { ForYouList } from './ForYouList';
 import { useHomeTimeline } from './useHomeTimeline';
-import { HOME_PEOPLE_ERROR, HOME_TABS, HOME_TRY_AGAIN } from './wording';
+import { FilterSheet } from './FilterSheet';
+import { FilterIcon } from './icons';
+import { HOME_FILTER, HOME_PEOPLE_ERROR, HOME_TABS, HOME_TRY_AGAIN } from './wording';
 
 /** Each Filter option as today's chip (FR-016). */
 const OPTION_CHIP = Object.freeze({ everyone: 'all', family: 'family', friends: 'friends', favorites: 'favorites' });
+const NOBODY = Object.freeze([]);
+const renderFilterIcon = ({ color, size, strokeWidth }) => <FilterIcon color={color} size={size} strokeWidth={strokeWidth} />;
 
 const layout = {
   tabs: { paddingHorizontal: 10, marginBottom: 4 },
@@ -66,13 +78,25 @@ const layout = {
 };
 
 export default function NewHomeScreen({ navigation }) {
-  const { panel } = useFrameColours();
+  const { panel: colours } = useFrameColours();
   const { accessToken } = useAuth();
   const waitingCount = useWaitingCount(accessToken, navigation);
 
   const [tab, setTab] = useState('foryou');
-  const [option] = useState('everyone');
+  const [option, setOption] = useState('everyone');
+  const [chosen] = useState(NOBODY);
+  const [panel, setPanel] = useState('closed');
   const chip = OPTION_CHIP[option];
+  const filterOn = option !== 'everyone' || chosen.length > 0;
+
+  const openFilter = useCallback(() => setPanel('options'), []);
+  const closePanel = useCallback(() => setPanel('closed'), []);
+  const pickOption = useCallback((next) => {
+    setOption(next);
+    setPanel('closed');
+  }, []);
+  /** T014 turns the panel into Choose people here. */
+  const openChoosePeople = useCallback(() => {}, []);
 
   // -------------------------------------------------------------------------
   // The answered-question note (FR-003), as today
@@ -132,15 +156,15 @@ export default function NewHomeScreen({ navigation }) {
     if (shown.status === 'failed') {
       return (
         <View style={layout.failure} testID="new-home-people-failure">
-          <Text style={[layout.failureText, { color: panel.text }]}>{HOME_PEOPLE_ERROR}</Text>
+          <Text style={[layout.failureText, { color: colours.text }]}>{HOME_PEOPLE_ERROR}</Text>
           <Pressable
             testID="new-home-people-retry"
             onPress={() => shown.retry()}
             accessibilityRole="button"
             accessibilityLabel={HOME_TRY_AGAIN}
-            style={[layout.button, { borderColor: panel.line, backgroundColor: panel.card[0] }]}
+            style={[layout.button, { borderColor: colours.line, backgroundColor: colours.card[0] }]}
           >
-            <Text style={[layout.buttonText, { color: panel.text }]}>{HOME_TRY_AGAIN}</Text>
+            <Text style={[layout.buttonText, { color: colours.text }]}>{HOME_TRY_AGAIN}</Text>
           </Pressable>
         </View>
       );
@@ -148,12 +172,12 @@ export default function NewHomeScreen({ navigation }) {
     if (shown.status !== 'ready') {
       return (
         <View style={layout.centred} testID="new-home-loading">
-          <ActivityIndicator size="large" color={panel.strong} />
+          <ActivityIndicator size="large" color={colours.strong} />
         </View>
       );
     }
     if (people.length === 0) {
-      return <Text style={[layout.note, { color: panel.text }]} testID="new-home-chip-empty">{homeEmptyLineFor(chip)}</Text>;
+      return <Text style={[layout.note, { color: colours.text }]} testID="new-home-chip-empty">{homeEmptyLineFor(chip)}</Text>;
     }
     return (
       <ForYouList
@@ -169,18 +193,29 @@ export default function NewHomeScreen({ navigation }) {
     );
   };
 
+  const trailing = tab === 'foryou'
+    ? { label: HOME_FILTER, renderIcon: renderFilterIcon, onPress: openFilter, active: filterOn }
+    : undefined;
   const tabs = HOME_TABS.map((t) => (t.id === 'suggestions' ? { ...t, count: waitingCount } : t));
 
   return (
     <NewPage testID="new-home">
       <NewHeader title="Aqrava" />
       <View style={layout.tabs}>
-        <UnderlineTabs tabs={tabs} activeId={tab} onChange={setTab} />
+        <UnderlineTabs tabs={tabs} activeId={tab} onChange={setTab} trailing={trailing} />
       </View>
       <MemoryAnsweredNote item={answeredNote.item} onOpen={openAnsweredMemory} onClose={answeredNote.close} />
       <View style={layout.body}>
         {tab === 'foryou' ? renderForYou() : null}
       </View>
+      <FilterSheet
+        visible={panel === 'options'}
+        option={option}
+        chosenCount={chosen.length}
+        onPick={pickOption}
+        onClose={closePanel}
+        onChoosePeople={openChoosePeople}
+      />
     </NewPage>
   );
 }
