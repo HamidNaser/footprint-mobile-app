@@ -385,6 +385,10 @@ const DateSelector = ({
   onPrevious,
   onNext,
   onDatePress,
+  // 090 T004 (FR-019, FR-022): `{ text, background }` from the New Journal draws the plain bar --
+  // an arrow at each edge (touch area 44), the date centred and semibold, in those colours.
+  // Absent (Classic), the bar below is exactly today's.
+  colours = null,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
@@ -407,7 +411,10 @@ const DateSelector = ({
   const periodAccessibilityLabel = counted ? `${periodWords}, ${counted}` : periodWords;
 
   return (
-    <View style={styles.dateSelector}>
+    <View
+      style={colours ? [styles.dateSelector, styles.dateSelectorPlain, { backgroundColor: colours.background }] : styles.dateSelector}
+      {...(colours ? { testID: 'date-bar' } : null)}
+    >
       {/*
         ⚠ The two arrows are named (T007). A year list draws a `chevron-forward` of its own on
         every closed month heading, so "the one button on screen with a forward chevron in it" is
@@ -417,32 +424,33 @@ const DateSelector = ({
       */}
       <TouchableOpacity
         testID="date-bar-previous"
-        style={styles.dateArrow}
+        style={colours ? styles.dateArrowPlain : styles.dateArrow}
         onPress={onPrevious}
         accessibilityRole="button"
         accessibilityLabel={`Previous ${periodKind}`}
         accessibilityState={{ disabled: !hasPrevious }}
       >
-        <Ionicons name="chevron-back" size={20} color={palette.textSecondary} />
+        <Ionicons name="chevron-back" size={20} color={colours ? colours.text : palette.textSecondary} />
       </TouchableOpacity>
       <TouchableOpacity
         testID="date-bar-period"
+        {...(colours ? { style: styles.datePeriodPlain } : null)}
         onPress={onDatePress}
         accessibilityRole="button"
         accessibilityLabel={periodAccessibilityLabel}
       >
-        <Text style={styles.dateText}>{label || formattedDate}</Text>
-        {counted ? <Text style={styles.dateCount}>{counted}</Text> : null}
+        <Text style={colours ? [styles.dateText, { color: colours.text }] : styles.dateText}>{label || formattedDate}</Text>
+        {counted ? <Text style={colours ? [styles.dateCount, { color: colours.muted }] : styles.dateCount}>{counted}</Text> : null}
       </TouchableOpacity>
       <TouchableOpacity
         testID="date-bar-next"
-        style={styles.dateArrow}
+        style={colours ? styles.dateArrowPlain : styles.dateArrow}
         onPress={onNext}
         accessibilityRole="button"
         accessibilityLabel={`Next ${periodKind}`}
         accessibilityState={{ disabled: !hasNext }}
       >
-        <Ionicons name="chevron-forward" size={20} color={palette.textSecondary} />
+        <Ionicons name="chevron-forward" size={20} color={colours ? colours.text : palette.textSecondary} />
       </TouchableOpacity>
     </View>
   );
@@ -516,12 +524,38 @@ const EmptyFeed = () => {
 );
   };
 
+/** 090 T004: the stand-in for `newLook.useColours` on Classic -- no New colours, and no New code. */
+const useNoNewColours = () => null;
+
+/** 090 T004: the touch area around the New header's cloud button (32 + 6 + 6 = 44, FR-022). */
+const NEW_HEADER_SLOP = { top: 6, bottom: 6, left: 6, right: 6 };
+
 /**
  * Main JournalScreen component
+ *
+ * 090 T004: `newLook = { tab, onTabChange, Page, Header, Tabs, Untold, useColours }` (optional)
+ * draws the New Journal. Its parts arrive as components, and its colours through `useColours` (a
+ * hook the wrapper supplies -- the frame's `useFrameColours`), so this file imports no New code.
+ * Without it, today's screen, unchanged. A given mount either always has it or never does (the
+ * New wrapper is a different screen), so `useColours` is called on every render or on none.
  */
-export default function JournalScreen({ navigation, route }) {
+export default function JournalScreen({ navigation, route, newLook }) {
   const styles = useStyles();
   const { palette } = useLook();
+  const isNew = !!newLook;
+  const useNewColours = newLook?.useColours || useNoNewColours;
+  const newColours = useNewColours();
+  // FR-019: the entry card's frame and the plain date bar, in the New colours (none on Classic).
+  const cardFrame = useMemo(
+    () => (isNew && newColours ? { colors: newColours.panel.card, border: newColours.panel.line } : null),
+    [isNew, newColours],
+  );
+  const dateBarColours = useMemo(
+    () => (isNew && newColours
+      ? { text: newColours.panel.text, muted: newColours.te?.quiet ?? newColours.panel.text, background: newColours.transparent }
+      : null),
+    [isNew, newColours],
+  );
   // Auth context for user info
   const { user: authUser, isAuthenticated } = useAuth();
 
@@ -2558,9 +2592,11 @@ export default function JournalScreen({ navigation, route }) {
         isVisible={isViewable(item.localId)}
         onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
         primaryColor={palette.primary}
+        // 090 T004 (FR-019): the New frame only -- Classic passes no `frame` prop at all.
+        {...(cardFrame ? { frame: cardFrame } : null)}
       />
     );
-  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleChangeAudience, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette]);
+  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleChangeAudience, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette, cardFrame]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).
@@ -2639,68 +2675,104 @@ export default function JournalScreen({ navigation, route }) {
     );
   }
 
+  const Shell = isNew ? newLook.Page : SafeAreaView;
+  const shellProps = isNew ? null : { style: styles.container, edges: ['top'] };
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    // 090 T004: New draws inside the wrapper's tinted page; Classic inside today's SafeAreaView.
+    <Shell {...shellProps}>
       {/* Top Header - Avatar in top-right */}
-      <View style={styles.topHeader}>
-        <View style={styles.topHeaderLeft}>
-          <SyncStatusIndicator
-            pendingCount={pendingCount}
-            failedCount={failedCount}
-            isOnline={isOnline}
-          />
-          {/* Only offered when there is something to find. A filter that always returns
-              nothing reads as broken rather than as good news. */}
-          {noStoryEntries.length > 0 && (
-            <TouchableOpacity
-              onPress={toggleNoStory}
-              accessibilityRole="button"
-              accessibilityState={{ selected: noStoryOnly }}
-              // T009: `memoriesLabel` rather than a raw count, so one memory reads "1 memory"
-              // rather than "1 memories" -- and `on`/`off` said in words too, doubling the
-              // signal `accessibilityState.selected` already carries (the test file's own
-              // `chipIsOn` still reads that, never this label, so the two cannot disagree).
-              accessibilityLabel={`No story yet, ${memoriesLabel(noStoryEntries.length)}, ${noStoryOnly ? 'on' : 'off'}`}
-              style={[styles.noStoryChip, noStoryOnly && styles.noStoryChipActive]}
-            >
-              <Ionicons
-                name="mic-outline"
-                size={13}
-                color={noStoryOnly ? palette.onPrimary : palette.primaryText}
+      {isNew ? (
+        <>
+          {/* 090 T004 (FR-002): the New header -- today's sync status and cloud button (same
+              sheet, badge and testID, now named), then the frame's calendar, bell and picture. */}
+          <newLook.Header
+            syncStatus={(
+              <SyncStatusIndicator
+                pendingCount={pendingCount}
+                failedCount={failedCount}
+                isOnline={isOnline}
               />
-              <Text style={[styles.noStoryChipText, noStoryOnly && styles.noStoryChipTextActive]}>
-                No story yet · {noStoryEntries.length}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-        <View style={styles.topHeaderRight}>
-          <TouchableOpacity style={styles.headerIcon}>
-            <Ionicons name="notifications-outline" size={24} color={palette.text} />
-            {unreadNotificationCount > 0 && (
-              <NotificationBadge size="small" />
             )}
-          </TouchableOpacity>
-          {/* 068 T030 (FR-010, US2.1/US2.2): cloud-upload style, per spec.md's Assumptions --
-              not the prototype's photo-stack icon -- opening `PhotosSheet` below. The badge is
-              always rendered; `NotificationBadge` itself hides at count <= 0, so `?? 0` here is
-              what stops the hook's `null` ("no number") falling through to its own unrelated
-              `unreadNotificationCount` default. */}
-          <TouchableOpacity
-            testID="journal-header-photos"
-            style={styles.headerIcon}
-            onPress={openPhotosSheet}
-          >
-            <Ionicons name="cloud-upload-outline" size={24} color={palette.text} />
-            <NotificationBadge size="small" count={storyBacklogCount ?? 0} />
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
-            {/* The signed-in person's own avatar: initials when there is no photo, never a
-                stranger's face (055 User Story 3 item 5). */}
-            <Avatar src={user.avatarUrl} name={user.name} size={36} style={styles.headerAvatar} />
-          </TouchableOpacity>
+            cloudButton={(
+              <TouchableOpacity
+                testID="journal-header-photos"
+                style={styles.headerIcon}
+                onPress={openPhotosSheet}
+                hitSlop={NEW_HEADER_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel={storyBacklogCount > 0 ? `Photos, ${storyBacklogCount}` : 'Photos'}
+              >
+                <Ionicons name="cloud-upload-outline" size={24} color={newColours?.panel.text ?? palette.text} />
+                <NotificationBadge size="small" count={storyBacklogCount ?? 0} />
+              </TouchableOpacity>
+            )}
+            bellDot={unreadNotificationCount > 0}
+          />
+          {/* Today / Untold moments. No "No story yet" chip on New (FR-017 item 2). */}
+          {newLook.Tabs ? <newLook.Tabs tab={newLook.tab} onTabChange={newLook.onTabChange} /> : null}
+        </>
+      ) : (
+        <View style={styles.topHeader}>
+          <View style={styles.topHeaderLeft}>
+            <SyncStatusIndicator
+              pendingCount={pendingCount}
+              failedCount={failedCount}
+              isOnline={isOnline}
+            />
+            {/* Only offered when there is something to find. A filter that always returns
+                nothing reads as broken rather than as good news. */}
+            {noStoryEntries.length > 0 && (
+              <TouchableOpacity
+                onPress={toggleNoStory}
+                accessibilityRole="button"
+                accessibilityState={{ selected: noStoryOnly }}
+                // T009: `memoriesLabel` rather than a raw count, so one memory reads "1 memory"
+                // rather than "1 memories" -- and `on`/`off` said in words too, doubling the
+                // signal `accessibilityState.selected` already carries (the test file's own
+                // `chipIsOn` still reads that, never this label, so the two cannot disagree).
+                accessibilityLabel={`No story yet, ${memoriesLabel(noStoryEntries.length)}, ${noStoryOnly ? 'on' : 'off'}`}
+                style={[styles.noStoryChip, noStoryOnly && styles.noStoryChipActive]}
+              >
+                <Ionicons
+                  name="mic-outline"
+                  size={13}
+                  color={noStoryOnly ? palette.onPrimary : palette.primaryText}
+                />
+                <Text style={[styles.noStoryChipText, noStoryOnly && styles.noStoryChipTextActive]}>
+                  No story yet · {noStoryEntries.length}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          <View style={styles.topHeaderRight}>
+            <TouchableOpacity style={styles.headerIcon}>
+              <Ionicons name="notifications-outline" size={24} color={palette.text} />
+              {unreadNotificationCount > 0 && (
+                <NotificationBadge size="small" />
+              )}
+            </TouchableOpacity>
+            {/* 068 T030 (FR-010, US2.1/US2.2): cloud-upload style, per spec.md's Assumptions --
+                not the prototype's photo-stack icon -- opening `PhotosSheet` below. The badge is
+                always rendered; `NotificationBadge` itself hides at count <= 0, so `?? 0` here is
+                what stops the hook's `null` ("no number") falling through to its own unrelated
+                `unreadNotificationCount` default. */}
+            <TouchableOpacity
+              testID="journal-header-photos"
+              style={styles.headerIcon}
+              onPress={openPhotosSheet}
+            >
+              <Ionicons name="cloud-upload-outline" size={24} color={palette.text} />
+              <NotificationBadge size="small" count={storyBacklogCount ?? 0} />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
+              {/* The signed-in person's own avatar: initials when there is no photo, never a
+                  stranger's face (055 User Story 3 item 5). */}
+              <Avatar src={user.avatarUrl} name={user.name} size={36} style={styles.headerAvatar} />
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
+      )}
 
       {/* Connection Status Banner */}
       <ConnectionStatusIndicator 
@@ -2745,6 +2817,7 @@ export default function JournalScreen({ navigation, route }) {
         onPrevious={() => navigateDate(-1)}
         onNext={() => navigateDate(1)}
         onDatePress={openCalendar}
+        {...(dateBarColours ? { colours: dateBarColours } : null)}
       />
 
       {/* Content - Journal Entries Feed */}
@@ -2923,7 +2996,7 @@ export default function JournalScreen({ navigation, route }) {
         onImportPhotos={handleImportPhotos}
         onSharePhotos={handleSharePhotos}
       />
-    </SafeAreaView>
+    </Shell>
   );
 }
 
@@ -3041,6 +3114,23 @@ const useStyles = makeStyles((p) => ({
   },
   dateArrow: {
     padding: 8,
+  },
+  // 090 T004 (FR-019, FR-022): the New Journal's plain date bar -- an arrow at each edge with a
+  // touch area of 44, the date centred between them. Colours come in as props.
+  dateSelectorPlain: {
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    gap: 0,
+  },
+  dateArrowPlain: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  datePeriodPlain: {
+    flex: 1,
   },
   dateText: {
     fontSize: 16,
