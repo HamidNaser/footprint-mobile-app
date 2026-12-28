@@ -38,19 +38,26 @@ import {
 import { useLook } from '../../theme/LookProvider';
 import { placeholderColour } from '../../theme/placeholderColour';
 import { makeStyles } from '../../theme/makeStyles';
+import { ColourFill, colouredStyles } from './RequestCard';
 
-/** The solid primary entry-point button on Family, Friends and Suggestions (FR-026c). `labelStyle` (optional, 078 T039): Family's one-line row sizes the label. */
-export function InviteButton({ kind, onPress, style, labelStyle }) {
+/**
+ * The solid primary entry-point button on Family, Friends and Suggestions (FR-026c). `labelStyle` (optional, 078 T039): Family's one-line row sizes the label.
+ * `colours` (optional, 086 T021, FR-041): the New frame's panel set (`useFrameColours().panel`); given, the button has a
+ * 1px `line` edge over the `card` gradient, 16px corners and `text` words. Absent: today's solid button.
+ */
+export function InviteButton({ kind, onPress, style, labelStyle, colours }) {
   const styles = useStyles();
   const family = kind !== 'friend';
+  const nl = colouredStyles(colours);
   return (
     <TouchableOpacity
       testID={family ? 'invite-family-button' : 'invite-friend-button'}
       accessibilityRole="button"
-      style={[styles.inviteButton, style]}
+      style={[styles.inviteButton, nl && { ...nl.pill, paddingVertical: 12 }, style]}
       onPress={onPress}
     >
-      <Text style={[styles.inviteButtonLabel, labelStyle]}>{family ? INVITE_FAMILY_BUTTON : INVITE_FRIEND_BUTTON}</Text>
+      <ColourFill colours={colours} radius={nl?.pillRadius} />
+      <Text style={[styles.inviteButtonLabel, nl?.text, labelStyle]}>{family ? INVITE_FAMILY_BUTTON : INVITE_FRIEND_BUTTON}</Text>
     </TouchableOpacity>
   );
 }

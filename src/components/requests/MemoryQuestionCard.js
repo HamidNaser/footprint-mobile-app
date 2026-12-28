@@ -11,30 +11,38 @@
  * Presentational, same shape as `RequestCard`: `onAnswer(item)` and `onNotNow(item)` are the
  * caller's; `busy`/`failed` are the caller's own state, drawn with the same per-card inline
  * failed text `RequestCard` already uses (never a silent failure).
+ *
+ * `colours` (086 T021, FR-041; optional): the New frame's panel set, drawn as `RequestCard` draws
+ * it (line, card gradient, pills, **Answer** strong with white). Absent: today's look.
  */
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import Avatar from '../Avatar';
 import { ANSWER_BUTTON, MEMORY_NOT_NOW_FAILED_TEXT, NOT_NOW_BUTTON, memoryQuestionLine } from './requestsWording';
 import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { ColourFill, colouredStyles } from './RequestCard';
 
 
-export default function MemoryQuestionCard({ item, onAnswer, onNotNow, busy = false, failed = false, variant = 'waiting' }) {
+export default function MemoryQuestionCard({ item, onAnswer, onNotNow, busy = false, failed = false, variant = 'waiting', colours }) {
   const styles = useStyles();
+  const { palette } = useLook();
+  const nl = colouredStyles(colours, palette.onPrimary);
   const id = item?.id;
   const from = item?.requestedBy ?? {};
   const isNotNow = variant === 'notNow';
 
   return (
-    <View style={styles.card} testID={`memory-question-card-${id}`}>
+    <View style={[styles.card, nl?.card]} testID={`memory-question-card-${id}`}>
+      <ColourFill colours={colours} radius={nl?.cardRadius} />
       <View style={styles.person}>
         <Avatar src={from.avatar} name={from.name} size={44} />
         <View style={styles.who}>
-          <Text style={styles.line} testID={`memory-question-line-${id}`}>
+          <Text style={[styles.line, nl?.text]} testID={`memory-question-line-${id}`}>
             {memoryQuestionLine(from.name, item?.placeName)}
           </Text>
           {!!item?.message && (
-            <Text style={styles.message} testID={`memory-question-message-${id}`}>{item.message}</Text>
+            <Text style={[styles.message, nl?.text]} testID={`memory-question-message-${id}`}>{item.message}</Text>
           )}
         </View>
       </View>
@@ -43,25 +51,26 @@ export default function MemoryQuestionCard({ item, onAnswer, onNotNow, busy = fa
       )}
       <View style={styles.answers}>
         <TouchableOpacity
-          style={[styles.answer, styles.answerPrimary]}
+          style={nl ? [styles.answer, nl.pill, nl.strong] : [styles.answer, styles.answerPrimary]}
           onPress={() => onAnswer?.(item)}
           accessibilityRole="button"
           testID={`memory-question-answer-${id}`}
         >
-          <Text style={[styles.answerText, styles.answerTextPrimary]}>{ANSWER_BUTTON}</Text>
+          <Text style={[styles.answerText, styles.answerTextPrimary, nl?.pillText, nl?.strongText]}>{ANSWER_BUTTON}</Text>
         </TouchableOpacity>
         {isNotNow ? (
-          <Text style={styles.notNowLabel} testID={`memory-question-notnow-label-${id}`}>{NOT_NOW_BUTTON}</Text>
+          <Text style={[styles.notNowLabel, nl?.quiet]} testID={`memory-question-notnow-label-${id}`}>{NOT_NOW_BUTTON}</Text>
         ) : (
           <TouchableOpacity
-            style={[styles.answer, busy && styles.answerDisabled]}
+            style={nl ? [styles.answer, nl.pill, busy && nl.disabled] : [styles.answer, busy && styles.answerDisabled]}
             disabled={busy}
             onPress={() => onNotNow?.(item)}
             accessibilityRole="button"
             accessibilityState={{ disabled: busy }}
             testID={`memory-question-notnow-${id}`}
           >
-            <Text style={[styles.answerText, busy && styles.answerTextDisabled]}>{NOT_NOW_BUTTON}</Text>
+            <ColourFill colours={colours} radius={nl?.pillRadius} />
+            <Text style={nl ? [styles.answerText, nl.pillText] : [styles.answerText, busy && styles.answerTextDisabled]}>{NOT_NOW_BUTTON}</Text>
           </TouchableOpacity>
         )}
       </View>

@@ -10,6 +10,12 @@
  *
  * Presentational: `onConfirm(body)` gets the respond body, `onDecline()` none; the parent owns
  * the calls. Every line comes from `requestsWording.js`.
+ *
+ * `colours` (086 T021, FR-041; optional): the New frame's panel set, `useFrameColours().panel`.
+ * Given, the card has a 1px `line` edge over the `card` gradient, its words are `text`, its answers
+ * are pills (12px, 1px line, card fill, 16px corners) and the first answer is `strong` with white
+ * (`palette.onPrimary`). Absent: today's look exactly. `colouredStyles` and `ColourFill` below are
+ * shared with the other parts the Suggestions view draws.
  */
 
 import React from 'react';
@@ -40,19 +46,59 @@ import {
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { placeholderColour } from '../../theme/placeholderColour';
+import { Gradient } from '../../screenStyles/frame/Gradient';
 
-const Answer = ({ label, onPress, primary, disabled, testID }) => {
+const CARD_RADIUS = 8; // common.md 6: panel cards
+const PILL_RADIUS = 16; // FR-041
+
+/**
+ * 086 T021: the New look's style pieces from a panel set (`useFrameColours().panel`; keys used:
+ * `card`, `line`, `strong`, `text`, `selected`), or null when there is none -- today's look.
+ * Each piece is laid over today's style, so only colours, edges, corners and pill words change.
+ */
+export function colouredStyles(colours, onPrimary) {
+  if (!colours) return null;
+  return {
+    card: { borderWidth: 1, borderColor: colours.line, borderRadius: CARD_RADIUS, backgroundColor: colours.card[0] },
+    cardRadius: CARD_RADIUS - 1,
+    pill: { borderWidth: 1, borderColor: colours.line, borderRadius: PILL_RADIUS, backgroundColor: colours.card[0], paddingVertical: 6 },
+    pillRadius: PILL_RADIUS - 1,
+    strong: { backgroundColor: colours.strong, borderColor: colours.strong },
+    pillText: { fontSize: 12, color: colours.text },
+    strongText: { color: onPrimary },
+    disabled: { opacity: 0.4 },
+    text: { color: colours.text },
+    quiet: { color: colours.text, opacity: 0.75 },
+    selected: { backgroundColor: colours.selected },
+    iconColour: colours.text,
+  };
+}
+
+/** The card gradient behind a coloured card or pill; nothing for a strong one or without colours. */
+export function ColourFill({ colours, radius, hidden = false }) {
+  if (!colours || hidden) return null;
+  return <Gradient colors={colours.card} radius={radius} />;
+}
+
+const Answer = ({ label, onPress, primary, disabled, testID, colours, look }) => {
   const styles = useStyles();
+  const style = look
+    ? [styles.answer, look.pill, primary && look.strong, disabled && look.disabled]
+    : [styles.answer, primary && styles.answerPrimary, disabled && styles.answerDisabled];
+  const textStyle = look
+    ? [styles.answerText, look.pillText, primary && look.strongText]
+    : [styles.answerText, primary && styles.answerTextPrimary, disabled && styles.answerTextDisabled];
   return (
   <TouchableOpacity
-    style={[styles.answer, primary && styles.answerPrimary, disabled && styles.answerDisabled]}
+    style={style}
     onPress={onPress}
     disabled={disabled}
     accessibilityRole="button"
     accessibilityState={{ disabled: !!disabled }}
     testID={testID}
   >
-    <Text style={[styles.answerText, primary && styles.answerTextPrimary, disabled && styles.answerTextDisabled]}>{label}</Text>
+    <ColourFill colours={colours} radius={look?.pillRadius} hidden={primary} />
+    <Text style={textStyle}>{label}</Text>
   </TouchableOpacity>
   );
 };
@@ -61,9 +107,12 @@ export default function RequestCard({
   item, busy = false, failed = false, onConfirm, onDecline,
   subtitle, confirmLabel = CONFIRM_BUTTON, declineLabel = DECLINE_BUTTON,
   onWithdraw, wordRequired = false, onBlock, blockBusy = false, blockFailed = false, checkInvitation,
+  colours,
 }) {
   const styles = useStyles();
   const { look, palette } = useLook();
+  const nl = colouredStyles(colours, palette.onPrimary);
+  const answerColours = { colours, look: nl };
   const id = item?.id;
   const from = item?.from ?? {};
   const {
@@ -73,12 +122,13 @@ export default function RequestCard({
   } = useRequestCard({ item, busy, subtitle, onConfirm, wordRequired });
 
   return (
-    <View style={styles.card} testID={`request-card-${id}`}>
+    <View style={[styles.card, nl?.card]} testID={`request-card-${id}`}>
+      <ColourFill colours={colours} radius={nl?.cardRadius} />
       <View style={styles.person}>
         <Avatar src={from.avatarUrl} name={from.name} size={44} />
         <View style={styles.who}>
-          {!unset && <Text style={styles.name}>{from.name}</Text>}
-          <Text style={styles.line} testID={`request-line-${id}`}>
+          {!unset && <Text style={[styles.name, nl?.text]}>{from.name}</Text>}
+          <Text style={[styles.line, nl?.text]} testID={`request-line-${id}`}>
             {subtitle ?? (wordChange ? wordChangeLine(from.name, item?.proposedWord, item?.theirWord) : claim ? claimLine(from.name) : quick
               ? counterQuestionLine(from.name, item.yourWord, item.theirWord)
               : requestLine(from.name, item?.kind, unset ? null : item?.theirWord))}
@@ -92,47 +142,47 @@ export default function RequestCard({
             accessibilityLabel={moreOptionsLabel(from.name)}
             testID={`request-more-${id}`}
           >
-            <Ionicons name="ellipsis-horizontal" size={20} color={palette.textSlateMuted} />
+            <Ionicons name="ellipsis-horizontal" size={20} color={nl ? nl.iconColour : palette.textSlateMuted} />
           </TouchableOpacity>
         )}
       </View>
       {showPicker && (
         <View style={styles.pickerRow}>
-          <Text style={styles.pickerLabel}>{yourWordLabel(from.name)}</Text>
+          <Text style={[styles.pickerLabel, nl?.quiet]}>{yourWordLabel(from.name)}</Text>
           <TouchableOpacity
-            style={styles.pickerButton}
+            style={[styles.pickerButton, nl && { borderColor: colours.line }]}
             onPress={() => setOpen((o) => !o)}
             accessibilityRole="button"
             testID={`request-word-${id}`}
           >
-            <Text style={styles.pickerValue}>
+            <Text style={[styles.pickerValue, nl?.text]}>
               {`${hasWord ? shownWord : CHOOSE_WORD_PLACEHOLDER} \u25BE`}
             </Text>
           </TouchableOpacity>
         </View>
       )}
       {showPicker && open && (
-        <View style={styles.options} testID={`request-options-${id}`}>
+        <View style={[styles.options, nl && { backgroundColor: colours.card[0], borderWidth: 1, borderColor: colours.line }]} testID={`request-options-${id}`}>
           {FAMILY_WORD_CHOICES.map((c) => (
             <TouchableOpacity
               key={c.relationship}
-              style={[styles.option, choice.key === c.relationship && styles.optionSelected]}
+              style={[styles.option, choice.key === c.relationship && (nl ? nl.selected : styles.optionSelected)]}
               onPress={() => pick(c.relationship)}
               accessibilityRole="button"
               accessibilityState={{ selected: choice.key === c.relationship }}
               testID={`request-option-${id}-${c.relationship}`}
             >
-              <Text style={styles.optionLabel}>{c.label}</Text>
+              <Text style={[styles.optionLabel, nl?.text]}>{c.label}</Text>
             </TouchableOpacity>
           ))}
           <TouchableOpacity
-            style={[styles.option, choice.key === ELSE && styles.optionSelected]}
+            style={[styles.option, choice.key === ELSE && (nl ? nl.selected : styles.optionSelected)]}
             onPress={() => pick(ELSE)}
             accessibilityRole="button"
             accessibilityState={{ selected: choice.key === ELSE }}
             testID={`request-option-${id}-else`}
           >
-            <Text style={styles.optionLabel}>{SOMETHING_ELSE_TEXT}</Text>
+            <Text style={[styles.optionLabel, nl?.text]}>{SOMETHING_ELSE_TEXT}</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -152,6 +202,7 @@ export default function RequestCard({
       <View style={styles.answers}>
         {choiceOfTwo ? fitting.map((f) => (
           <Answer
+            {...answerColours}
             key={f.relationship}
             label={changeMyWordButton(f.word)}
             disabled={busy}
@@ -160,6 +211,7 @@ export default function RequestCard({
           />
         )) : (
           <Answer
+            {...answerColours}
             label={claim ? CLAIM_YES_BUTTON : quick ? changeMyWordButton(fitting[0].word) : confirmLabel}
             primary
             disabled={quick ? busy : !canConfirm}
@@ -168,9 +220,9 @@ export default function RequestCard({
           />
         )}
         {counter ? (
-          <Answer label={WITHDRAW_REQUEST_BUTTON} disabled={busy} onPress={() => onWithdraw?.()} testID={`request-withdraw-${id}`} />
+          <Answer {...answerColours} label={WITHDRAW_REQUEST_BUTTON} disabled={busy} onPress={() => onWithdraw?.()} testID={`request-withdraw-${id}`} />
         ) : (
-          <Answer label={claim ? CLAIM_NOT_THEM_BUTTON : declineLabel} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
+          <Answer {...answerColours} label={claim ? CLAIM_NOT_THEM_BUTTON : declineLabel} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
         )}
       </View>
       {onBlock && (

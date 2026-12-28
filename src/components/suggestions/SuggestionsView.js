@@ -23,6 +23,14 @@
  *   `onAddDetail` when given (FR-029: invited, never required).
  *
  * Every line comes from `suggestionsWording.js`.
+ *
+ * **`colours`** (086 T021, FR-041, research R9; optional): the New frame's panel set, i.e.
+ * `useFrameColours().panel` -- keys used: `card` ([top, bottom] gradient), `line`, `strong`,
+ * `text`, `selected`. Given, it reaches the cards (here and in Maybe later), the switch, the
+ * failure and empty boxes, Waiting for you and the invite buttons: 1px line edges over the card
+ * gradient, pills of 12px words with 16px corners, and the chosen switch and **Yes** `strong` with
+ * white (`palette.onPrimary`). The bottom sheets never take it: they keep today's look. Absent:
+ * today's rendering exactly.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -47,6 +55,7 @@ import {
 } from './suggestionsWording';
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
+import { ColourFill, colouredStyles } from '../requests/RequestCard';
 
 const LISTS = [
   { key: 'main', label: SUGGESTIONS_TAB_TEXT },
@@ -68,10 +77,11 @@ const restore = (items, suggestion, index) => {
 };
 
 export default function SuggestionsView({
-  accessToken, senderName = '', offContent = null, onAddDetail, onSeeAll, onAnswerQuestion,
+  accessToken, senderName = '', offContent = null, onAddDetail, onSeeAll, onAnswerQuestion, colours,
 }) {
   const { palette } = useLook();
   const styles = useStyles();
+  const nl = colouredStyles(colours, palette.onPrimary);
   const [tab, setTab] = useState('main');
   const [lists, setLists] = useState({ main: NOT_LOADED, later: NOT_LOADED });
   const [off, setOff] = useState(false);
@@ -206,13 +216,13 @@ export default function SuggestionsView({
   // 039 FR-026a: Waiting for you is drawn above everything, also when suggestions are off.
   // `onAnswerQuestion` (053 T011): this view has no navigation of its own, so Answer on a Hub
   // question is Home's call, passed straight through.
-  const waiting = <WaitingForYou accessToken={accessToken} onSeeAll={onSeeAll} onAnswerQuestion={onAnswerQuestion} />;
+  const waiting = <WaitingForYou accessToken={accessToken} onSeeAll={onSeeAll} onAnswerQuestion={onAnswerQuestion} colours={colours} />;
   // 039 FR-026c: Invite family / Invite a friend at the foot, also when suggestions are off.
   const invite = (
     <>
       <View style={styles.inviteRow}>
-        <InviteButton kind="family" onPress={() => setInviteKind('family')} style={styles.inviteItem} />
-        <InviteButton kind="friend" onPress={() => setInviteKind('friend')} style={styles.inviteItem} />
+        <InviteButton kind="family" onPress={() => setInviteKind('family')} style={styles.inviteItem} colours={colours} />
+        <InviteButton kind="friend" onPress={() => setInviteKind('friend')} style={styles.inviteItem} colours={colours} />
       </View>
       <AddSomeoneSheet
         visible={inviteKind !== null}
@@ -247,9 +257,10 @@ export default function SuggestionsView({
   const renderList = () => {
     if (current.status === 'failed') {
       return (
-        <View style={styles.box} testID="suggestions-failure">
-          <Text style={styles.boxText}>{SUGGESTIONS_ERROR_TEXT}</Text>
-          <TouchableOpacity style={styles.retryButton} onPress={() => load(tab)} accessibilityRole="button">
+        <View style={[styles.box, nl?.card]} testID="suggestions-failure">
+          <ColourFill colours={colours} radius={nl?.cardRadius} />
+          <Text style={[styles.boxText, nl?.text]}>{SUGGESTIONS_ERROR_TEXT}</Text>
+          <TouchableOpacity style={[styles.retryButton, nl && { borderColor: colours.line }]} onPress={() => load(tab)} accessibilityRole="button">
             <Text style={styles.retryText}>{SUGGESTIONS_RETRY_TEXT}</Text>
           </TouchableOpacity>
         </View>
@@ -263,24 +274,26 @@ export default function SuggestionsView({
       );
     }
     if (tab === 'later') {
-      return <MaybeLaterList suggestions={current.items} onYes={yes} onNo={noFromLater} />;
+      return <MaybeLaterList suggestions={current.items} onYes={yes} onNo={noFromLater} colours={colours} />;
     }
     if (current.items.length === 0) {
       return (
         <>
-          <Text style={styles.empty} testID="suggestions-empty">{SUGGESTIONS_EMPTY_TEXT}</Text>
+          <Text style={[styles.empty, nl?.quiet]} testID="suggestions-empty">{SUGGESTIONS_EMPTY_TEXT}</Text>
           {onAddDetail ? (
             <TouchableOpacity
-              style={styles.box}
+              style={[styles.box, nl?.card]}
               onPress={onAddDetail}
               accessibilityRole="link"
               testID="suggestions-empty-invite"
             >
+              <ColourFill colours={colours} radius={nl?.cardRadius} />
               <Text style={styles.inviteText}>{SUGGESTIONS_EMPTY_INVITE_TEXT}</Text>
             </TouchableOpacity>
           ) : (
-            <View style={styles.box} testID="suggestions-empty-invite">
-              <Text style={styles.boxText}>{SUGGESTIONS_EMPTY_INVITE_TEXT}</Text>
+            <View style={[styles.box, nl?.card]} testID="suggestions-empty-invite">
+              <ColourFill colours={colours} radius={nl?.cardRadius} />
+              <Text style={[styles.boxText, nl?.text]}>{SUGGESTIONS_EMPTY_INVITE_TEXT}</Text>
             </View>
           )}
         </>
@@ -288,9 +301,9 @@ export default function SuggestionsView({
     }
     return (
       <>
-        <Text style={styles.intro}>{SUGGESTIONS_INTRO_TEXT}</Text>
+        <Text style={[styles.intro, nl?.quiet]}>{SUGGESTIONS_INTRO_TEXT}</Text>
         {current.items.map((s) => (
-          <SuggestionCard key={s.userId} suggestion={s} onYes={yes} onNotNow={notNow} onNo={noFromMain} />
+          <SuggestionCard key={s.userId} suggestion={s} onYes={yes} onNotNow={notNow} onNo={noFromMain} colours={colours} />
         ))}
       </>
     );
@@ -306,13 +319,22 @@ export default function SuggestionsView({
             return (
               <TouchableOpacity
                 key={key}
-                style={[styles.switchItem, selected && styles.switchItemSelected]}
+                style={nl
+                  ? [styles.switchItem, nl.pill, selected && nl.strong]
+                  : [styles.switchItem, selected && styles.switchItemSelected]}
                 onPress={() => setTab(key)}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
                 testID={`suggestions-tab-${key}`}
               >
-                <Text style={[styles.switchLabel, selected && styles.switchLabelSelected]}>{label}</Text>
+                <ColourFill colours={colours} radius={nl?.pillRadius} hidden={selected} />
+                <Text
+                  style={nl
+                    ? [styles.switchLabel, nl.pillText, selected && nl.strongText]
+                    : [styles.switchLabel, selected && styles.switchLabelSelected]}
+                >
+                  {label}
+                </Text>
               </TouchableOpacity>
             );
           })}
