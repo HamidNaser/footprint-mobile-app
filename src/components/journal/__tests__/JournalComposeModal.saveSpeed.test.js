@@ -23,6 +23,9 @@ jest.mock('../../../services/LocationAskState', () => {
 
 jest.mock('../../../services/LocationService', () => {
   const api = {
+    // Granted so the seed actually attempts a fix in every case below -- what this suite needs
+    // to prove is that Save does not wait on that attempt, not that it never happens.
+    checkPermissions: jest.fn(async () => ({ foreground: 'granted' })),
     getCurrentLocation: jest.fn(),
     getLastKnownLocation: jest.fn(),
     reverseGeocode: jest.fn(async () => ({ formattedAddress: 'should never be called' })),

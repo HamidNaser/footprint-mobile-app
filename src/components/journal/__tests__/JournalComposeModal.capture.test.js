@@ -41,6 +41,10 @@ jest.mock('../../../services/LocationAskState', () => {
  */
 jest.mock('../../../services/LocationService', () => {
   const api = {
+    // "Never prompts on open": the silent seed gates on this before ever reaching
+    // `stampLocation()`. Defaults to granted so most cases below exercise the stamp itself;
+    // the "no permission" describe block below overrides it per case.
+    checkPermissions: jest.fn(async () => ({ foreground: 'granted' })),
     getCurrentLocation: jest.fn(),
     getLastKnownLocation: jest.fn(async () => null),
     // FR-016: the phone must never look up a place name for a new entry's silent seed. Present
@@ -209,6 +213,10 @@ beforeEach(() => {
   jest.clearAllMocks();
   CaptureLocation.clearCachedLocation();
   CaptureLocation.setCaptureEnabled(true);
+  // `.mockResolvedValue(...)` replaces the implementation permanently, not just for the test
+  // that calls it (unlike `mockClear`/`clearAllMocks`, which leave it in place) -- reasserted
+  // fresh here so a later test is never left reading a `foreground` an earlier one set.
+  LocationServiceDefault.checkPermissions.mockResolvedValue({ foreground: 'granted' });
   LocationServiceDefault.getLastKnownLocation.mockResolvedValue(null);
   CameraCapture.nextMedia = { uri: 'file:///cache/photo.jpg', type: 'photo' };
   AudioRecorder.nextRecording = { uri: 'file:///cache/clip.m4a', duration: 12 };
@@ -373,6 +381,46 @@ describe('no live fix (Acceptance Scenario 3)', () => {
     // `undefined` a manually-cleared location sends (`onRemove`'s own `setSelectedLocation(null)`
     // takes the same value, by design).
     expect(payload.location).toBeNull();
+  });
+});
+
+describe('never prompts on open -- the seed never reaches the device fix without permission already granted', () => {
+  /**
+   * The old effect gated its own fetch behind a fresh `checkPermissions()` read, specifically
+   * so a silent, no-button-pressed moment could never itself trigger the live system permission
+   * box (`LocationService.getCurrentLocation()`'s own fallback to `requestPermissions()`
+   * whenever its cached status is not `granted` -- a fallback with no "ask once, ever" gate of
+   * its own, unlike `LocationAskState.askOnce()`). `stampLocation()` replaced the *fetch*, not
+   * that gate -- these cases prove the gate is still there, not just that nothing crashes.
+   */
+  it.each([
+    ['undetermined', 'undetermined'],
+    ['denied', 'denied'],
+  ])('never calls getCurrentLocation when permission is %s', async (_label, foreground) => {
+    LocationServiceDefault.checkPermissions.mockResolvedValue({ foreground });
+
+    const tree = await render();
+    await flush(tree);
+    await typeText(tree, 'Written with no permission yet.');
+
+    const payload = await save(tree);
+
+    // The distinguishing signal: not merely that nothing crashed (the catch below would also
+    // swallow a `stampLocation` throw), but that the device fix was never reached at all.
+    expect(LocationServiceDefault.getCurrentLocation).not.toHaveBeenCalled();
+    expect(payload.location).toBeNull();
+  });
+
+  it('checks permission exactly once, before the fix, when permission is already granted', async () => {
+    LocationServiceDefault.getCurrentLocation.mockResolvedValue({
+      latitude: 1, longitude: 1, accuracy: 1, timestamp: 1,
+    });
+
+    const tree = await render();
+    await flush(tree);
+
+    expect(LocationServiceDefault.checkPermissions).toHaveBeenCalledTimes(1);
+    expect(LocationServiceDefault.getCurrentLocation).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -375,16 +375,31 @@ export const JournalComposeModal = ({
   }, [visible, entry]);
 
   // Silently seed a NEW entry with the device's current (or last-known) position as the
-  // default. This gives text/audio blocks and non-geotagged media a real coordinate; each
-  // photo/video still overrides with its own EXIF coordinate at save time.
+  // default, but only when location permission is ALREADY granted (never prompts on open).
+  // This gives text/audio blocks and non-geotagged media a real coordinate; each photo/video
+  // still overrides with its own EXIF coordinate at save time.
   //
   // 098 T021 (FR-002, FR-004, FR-005, FR-016): `CaptureLocation.stampLocation()` replaces the
-  // old `getCurrentLocation` + `reverseGeocode` pair. It never throws, never blocks longer than
-  // its own short fix timeout, and never looks up a place name -- the server works that out
-  // (FR-016) -- so `selectedLocation` is seeded from `{lat, lng, accuracy, capturedAt}` alone,
-  // with no `name`/city/region. A name-less location is already handled everywhere else this
-  // state is read (`blockLocation` in `handleSave` below simply carries `name: undefined`
-  // through, exactly as it does today when a manual pick has no name either).
+  // old `getCurrentLocation` + `reverseGeocode` pair for the actual fetch. It never throws,
+  // never blocks longer than its own short fix timeout, and never looks up a place name -- the
+  // server works that out (FR-016) -- so `selectedLocation` is seeded from
+  // `{lat, lng, accuracy, capturedAt}` alone, with no `name`/city/region. A name-less location
+  // is already handled everywhere else this state is read (`blockLocation` in `handleSave`
+  // below simply carries `name: undefined` through, exactly as it does today when a manual pick
+  // has no name either).
+  //
+  // The `checkPermissions()` gate below is deliberately kept from the pre-T021 effect, not
+  // folded into `stampLocation()` itself: `stampLocation`'s own `LocationService
+  // .getCurrentLocation()` call falls back to the LIVE system permission box
+  // (`requestPermissions()`) whenever the native module's cached permission status is not
+  // `granted` -- which, unlike `LocationAskState.askOnce()`, is not a once-ever gate. Calling
+  // `stampLocation()` unconditionally here would mean this silent, no-button-pressed moment
+  // could itself trigger that box a second time (independently of `askOnce`'s own "ask once,
+  // ever" promise) on a fresh session, and on Android could even re-show it after an earlier
+  // non-permanent denial. Gating on a fresh `checkPermissions()` read first -- exactly as this
+  // effect always has -- keeps this effect "never prompts on open" true, and also leaves the
+  // native module's own cached `permissionStatus` at `granted` by the time `stampLocation()`
+  // reaches `getCurrentLocation()`, so that call never reaches its own fallback either.
   useEffect(() => {
     if (!visible || entry) return;
 
@@ -400,6 +415,9 @@ export const JournalComposeModal = ({
 
     (async () => {
       try {
+        const { foreground } = await LocationService.checkPermissions();
+        if (cancelled || foreground !== 'granted') return;
+
         const fix = await stampLocation();
         if (cancelled || !fix) return;
 
