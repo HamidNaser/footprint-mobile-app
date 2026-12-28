@@ -696,6 +696,9 @@ export default function CaptureScreen({ route, navigation }) {
   const isWriteMode = isEditMode && route?.params?.writeMode === true;
   const serverEntryId = route?.params?.serverEntryId ?? null;
   const routeMemory = route?.params?.memory ?? null;
+  /** 086: the list that opened this page; present means the screen underneath is that list. */
+  const writeReturnTo =
+    typeof route?.params?.writeReturnTo === 'string' ? route.params.writeReturnTo : null;
   /**
    * An audience the person has **already** chosen somewhere else, for the save sheet to open on.
    *
@@ -2280,13 +2283,16 @@ export default function CaptureScreen({ route, navigation }) {
       }
 
       navigated = true;
-      navigation?.replace?.('Capture', writeParams(entry, next));
+      navigation?.replace?.(
+        'Capture',
+        writeReturnTo ? { ...writeParams(entry, next), writeReturnTo } : writeParams(entry, next),
+      );
     } finally {
       if (!navigated) leaveConfirmedRef.current = false;
       writeBusyRef.current = false;
       if (mountedRef.current) setWriteBusy(false);
     }
-  }, [navigation, serverEntryId, writeMemory?.date]);
+  }, [navigation, serverEntryId, writeMemory?.date, writeReturnTo]);
 
   /** Next, after the leave question when there are unsaved words (M1). */
   const handleNext = useCallback(() => {
@@ -2332,6 +2338,11 @@ export default function CaptureScreen({ route, navigation }) {
 
   /** Back to the list: the list screen once it is registered (T013), and back until then. */
   const handleBackToList = useCallback(() => {
+    // 086: opened from a list that is the screen underneath -- go back to it.
+    if (writeReturnTo) {
+      navigation?.goBack?.();
+      return;
+    }
     const routeNames = navigation?.getState?.()?.routeNames ?? [];
     if (routeNames.includes(STORY_BACKLOG_ROUTE)) {
       if (navigation.popTo) navigation.popTo(STORY_BACKLOG_ROUTE);
@@ -2339,7 +2350,7 @@ export default function CaptureScreen({ route, navigation }) {
       return;
     }
     navigation?.goBack?.();
-  }, [navigation]);
+  }, [navigation, writeReturnTo]);
 
   /**
    * Only this memory's own unsaved edit, by the same two checks as Discard changes: this session
