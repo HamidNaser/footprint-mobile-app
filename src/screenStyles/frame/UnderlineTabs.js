@@ -4,7 +4,10 @@
  * Equal-width tabs with 13px text and padding 7, no box or fill, a 1px line rule under the row;
  * the chosen tab has a 2.5px underline in strong and bold text. A count badge (10px bold white on
  * strong, radius 9, padding 0 5) shows only when the count is above 0. Roles are `tab` with a
- * `selected` state. `trailing` is an optional round button `{label, renderIcon, onPress}`.
+ * `selected` state. `trailing` is an optional round button `{label, renderIcon, onPress, active}`. 086 T026: with
+ * `active` true the circle is filled with `panel.strong`, the icon gets the white `te.onFilledPill`
+ * (palette.onPrimary) and the button's accessibility state is `selected`; absent or false draws the
+ * plain RoundIconButton as before.
  *
  * The line rule is `panel.line`; `paleLine` draws it in the paler `panel.tabLine` instead. Only New
  * Events and New Timeline pass it (096-Q1, the owner's answer B); Family, Friends and Requests keep
@@ -27,7 +30,9 @@ const layout = {
   badge: { borderRadius: 9, paddingHorizontal: 5, minWidth: 18, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: 10, fontWeight: '700' },
   trailing: { paddingHorizontal: 8 },
+  activeButton: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 };
+const ACTIVE_SLOP = { top: 6, bottom: 6, left: 6, right: 6 }; // 32 + 6 + 6 = 44
 
 export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = false }) {
   const { panel, te, transparent } = useFrameColours();
@@ -70,7 +75,21 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = f
       </View>
       {trailing ? (
         <View testID="underline-tabs-trailing" style={layout.trailing}>
-          <RoundIconButton label={trailing.label} renderIcon={trailing.renderIcon} onPress={trailing.onPress} />
+          {trailing.active ? (
+            <Pressable
+              testID="round-icon-button"
+              onPress={trailing.onPress}
+              hitSlop={ACTIVE_SLOP}
+              accessibilityRole="button"
+              accessibilityLabel={trailing.label}
+              accessibilityState={{ selected: true }}
+              style={[layout.activeButton, { borderColor: panel.strong, backgroundColor: panel.strong }]}
+            >
+              {trailing.renderIcon({ color: te.onFilledPill, size: 18, strokeWidth: 1.8 })}
+            </Pressable>
+          ) : (
+            <RoundIconButton label={trailing.label} renderIcon={trailing.renderIcon} onPress={trailing.onPress} />
+          )}
         </View>
       ) : null}
     </View>

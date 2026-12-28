@@ -144,6 +144,36 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
     const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
     expect(byId(tree, 'underline-tabs-trailing')).toHaveLength(0);
   });
+
+  // 086 T026: optional trailing.active (FR-021, FR-038).
+  describe('trailing.active', () => {
+    const mountTrailing = (extra) => {
+      const renderIcon = jest.fn(() => <Text style={{ color: '#000' }}>i</Text>);
+      const tree = mount(
+        <UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} trailing={{ label: 'Filter', renderIcon, onPress: () => {}, ...extra }} />,
+      );
+      return { tree, renderIcon, btn: byLabel(tree, 'Filter') };
+    };
+
+    it('fills the circle with panel.strong, gives the icon the white and sets selected', () => {
+      const { renderIcon, btn } = mountTrailing({ active: true });
+      expect(flat(btn.props.style)).toMatchObject({ backgroundColor: c().strong, width: 32, height: 32, borderRadius: 16 });
+      expect(btn.props.accessibilityState).toMatchObject({ selected: true });
+      expect(renderIcon).toHaveBeenCalledWith(expect.objectContaining({
+        color: screenStyleColours(look, mockCover).te.onFilledPill, strokeWidth: 1.8,
+      }));
+      const t = touch(btn);
+      expect(t.w).toBeGreaterThanOrEqual(44);
+      expect(t.h).toBeGreaterThanOrEqual(44);
+    });
+
+    it.each([[undefined], [false]])('is the plain button when active is %s', (active) => {
+      const { renderIcon, btn } = mountTrailing({ active });
+      expect(flat(btn.props.style)).toMatchObject({ backgroundColor: c().card[0], borderColor: c().line });
+      expect(btn.props.accessibilityState).toBeUndefined();
+      expect(renderIcon).toHaveBeenCalledWith(expect.objectContaining({ color: look === 'dark' ? c().text : c().strong }));
+    });
+  });
 });
 
 describe.each(['white', 'dark'])('RoundIconButton (%s)', (look) => {
