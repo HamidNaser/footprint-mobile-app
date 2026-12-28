@@ -32,6 +32,7 @@ import { CameraCapture } from '../media/CameraCapture';
 import { MediaPicker, pickMedia, MediaPickerType } from '../media/MediaPicker';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 import { LocationPicker, LocationDisplay } from '../map/LocationPicker';
+import LocationGuessRow from './LocationGuessRow';
 import LocationService from '../../services/LocationService';
 import LocationAskState from '../../services/LocationAskState';
 import { buildContentBlocks } from '../../utils/journalBlocks';
@@ -789,6 +790,23 @@ export const JournalComposeModal = ({
                     })}
                   </View>
                 </View>
+              </View>
+            )}
+
+            {/*
+              098 T027 (FR-007, FR-010, US3 Acceptance Scenarios 1/5/6): the author's own guess
+              row, in the same slot a real place would otherwise show -- never alongside one.
+              `entry?.locationGuess` is read straight off the live `entry` prop, never through
+              `selectedLocation`/local state, so there is nothing here to go stale offline
+              (data-model.md: "Shown, never stored on the phone") and nothing for a non-author
+              viewer to see (097's own contract already keeps the field off their response
+              entirely -- see `LocationGuessRow.js`'s own header). Confirm/change/remove are not
+              wired to the server yet -- that is Task 14's job (T025/T026); this task only shows
+              the row when a guess is present and hides it the moment a real place exists.
+            */}
+            {!selectedLocation && entry?.locationGuess && (
+              <View style={styles.locationContainer}>
+                <LocationGuessRow guess={entry.locationGuess} />
               </View>
             )}
           </ScrollView>
