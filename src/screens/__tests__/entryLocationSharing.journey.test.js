@@ -189,9 +189,16 @@ jest.mock('../../services/LocationService', () => ({
   default: {
     checkPermissions: jest.fn().mockResolvedValue({ foreground: 'granted' }),
     getCurrentLocation: jest.fn().mockResolvedValue({ latitude: 48.8809, longitude: 2.3553 }),
+    getLastKnownLocation: jest.fn().mockResolvedValue(null),
     reverseGeocode: jest.fn().mockResolvedValue({ formattedAddress: 'Gare du Nord' }),
     extractLocationFromExif: jest.fn(() => null),
   },
+  // 098 T021: the compose modal's silent seed now stamps a new entry through
+  // `CaptureLocation.stampLocation` (Task 4), which reads this named export off the same
+  // module (`LocationAccuracy.BALANCED`) -- without it `stampLocation` throws internally,
+  // caught and swallowed, and `selectedLocation` silently never leaves `null`, which is what
+  // made every "Everyone"/"Family" sharing chip below briefly stop existing in this journey.
+  LocationAccuracy: { LOWEST: 1, LOW: 2, BALANCED: 3, HIGH: 4, HIGHEST: 5, BEST_FOR_NAVIGATION: 6 },
 }));
 // 098 T015: this journey is about sharing an already-known location, not the permission ask --
 // stub it so a new-entry render here never reaches the real LocationAskState (its own file's

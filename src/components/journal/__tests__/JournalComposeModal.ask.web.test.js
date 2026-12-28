@@ -65,6 +65,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { JournalComposeModal } from '../JournalComposeModal';
 import LocationService from '../../../services/LocationService';
+import CaptureLocation from '../../../services/CaptureLocation';
 
 const ASKED_KEY = '@footprint/locationAsk.asked';
 const ENABLED_KEY = '@footprint/locationAsk.enabled';
@@ -79,6 +80,11 @@ let geo;
 beforeEach(() => {
   mockStore.clear();
   jest.clearAllMocks();
+  // 098 T021: the silent seed now stamps every new entry through `CaptureLocation.stampLocation`
+  // (Task 4), which caches a fix for two minutes -- cleared here so one test's own call to the
+  // browser's geolocation API can never be mistaken for (or mask) another's.
+  CaptureLocation.clearCachedLocation();
+  CaptureLocation.setCaptureEnabled(true);
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -127,20 +133,32 @@ describe('the same ask, in the phone browser (LocationService.web.js)', () => {
     const tree = await mount();
 
     expect(requestSpy).toHaveBeenCalledTimes(1);
-    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1);
+    // 098 T021: two separate callers now reach the browser's geolocation API in the same
+    // mount -- `askOnce`'s own `requestPermissions` (asserted above) and the silent seed's
+    // `CaptureLocation.stampLocation` (Task 4), which no longer gates on a permission check of
+    // its own before asking for a position. Neither is a second *ask* in the FR-003 sense: on a
+    // real browser, calling `getCurrentPosition` again after the permission decision is already
+    // made never re-shows the browser's own prompt, it just fetches a position -- this mock
+    // simply cannot tell "asked" from "fetched" apart the way a real browser does, so it counts
+    // both calls.
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(2);
     expect(mockStore.get(ASKED_KEY)).toBe('true');
 
     await act(async () => { tree.unmount(); });
   });
 
-  it('does not ask again once the phone has already been asked', async () => {
+  it('does not ask again once the phone has already been asked, but still seeds a position', async () => {
     mockStore.set(ASKED_KEY, 'true');
     const requestSpy = jest.spyOn(LocationService, 'requestPermissions');
 
     const tree = await mount();
 
     expect(requestSpy).not.toHaveBeenCalled();
-    expect(geo.getCurrentPosition).not.toHaveBeenCalled();
+    // 098 T021: the silent seed's own `stampLocation` call does not depend on `askOnce` at all
+    // (Acceptance Scenario 1 -- any new entry carries a place once permission is already
+    // settled, not only the one that happened to trigger the original ask), so it still asks
+    // the browser for a position here, through the permission the phone already has.
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1);
 
     await act(async () => { tree.unmount(); });
   });
