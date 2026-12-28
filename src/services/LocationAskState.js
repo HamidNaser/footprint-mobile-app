@@ -76,8 +76,11 @@ class LocationAskStateClass {
    * A no-op (resolves immediately, does nothing) otherwise. Never throws: a location
    * permission problem must never be the reason a new entry fails to open.
    *
-   * @param {boolean} [isNewEntry] true only when a new entry is opening -- the only context
-   *   `askOnce()` is ever called from (JournalComposeModal.js, CaptureScreen.js).
+   * @param {boolean} [isNewEntry] Named for its original callers, which pass `true` only when
+   *   a new entry is opening (JournalComposeModal.js, CaptureScreen.js). `SettingsService.js`
+   *   (098 Task 9/T016) also passes `true` here, from the Settings row's own toggle, when
+   *   turning the row on -- `askOnce()`'s own every-condition gate above is what actually
+   *   keeps this safe to call from more than one place, not the parameter's name.
    */
   async askOnce(isNewEntry) {
     if (!isNewEntry) return;
