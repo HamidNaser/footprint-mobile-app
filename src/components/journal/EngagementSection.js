@@ -338,7 +338,7 @@ export const EngagementSection = memo(({
     : 0;
   const totalResponses = usingEntryComments && fetchedComments !== null
     ? fetchedComments.length + newPosted.length
-    : (commentsCount || (responses?.length || 0)) + newPosted.length;
+    : (commentsCount || (responses?.length || 0)) + (onSubmitComment && commentsCount ? 0 : newPosted.length);
 
   const handleToggle = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);

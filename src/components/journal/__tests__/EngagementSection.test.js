@@ -451,4 +451,19 @@ describe('onSubmitComment (086)', () => {
     expect(onAddResponse).toHaveBeenCalledWith('hi');
     expect(tree.root.findByProps({ testID: 'response-input' }).props.value).toBe('');
   });
+  it('counts a saved comment once when the parent owns the count (commentsCount N -> N+1)', async () => {
+    const saved = { id: 'n9', author: { id: ME, name: 'Mira Sample' }, text: 'Counted once', createdAt: Date.now() };
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const existing = [1, 2, 3, 4, 5].map((i) => ({ id: `e${i}`, author: { id: OTHER, name: 'Sami Sample' }, text: `Old ${i}`, createdAt: Date.now() - i * 1000 }));
+    const el = (n) => <EngagementSection reactions={{}} isExpanded responses={existing} commentsCount={n} onSubmitComment={onSubmitComment} currentUserId={ME} />;
+    let tree;
+    await act(async () => { tree = create(el(5)); });
+    await flush();
+    expect(viewAllCount(tree)).toBe(5);
+    await type(tree, 'Counted once');
+    await send(tree);
+    await act(async () => { tree.update(el(6)); });
+    await flush();
+    expect(viewAllCount(tree)).toBe(6);
+  });
 });
