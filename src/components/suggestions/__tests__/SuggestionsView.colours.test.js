@@ -41,7 +41,7 @@ import { Gradient } from '../../../screenStyles/frame/Gradient';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { palettes } from '../../../theme/palettes';
 import { DEFAULT_LOOK_COLOUR } from '../../../theme/lookColours';
-import { SUGGESTION_NOT_NOW_TEXT, SUGGESTION_YES_TEXT, SUGGESTION_NO_TEXT } from '../suggestionsWording';
+import { MAYBE_LATER_INTRO_TEXT, SUGGESTION_NOT_NOW_TEXT, SUGGESTION_YES_TEXT, SUGGESTION_NO_TEXT } from '../suggestionsWording';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -287,5 +287,24 @@ describe('with colours: "Suggestions N" / "Maybe later N" and the intro above th
     const order = root.findAll((n) => n.props.testID === 'suggestions-tab-main'
       || (n.type === Text && textOf(n) === SUGGESTIONS_INTRO_TEXT));
     expect(order[0].type).not.toBe(Text);
+  });
+
+  it('Maybe later tab shows only its own intro, not the Suggestions one', async () => {
+    const root = await mount({ colours: PANEL });
+    await act(async () => { byId(root, 'suggestions-tab-later').props.onPress(); });
+    await settle();
+    const count = (t) => root.findAll((n) => n.type === Text && textOf(n) === t).length;
+    expect(count(SUGGESTIONS_INTRO_TEXT)).toBe(0);
+    expect(count(MAYBE_LATER_INTRO_TEXT)).toBe(1);
+  });
+
+  it('keeps the pill count while a tab re-reads', async () => {
+    const root = await mount({ colours: PANEL });
+    expect(tabText(root, 'later')).toBe(`${MAYBE_LATER_TEXT} 1`);
+    getSuggestions.mockImplementation(() => new Promise(() => {}));
+    await act(async () => { byId(root, 'suggestions-tab-later').props.onPress(); });
+    await settle();
+    expect(tabText(root, 'later')).toBe(`${MAYBE_LATER_TEXT} 1`);
+    expect(tabText(root, 'main')).toBe(`${SUGGESTIONS_TAB_TEXT} 1`);
   });
 });

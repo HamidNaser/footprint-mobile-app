@@ -121,7 +121,7 @@ export default function SuggestionsView({
         return;
       }
       setAnswered(true);
-      setList(list, () => ({ status: 'ready', items: result.suggestions }));
+      setList(list, () => ({ status: 'ready', items: result.suggestions, counted: true }));
     } catch {
       if (!mounted.current || ticket !== requests.current[list]) return;
       setAnswered(true);
@@ -324,11 +324,12 @@ export default function SuggestionsView({
     <View style={styles.container} testID="suggestions-view">
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {waiting}
-        {nl && <Text style={[styles.intro, styles.introAbove, nl.quiet]}>{SUGGESTIONS_INTRO_TEXT}</Text>}
+        {nl && tab === 'main' && <Text style={[styles.intro, styles.introAbove, nl.quiet]}>{SUGGESTIONS_INTRO_TEXT}</Text>}
         <View style={styles.switchRow}>
           {LISTS.map(({ key, label }) => {
             const selected = key === tab;
-            const count = lists[key].status === 'ready' ? lists[key].items.length : null;
+            const known = lists[key].status === 'ready' || (lists[key].status === 'loading' && lists[key].counted);
+            const count = known ? lists[key].items.length : null;
             return (
               <TouchableOpacity
                 key={key}
