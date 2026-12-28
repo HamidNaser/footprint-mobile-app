@@ -298,3 +298,19 @@ describe('newLook (FR-039)', () => {
     expect(name.color).toBe(panelOf('dark').text);
   });
 });
+
+describe('callback identity (T006 fix)', () => {
+  it('keeps the Journal heart callback identity when the entry object is replaced', async () => {
+    const onReact = jest.fn();
+    const tree = await render({ entry: entryWith(), onReact });
+    const first = lastEngagementProps().onReact;
+    await act(async () => {
+      tree.update(
+        <LookProvider initialLook="white">
+          <JournalEntryCard entry={entryWith({ updatedAt: 2 })} user={user} currentUserId="u1" onReact={onReact} />
+        </LookProvider>,
+      );
+    });
+    expect(lastEngagementProps().onReact).toBe(first);
+  });
+});

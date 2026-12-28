@@ -817,13 +817,17 @@ const JournalEntryCardBody = ({
     )?.[0] : null;
 
   // Handlers for engagement
+  // The New Home's onHeart needs the whole entry; keep it in a ref so the Journal path's callback
+  // identity stays [entry.id, onReact] and the memoised EngagementSection is not re-rendered.
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
   const handleReact = useCallback((reactionKey) => {
     if (typeof onHeart === 'function') {
-      onHeart(entry, reactionKey);
+      onHeart(entryRef.current, reactionKey);
       return;
     }
     onReact?.(entry.id, reactionKey);
-  }, [entry, onHeart, onReact]);
+  }, [entry.id, onHeart, onReact]);
 
   const handleAddResponse = useCallback((text) => {
     onAddResponse?.(entry.id, text);
