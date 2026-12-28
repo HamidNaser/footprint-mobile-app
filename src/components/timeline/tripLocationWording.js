@@ -1,16 +1,28 @@
 /**
- * 098 T028 (FR-014, constitution Principle I "Ask, Don't Assert"): the trip-locations feature's
+ * 098 T032 (FR-014, constitution Principle I "Ask, Don't Assert"): the trip-locations feature's
  * own user-facing strings, in one place -- the same job `timelineWording.js` does for the
- * Timeline tab and `homeScreenWording.js` does for Home.
+ * Timeline tab and `homeScreenWording.js` does for Home. `__tests__/tripLocationWording.test.js`
+ * sweeps every export here for a forbidden occasion or feeling word, modelled directly on
+ * `src/components/events/eventWording.js` and its own test (T002).
  *
  * <p>
- * <b>This is a minimal stub, not the finished file.</b> Task 14 (T028) adds only the guess
- * row's own handful of strings -- the ones `LocationGuessRow.js` already introduced (Task 13)
- * plus the three icons' accessibility labels, which count as visible text for FR-014 just as
- * much as an on-screen label does. Task 15 (T032) is the one that builds out the rest of this
- * feature's wording here and runs the forbidden-occasion-word sweep test against the complete
- * file -- so nothing here should be reshaped or renamed without checking that task's own work
- * first; adding more exports is safe, removing or renaming these five is not.
+ * <b>Every new string this feature introduced lives here, bar one.</b> The guess row's words
+ * (Task 14/T028 -- `LOCATION_GUESS_WORD`/`LOCATION_GUESS_ONLY_YOU_TEXT` and the three icons'
+ * accessibility labels, which count as visible text for FR-014 just as much as an on-screen
+ * label does), the leg words and the legs-toggle control (Task 15/T030 -- "on the way"/"on the
+ * way back"/"Show the way"/"Hide the way"), and the Settings row's title and two subtitles
+ * (Task 9/T016 -- moved here from `SettingsScreen.js`'s own local constants, per that task's own
+ * self-review note) are all named exports below, swept the same as everything else.
+ * </p>
+ * <p>
+ * <b>The one exception: `LOCATION_PERMISSION_PURPOSE_TEXT`.</b> Task 10/T017's purpose string
+ * lives in `app.json` (`NSLocationWhenInUseUsageDescription`/
+ * `NSLocationAlwaysAndWhenInUseUsageDescription`), a JSON file this test cannot import. The
+ * constant below is a literal copy, kept here so a human reviewer sees it was considered and so
+ * it still gets the mechanical forbidden-word sweep -- but the sweep only checks *this copy*; it
+ * cannot confirm the copy still matches `app.json` itself. That correspondence is checked by
+ * inspection (and by `src/__tests__/appConfig.location.test.js`, which asserts `app.json`'s own
+ * value independently), not by this file's test.
  * </p>
  *
  * <h3>Adding one</h3>
@@ -42,3 +54,24 @@ export const TIMELINE_TRIP_SHOW_WAY_TEXT = 'Show the way';
 export const TIMELINE_TRIP_HIDE_WAY_TEXT = 'Hide the way';
 export const TIMELINE_TRIP_LEG_WAY_THERE_TEXT = 'On the way';
 export const TIMELINE_TRIP_LEG_WAY_BACK_TEXT = 'On the way back';
+
+// 098 T032 (FR-006, Task 9/T016): the Settings row "Save where you are with each entry" --
+// moved here from `SettingsScreen.js`'s own local constants (098 T013/T016), per that task's
+// own self-review note, now that this module exists.
+export const LOCATION_CAPTURE_TITLE = 'Save where you are with each entry';
+export const LOCATION_CAPTURE_SUBTITLE = 'Many features, like your trips and your Timeline, work best with it.';
+
+// FR-003 / Acceptance Scenario 4: shown instead of the line above once the phone's own
+// permission has already been refused. The row never asks the system box again from here --
+// `LocationAskState.askOnce()` is itself the once-ever gate (098 Task 3), so this message is
+// purely informational.
+export const LOCATION_CAPTURE_BLOCKED_SUBTITLE =
+  "Location is blocked on this phone. Entries save with no place. To allow it, open this phone's own Settings and turn Location on for FootPrint.";
+
+// 098 T032 (FR-001, Task 10/T017): a literal copy of `app.json`'s iOS location-purpose text
+// (`NSLocationWhenInUseUsageDescription`/`NSLocationAlwaysAndWhenInUseUsageDescription`). See
+// this file's own header for why a copy, not an import, and what it does and does not prove.
+export const LOCATION_PERMISSION_PURPOSE_TEXT = 'Save where you are with each entry. Many '
+  + 'features, like your trips and your Timeline, work best with it. You choose who sees it. '
+  + 'FootPrint also uses your location to check whether a local privacy rule applies, and does '
+  + 'not keep it for that check.';

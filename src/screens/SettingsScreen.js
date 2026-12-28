@@ -37,27 +37,14 @@ import { useLook } from '../theme/LookProvider';
 import { syncBadgeStatus, SyncBadgeStatus } from '../utils/syncStatus';
 import { makeStyles } from '../theme/makeStyles';
 import { hasAnyNewScreen } from '../screenStyles/registry';
-
-/**
- * 098 (T013/T016, FR-006): the Settings row "Save where you are with each entry". The
- * sentence below is the same one FR-001's phone permission box text carries (see
- * `appConfig.location.test.js`, and `phone-v3.html`'s own draft wording for this row) --
- * kept here as a local constant for now, since the shared `tripLocationWording.js` module
- * the spec's research.md points both callers at is built by Task 15/T032, later in this
- * feature's sequence than this task. Self-review: hoist both of these into that module once
- * it lands, rather than duplicating the sentence a second time.
- */
-const LOCATION_CAPTURE_TITLE = 'Save where you are with each entry';
-const LOCATION_CAPTURE_SUBTITLE = 'Many features, like your trips and your Timeline, work best with it.';
-
-/**
- * FR-003 / Acceptance Scenario 4: shown instead of the line above once the phone's own
- * permission has already been refused. The row never asks the system box again from here --
- * `LocationAskState.askOnce()` is itself the once-ever gate (098 Task 3), so this message is
- * purely informational.
- */
-const LOCATION_CAPTURE_BLOCKED_SUBTITLE =
-  "Location is blocked on this phone. Entries save with no place. To allow it, open this phone's own Settings and turn Location on for FootPrint.";
+// 098 (T013/T016, FR-006): the Settings row "Save where you are with each entry" and its two
+// subtitles. Hoisted into `tripLocationWording.js` by Task 15/T032, per this task's own
+// self-review note left when the module did not yet exist.
+import {
+  LOCATION_CAPTURE_TITLE,
+  LOCATION_CAPTURE_SUBTITLE,
+  LOCATION_CAPTURE_BLOCKED_SUBTITLE,
+} from '../components/timeline/tripLocationWording';
 
 /** Human label for a precision radius (meters). `null` => Private. */
 const precisionLabel = (meters) => {
