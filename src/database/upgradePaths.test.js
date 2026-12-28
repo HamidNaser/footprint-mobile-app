@@ -185,7 +185,11 @@ describe('migration numbering', () => {
 
   it("080 lands import_continue and import_continue_meta as v16, on top of 067's v15", () => {
     expect(versionAdding('import_continue')).toBe(16);
-    expect(SCHEMA_VERSION).toBe(16);
+  });
+
+  it("098 lands journal_entries.location_captured_at as v17, on top of 080's v16", () => {
+    expect(versionAdding('location_captured_at')).toBe(17);
+    expect(SCHEMA_VERSION).toBe(Math.max(...migrations.map((m) => m.version)));
   });
 });
 
@@ -378,6 +382,22 @@ describe('upgrade paths', () => {
     function countOf(table) {
       return raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
     }
+  });
+
+  it("098's v17: a v16 database's memories gain location_captured_at = null, place and visibility untouched", async () => {
+    const raw = installedAt(16, { dropColumns: { journal_entries: ['location_captured_at'] } });
+    expect(columns(raw, 'journal_entries')).not.toContain('location_captured_at');
+    seedEntry(raw, { visibility: 'family', location_lat: 38.7, location_lng: -9.1, location_name: 'Alfama' });
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const entries = raw.prepare('SELECT * FROM journal_entries ORDER BY local_id').all();
+    expect(entries).toHaveLength(1);
+    // No memory already on a phone gains a captured instant nobody's GPS recorded.
+    expect(entries[0].location_captured_at).toBeNull();
+    expect(entries[0].location_lat).toBe(38.7);
+    expect(entries[0].visibility).toBe('family');
   });
 
   it('opening an up-to-date database again changes nothing', async () => {

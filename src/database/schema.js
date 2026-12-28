@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /**
  * SQL statements to create all tables
@@ -41,6 +41,12 @@ export const CREATE_TABLES = {
       location_region TEXT,
       location_country TEXT,
       location_country_code TEXT,
+      -- 098 (FR-016, storage half): the UTC instant the device's GPS reported this position, an
+      -- ISO-8601 string exactly as recorded -- never a guess, and never rewritten for being
+      -- implausible (that is a read-time ordering rule only, as with each block's own capturedAt
+      -- inside content_blocks). Nullable with no default: a memory with no captured position, or
+      -- one written before this column existed, has no instant to backfill.
+      location_captured_at TEXT,
       visibility TEXT DEFAULT 'private',
       -- 1 when the person picked a different audience and the server has not heard it yet
       -- (048 R4). The word in \`visibility\` is re-sent on every edit, so the server cannot tell a
