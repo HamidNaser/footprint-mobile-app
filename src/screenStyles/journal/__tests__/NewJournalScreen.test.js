@@ -756,6 +756,27 @@ describe('with newLook: Today and Untold moments (FR-003, FR-006)', () => {
   });
 });
 
+describe('with newLook: the keyboard on the tab change', () => {
+  it('is dismissed on switching to Untold moments, not on Today taps', async () => {
+    const { Keyboard } = require('react-native');
+    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    try {
+      await render(makeLook());
+      await act(async () => lastTabs().onTabChange('today'));
+      await flush();
+      expect(dismiss).not.toHaveBeenCalled();
+      await act(async () => lastTabs().onTabChange('untold'));
+      await flush();
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      await act(async () => lastTabs().onTabChange('today'));
+      await flush();
+      expect(dismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      dismiss.mockRestore();
+    }
+  });
+});
+
 describe('with newLook: what selects Today (FR-003)', () => {
   it('a link to a memory (openMemory) selects Today', async () => {
     jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});

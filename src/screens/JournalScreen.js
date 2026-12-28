@@ -23,6 +23,7 @@ import {
   Animated,
   ActivityIndicator,
   KeyboardAvoidingView,
+  Keyboard,
 } from 'react-native';
 import { v4 as uuidv4 } from 'uuid';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -1714,6 +1715,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
       setPicked(null);
       setSelectedDate(new Date());
     }
+    // A focused quick-bar input must not keep the keyboard over the hidden Today.
+    if (id === 'untold') Keyboard.dismiss();
     look?.onTabChange?.(id);
   }, []);
 
