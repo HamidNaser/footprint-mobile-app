@@ -24,14 +24,18 @@
  *   two stable retry functions, never on result or error state (see `HomeScreen.js`).
  *
  * State (data-model.md): `tab`, `option` (everyone | family | friends | favorites), `chosen` (account
- * ids; always empty until Choose people, T014/T015, adds its setter) and `panel` (closed | options).
+ * ids, set only by Choose people's bottom button) and `panel` (closed | options | choose).
  *
  * **Filter** (T013, FR-002, FR-015, FR-021, FR-038): on For You only the tab row's `trailing` round
  * button "Filter" (three lines of decreasing length), filled (`active`) while any filter is on
  * (option other than Everyone, or anyone chosen). It opens `FilterSheet`; picking one of the four
  * options sets `option` and closes, which re-reads people and events on that option's chip as
- * today's chips did; the dim and Android Back close with no change. "Choose people ›" is T014's:
- * here it calls `openChoosePeople`, which does nothing yet.
+ * today's chips did; the dim and Android Back close with no change.
+ *
+ * **Choose people** (T014, FR-017 to FR-019): "Choose people ›" makes the same panel tall
+ * (`panel: 'choose'`, `ChoosePeople` inside `FilterSheet`). Its back arrow returns to the options;
+ * its bottom button sets `chosen` to the working copy and closes; the dim and Android Back close and
+ * keep the previous choice. Narrowing the list to the chosen people and their tag is T015's.
  *
  * No date bar, calendar, day swipe, chips, faces row or story card (FR-033). The round add button is the navigator's, hidden on New Home (FR-004).
  *
@@ -84,7 +88,7 @@ export default function NewHomeScreen({ navigation }) {
 
   const [tab, setTab] = useState('foryou');
   const [option, setOption] = useState('everyone');
-  const [chosen] = useState(NOBODY);
+  const [chosen, setChosen] = useState(NOBODY);
   const [panel, setPanel] = useState('closed');
   const chip = OPTION_CHIP[option];
   const filterOn = option !== 'everyone' || chosen.length > 0;
@@ -95,8 +99,12 @@ export default function NewHomeScreen({ navigation }) {
     setOption(next);
     setPanel('closed');
   }, []);
-  /** T014 turns the panel into Choose people here. */
-  const openChoosePeople = useCallback(() => {}, []);
+  const openChoosePeople = useCallback(() => setPanel('choose'), []);
+  const backToOptions = useCallback(() => setPanel('options'), []);
+  const applyChosen = useCallback((next) => {
+    setChosen(Object.freeze([...next]));
+    setPanel('closed');
+  }, []);
 
   // -------------------------------------------------------------------------
   // The answered-question note (FR-003), as today
@@ -209,12 +217,16 @@ export default function NewHomeScreen({ navigation }) {
         {tab === 'foryou' ? renderForYou() : null}
       </View>
       <FilterSheet
-        visible={panel === 'options'}
+        visible={panel !== 'closed'}
+        choosing={panel === 'choose'}
         option={option}
         chosenCount={chosen.length}
+        chosen={chosen}
         onPick={pickOption}
         onClose={closePanel}
         onChoosePeople={openChoosePeople}
+        onBack={backToOptions}
+        onApplyChosen={applyChosen}
       />
     </NewPage>
   );

@@ -50,6 +50,13 @@ describe('New Home wording', () => {
     expect(wording.homeShowButton(50)).toBe('Show 50 people');
   });
 
+  it('Choose people: its error, back arrow and face names (FR-036, FR-044; T014)', () => {
+    expect(wording.HOME_CHOOSE_PEOPLE_ERROR).toBe("We couldn't load your people just now. Try again.");
+    expect(wording.HOME_BACK).toBe('Back');
+    expect(wording.homeFaceLabel('Sarah Noor', true)).toBe('Sarah Noor, chosen');
+    expect(wording.homeFaceLabel('Sarah Noor', false)).toBe('Sarah Noor, not chosen');
+  });
+
   it('the three tabs, For You first (FR-002)', () => {
     expect(wording.HOME_TABS.map((t) => [t.id, t.label])).toEqual([
       ['foryou', 'For You'], ['suggestions', 'Suggestions'], ['towrite', 'To write'],

@@ -447,11 +447,51 @@ describe('the Filter button and panel (T013: FR-002, FR-015, FR-016, FR-021, FR-
     expect(mockUseHomeBook).toHaveBeenLastCalledWith({ chip: 'friends' });
   });
 
-  it('Choose people is wired to the panel (T014 builds what it opens)', async () => {
+  it('Choose people makes the same panel tall; its back arrow returns to the options (T014)', async () => {
     await mount();
     await act(async () => { tabsProps().trailing.onPress(); });
-    expect(typeof sheet().onChoosePeople).toBe('function');
+    expect(sheet().choosing).toBe(false);
     await act(async () => { sheet().onChoosePeople(); });
+    expect(sheet().visible).toBe(true);
+    expect(sheet().choosing).toBe(true);
+    expect(sheet().chosen).toEqual([]);
     expect(sheet().option).toBe('everyone');
+    await act(async () => { sheet().onBack(); });
+    expect(sheet().visible).toBe(true);
+    expect(sheet().choosing).toBe(false);
+  });
+
+  it('the bottom button sets chosen and closes; the Filter button fills; the next open starts from it (FR-019)', async () => {
+    await mount();
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onChoosePeople(); });
+    await act(async () => { sheet().onApplyChosen(['p-1', 'p-2']); });
+    expect(sheet().visible).toBe(false);
+    expect(sheet().chosen).toEqual(['p-1', 'p-2']);
+    expect(sheet().chosenCount).toBe(2);
+    expect(sheet().option).toBe('everyone');
+    expect(tabsProps().trailing.active).toBe(true);
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onChoosePeople(); });
+    expect(sheet().chosen).toEqual(['p-1', 'p-2']);
+    // "Show everyone" (nobody) applies an empty choice and the button is plain again.
+    await act(async () => { sheet().onApplyChosen([]); });
+    expect(sheet().chosenCount).toBe(0);
+    expect(tabsProps().trailing.active).toBe(false);
+  });
+
+  it('closing Choose people by the dim or Android Back keeps the previous choice (FR-019, US2-3)', async () => {
+    await mount();
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onChoosePeople(); });
+    await act(async () => { sheet().onApplyChosen(['p-1']); });
+    await act(async () => { tabsProps().trailing.onPress(); });
+    await act(async () => { sheet().onChoosePeople(); });
+    await act(async () => { sheet().onClose(); });
+    expect(sheet().visible).toBe(false);
+    expect(sheet().chosen).toEqual(['p-1']);
+    // Reopening the Filter starts at the options, not the grid.
+    await act(async () => { tabsProps().trailing.onPress(); });
+    expect(sheet().choosing).toBe(false);
   });
 });

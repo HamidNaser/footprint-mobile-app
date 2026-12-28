@@ -42,6 +42,15 @@ export const homeChosenCount = (count) => `${count} chosen`;
 export const HOME_CHOOSE_PEOPLE = 'Choose people';
 export const HOME_CLEAR = 'Clear';
 export const HOME_PEOPLE_LIMIT = 'Up to 50 people';
+/**
+ * FR-036: "Choose people an error with Try again". Not worded in spec.md; the app's own words for
+ * a people list that failed to load (`PICKER_LOAD_FAILED_TEXT` in components/people/PeoplePicker.js;
+ * T014 assumption), with HOME_TRY_AGAIN as its button.
+ */
+export const HOME_CHOOSE_PEOPLE_ERROR = "We couldn't load your people just now. Try again.";
+/** FR-044: Choose people's back arrow (the frame header's name for the same arrow). */
+export const HOME_BACK = 'Back';
+export const homeFaceLabel = (name, chosen) => `${name}, ${chosen ? 'chosen' : 'not chosen'}`;
 export const homeShowButton = (count) => {
   if (!count) return 'Show everyone';
   return count === 1 ? 'Show 1 person' : `Show ${count} people`;
