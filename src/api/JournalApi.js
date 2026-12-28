@@ -196,6 +196,12 @@ class JournalApiClass {
             lat,
             lng,
             name: entry.location?.name || entry.location_name || entry.locationName,
+            // 098 FR-016: the instant the GPS fix was taken (ISO 8601 UTC), passed through
+            // exactly as given -- this layer never derives or guesses one. Undefined when the
+            // entry's own location carries none (an older local row, or a place set some other
+            // way), which `JSON.stringify` on the way out drops, matching every other optional
+            // field here.
+            capturedAt: entry.location?.capturedAt,
             ...reportedFrom(entry.location),
           }
         : undefined;
