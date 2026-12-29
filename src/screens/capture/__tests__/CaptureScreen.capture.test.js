@@ -298,7 +298,7 @@ describe('every piece CaptureScreen stores carries capturedAt on its location (T
     // regression there would not be mistaken for a location problem.
     expect(typeof piece.capturedAt).toBe('string');
     expect(piece.location).toMatchObject({
-      lat: 51.5, lng: -0.12, accuracy: 8, capturedAt: 1_700_000_000_000,
+      lat: 51.5, lng: -0.12, accuracy: 8, capturedAt: new Date(1_700_000_000_000).toISOString(),
     });
   });
 
@@ -314,7 +314,7 @@ describe('every piece CaptureScreen stores carries capturedAt on its location (T
     expect(CaptureDraftStore.addPiece).toHaveBeenCalledTimes(1);
     const [, piece] = CaptureDraftStore.addPiece.mock.calls[0];
     expect(piece.kind).toBe('photo');
-    expect(piece.location.capturedAt).toBe(1_700_000_500_000);
+    expect(piece.location.capturedAt).toBe(new Date(1_700_000_500_000).toISOString());
   });
 
   it('stamps a voice clip the same way', async () => {
@@ -329,7 +329,7 @@ describe('every piece CaptureScreen stores carries capturedAt on its location (T
     expect(CaptureDraftStore.addPiece).toHaveBeenCalledTimes(1);
     const [, piece] = CaptureDraftStore.addPiece.mock.calls[0];
     expect(piece.kind).toBe('audio');
-    expect(piece.location.capturedAt).toBe(1_700_000_900_000);
+    expect(piece.location.capturedAt).toBe(new Date(1_700_000_900_000).toISOString());
   });
 
   it("carries the LAST-KNOWN fix's own timestamp, not the moment it was asked for (FR-016)", async () => {
@@ -342,7 +342,7 @@ describe('every piece CaptureScreen stores carries capturedAt on its location (T
     await tap(tree, 'capture-type-button');
 
     const [, piece] = CaptureDraftStore.addPiece.mock.calls[0];
-    expect(piece.location.capturedAt).toBe(1_600_000_000_000);
+    expect(piece.location.capturedAt).toBe(new Date(1_600_000_000_000).toISOString());
   });
 
   it('with no fix at all, the piece still carries its own capturedAt, with no location key (FR-005)', async () => {

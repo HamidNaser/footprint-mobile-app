@@ -249,7 +249,7 @@ describe('a new entry carries {lat, lng, accuracy, capturedAt} from a live fix (
       lat: 51.5074,
       lng: -0.1278,
       accuracy: 8,
-      capturedAt: 1_700_000_000_000,
+      capturedAt: new Date(1_700_000_000_000).toISOString(),
     });
     // FR-016: no name is looked up on the phone.
     expect(payload.location.name).toBeUndefined();
@@ -259,7 +259,7 @@ describe('a new entry carries {lat, lng, accuracy, capturedAt} from a live fix (
       lat: 51.5074,
       lng: -0.1278,
       accuracy: 8,
-      capturedAt: 1_700_000_000_000,
+      capturedAt: new Date(1_700_000_000_000).toISOString(),
     });
   });
 
@@ -278,7 +278,7 @@ describe('a new entry carries {lat, lng, accuracy, capturedAt} from a live fix (
       lat: 51.5074,
       lng: -0.1278,
       accuracy: 8,
-      capturedAt: 1_700_000_000_000,
+      capturedAt: new Date(1_700_000_000_000).toISOString(),
     });
   });
 
@@ -299,7 +299,7 @@ describe('a new entry carries {lat, lng, accuracy, capturedAt} from a live fix (
       lat: 51.5074,
       lng: -0.1278,
       accuracy: 8,
-      capturedAt: 1_700_000_000_000,
+      capturedAt: new Date(1_700_000_000_000).toISOString(),
     });
   });
 });
@@ -363,7 +363,7 @@ describe('no live fix (Acceptance Scenario 3)', () => {
     const payload = await save(tree);
 
     expect(payload.location).toMatchObject({
-      lat: 5, lng: 6, accuracy: 40, capturedAt: 1_600_000_000_000,
+      lat: 5, lng: 6, accuracy: 40, capturedAt: new Date(1_600_000_000_000).toISOString(),
     });
   });
 

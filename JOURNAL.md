@@ -332,7 +332,7 @@ JournalEntry: {
     placeId: string | null,       // Links to Places
     name: string,
     coordinates: { lat, lng } | null,
-    capturedAt: number | null,    // 098: when the position was taken, not when the entry was saved
+    capturedAt: string | null,    // 098: ISO 8601, when the position was taken, not when the entry was saved
   } | null,
   
   // Visibility

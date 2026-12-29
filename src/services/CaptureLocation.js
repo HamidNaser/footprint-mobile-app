@@ -120,14 +120,16 @@ function toCoordinate(location, fallbackCapturedAt) {
     lat: location.latitude,
     lng: location.longitude,
     accuracy: Number.isFinite(location.accuracy) ? location.accuracy : null,
-    capturedAt: Number.isFinite(location.timestamp) ? location.timestamp : fallbackCapturedAt,
+    capturedAt: new Date(
+      Number.isFinite(location.timestamp) ? location.timestamp : fallbackCapturedAt
+    ).toISOString(),
   };
 }
 
 /**
  * The device's position now, for stamping onto something being captured.
  *
- * @returns {Promise<{lat: number, lng: number, accuracy: number|null, capturedAt: number}|null>}
+ * @returns {Promise<{lat: number, lng: number, accuracy: number|null, capturedAt: string}|null>}
  *   null whenever a position cannot be had — no permission, no signal, disabled (either this
  *   module's own flag or the Settings switch), timed out. Callers stamp what they get and
  *   carry on regardless. `capturedAt` is the time the position was taken (FR-016's

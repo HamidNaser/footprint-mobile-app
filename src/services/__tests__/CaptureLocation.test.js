@@ -47,7 +47,7 @@ describe('CaptureLocation', () => {
     });
 
     expect(await stampLocation()).toEqual({
-      lat: 51.62, lng: -3.94, accuracy: 12, capturedAt: expect.any(Number),
+      lat: 51.62, lng: -3.94, accuracy: 12, capturedAt: expect.any(String),
     });
   });
 
@@ -68,7 +68,7 @@ describe('CaptureLocation', () => {
     });
 
     expect(await stampLocation()).toEqual({
-      lat: 38.62, lng: -90.19, accuracy: 800, capturedAt: expect.any(Number),
+      lat: 38.62, lng: -90.19, accuracy: 800, capturedAt: expect.any(String),
     });
   });
 
@@ -136,7 +136,7 @@ describe('CaptureLocation', () => {
       const stamped = await withLocation({ uri: 'note.m4a' });
 
       expect(stamped.location).toEqual({
-        lat: 51.62, lng: -3.94, accuracy: 10, capturedAt: expect.any(Number),
+        lat: 51.62, lng: -3.94, accuracy: 10, capturedAt: expect.any(String),
       });
     });
 
@@ -172,7 +172,7 @@ describe('CaptureLocation', () => {
 
       const result = await stampLocation();
 
-      expect(result.capturedAt).toBe(1_700_000_000_000);
+      expect(result.capturedAt).toBe(new Date(1_700_000_000_000).toISOString());
       nowSpy.mockRestore();
     });
 
@@ -184,7 +184,7 @@ describe('CaptureLocation', () => {
 
       const result = await stampLocation();
 
-      expect(result.capturedAt).toBe(1_690_000_000_000);
+      expect(result.capturedAt).toBe(new Date(1_690_000_000_000).toISOString());
     });
 
     it('still returns a usable capturedAt when the fix carries no timestamp at all', async () => {
@@ -194,7 +194,8 @@ describe('CaptureLocation', () => {
 
       const result = await stampLocation();
 
-      expect(Number.isFinite(result.capturedAt)).toBe(true);
+      expect(typeof result.capturedAt).toBe('string');
+      expect(Number.isNaN(Date.parse(result.capturedAt))).toBe(false);
     });
 
     it('reuses the cached capturedAt across a burst, not a fresh one on every call', async () => {
@@ -319,7 +320,7 @@ describe('CaptureLocation: a problem is reported only when no place is had at al
     LocationService.getCurrentLocation.mockRejectedValue(Object.assign(new Error('x'), { userMessage: 'm' }));
     LocationService.getLastKnownLocation.mockResolvedValue({ latitude: 1, longitude: 2, accuracy: 3 });
     expect(await stampLocation()).toEqual({
-      lat: 1, lng: 2, accuracy: 3, capturedAt: expect.any(Number),
+      lat: 1, lng: 2, accuracy: 3, capturedAt: expect.any(String),
     });
     expect(listener).not.toHaveBeenCalled();
     off();
