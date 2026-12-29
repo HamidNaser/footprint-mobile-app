@@ -107,26 +107,25 @@
  * at the source.
  * </p>
  * <p>
- * <b>Ruling: a leg is marked guessed only from an explicit per-leg field, never inferred.</b>
- * The 097 contract's own `legs` excerpt carries `city`, `role`, `from`, `to`, `entryIds` and
- * nothing else -- no per-leg guess flag. `entryIds` could in principle be cross-referenced
- * against `tripMembers`' own `locationGuess` fields to work the guessed-ness out locally, but
- * that is exactly the kind of inference FR-012/"sharing fails closed" (this repo's own working
- * agreement) warns against: get the join wrong in a future reshaping of either array and a trip
- * could show a guess that was never meant to leave the author's own reads, or (the safe-but-
- * still-wrong direction) silently drop one that should show. This file instead reads a single
- * explicit `leg.locationGuess` truthy value, read-only, shown only when present -- and, since
- * the stub contract shows no such field today, the mark simply never renders today; it is
- * forward-compatible with 097 adding one, not a working feature yet. Ledgered as a requirement
- * ambiguity resolved this way, per the task brief's own suggested safe reading.
+ * <b>Ruling (revised, final whole-branch review, Important 1): a leg is marked guessed by
+ * joining `entryIds` against `tripMembers`.</b> The merged backend's `TripLegResponse` carries
+ * `city`, `role`, `from`, `to`, `entryIds` and nothing else -- no per-leg guess flag, confirmed
+ * against the real server contract, not the stub this file's previous ruling assumed might one
+ * day grow one. `tripMembers` (each a `LifelineMomentResponse`) DOES carry `locationGuess`,
+ * already gated server-side to the author only, and its own `entryId` is exactly what a leg's
+ * `entryIds` names. So the join this file's previous ruling worried about getting wrong is not
+ * optional -- it is the only data the server actually sends this mark through. `guessedEntryIds`
+ * below builds the set once, from `tripMembers` alone; a leg is guessed when any of its
+ * `entryIds` is in that set.
  * </p>
  * <p>
- * <b>Defense in depth: also gated on `isOwnTimeline`.</b> 097's contract already strips
- * `locationGuess` from every read but the author's own, so this gate is never the thing actually
- * keeping a guess private -- but `isOwnTimeline` already distinguishes "my own Timeline" from
- * "someone else's" for Hide/"Not for me" immediately below, and a guess is, by definition, never
- * something to show on someone else's Timeline either. Costs nothing and fails closed rather
- * than open if a future response shape ever disagrees with the server's own promise.
+ * <b>Defense in depth: also gated on `isOwnTimeline`.</b> The server already strips
+ * `locationGuess` from every `tripMembers` read but the author's own, so this gate is never the
+ * thing actually keeping a guess private -- but `isOwnTimeline` already distinguishes "my own
+ * Timeline" from "someone else's" for Hide/"Not for me" immediately below, and a guess is, by
+ * definition, never something to show on someone else's Timeline either. Costs nothing and fails
+ * closed rather than open if a future response shape ever disagrees with the server's own
+ * promise. Kept on top of the join above, not instead of it.
  * </p>
  * <p>
  * <b>The dated title (FR-017, SC-007).</b> `trip.titleIsDates` picks between two readings of
@@ -180,6 +179,19 @@ function sortedLegs(legs) {
     if (fa > fb) return 1;
     return 0;
   });
+}
+
+/** 098 T030 (FR-012, revised per final whole-branch review Important 1): the set of entry ids
+ * that carry a guessed place, built from `tripMembers` alone -- the only place the server ever
+ * sends `locationGuess` (a leg itself never carries one; see this file's own header). */
+function guessedEntryIds(tripMembers) {
+  const ids = new Set();
+  (tripMembers || []).forEach((member) => {
+    if (member?.locationGuess && member?.entryId != null) {
+      ids.add(member.entryId);
+    }
+  });
+  return ids;
 }
 
 /** 098 T030 (Acceptance Scenario 1): one leg's own line -- "on the way"/"on the way back"
@@ -279,6 +291,9 @@ export default function TripRow({
   // from before 097/098, which this file reads exactly as it always has (see `tripTitleText`).
   const trip = safeHighlight.trip || null;
   const legs = sortedLegs(trip?.legs);
+  // 098 T030 (FR-012, revised): the real join -- see this file's own header for why a leg
+  // itself never carries a guess flag.
+  const guessedIds = guessedEntryIds(tripMembers);
   const title = tripTitleText(event, trip);
   const when = formatMomentDate(event.date, event.precision);
 
@@ -461,11 +476,13 @@ export default function TripRow({
           {legsOpen && (
             <View style={styles.legs} testID="trip-row-legs">
               {legs.map((leg, index) => {
-                // 098 T030 (FR-012): see this file's own header ("Ruling: a leg is marked
-                // guessed only from an explicit per-leg field...") -- never inferred from
-                // `entryIds`, and gated on `isOwnTimeline` too (defense in depth; the server
-                // already strips the field for every other viewer).
-                const guessed = isOwnTimeline && !!leg?.locationGuess;
+                // 098 T030 (FR-012, revised per final whole-branch review Important 1): see
+                // this file's own header ("Ruling (revised...)") -- guessed-ness is joined from
+                // `tripMembers` via `entryIds`, gated on `isOwnTimeline` too (defense in depth;
+                // the server already strips `locationGuess` for every other viewer).
+                const guessed = isOwnTimeline
+                  && Array.isArray(leg?.entryIds)
+                  && leg.entryIds.some((id) => guessedIds.has(id));
                 return (
                   <View
                     key={leg?.entryIds?.[0] || `${leg?.role || 'leg'}-${index}`}

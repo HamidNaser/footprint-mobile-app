@@ -3,8 +3,10 @@
  * written (FR-017), and a guessed leg is marked for its author only (Acceptance Scenario 2) --
  * on top of the pre-existing row this file's own sibling suite (`TripRow.test.js`, 033 T017)
  * already covers for Hide. See Task 15's own report for the rulings this file exercises: legs
- * are sorted defensively by `from` (the contract does not promise server order), a leg is only
- * ever marked guessed from an explicit per-leg field (never inferred from `entryIds`), and the
+ * are sorted defensively by `from` (the contract does not promise server order), a leg is marked
+ * guessed by joining its own `entryIds` against `tripMembers`' `locationGuess`/`entryId` fields
+ * (revised, final whole-branch review Important 1 -- the server's `TripLegResponse` has no
+ * per-leg guess field of its own), and the
  * legs toggle is a control that sits beside the row rather than inside it, so it never disturbs
  * the row's own pre-existing `onPress` (FR-008's focus wiring, `HighlightList.js`).
  *
@@ -215,11 +217,15 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
   });
 
   it('marks a leg placed by guess, for its author, with the same "only you" wording the guess row uses (Acceptance Scenario 2)', () => {
+    // The real server shape: a leg never carries its own guess flag (`TripLegResponse` has no
+    // such field) -- the guess lives on the matching `tripMembers` entry instead
+    // (`LifelineMomentResponse.locationGuess`), joined here by `entryId`/`entryIds`.
     const tree = mount({
       highlight: highlight({
+        tripMembers: [{ entryId: 'e2', locationGuess: true }],
         trip: tripWithLegs({
           legs: [
-            { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2'], locationGuess: true },
+            { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2'] },
           ],
         }),
       }),

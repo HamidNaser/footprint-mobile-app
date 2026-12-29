@@ -1,12 +1,14 @@
 /**
  * 098 T031: a trip shown to someone other than its author carries no guessed entry, and no
- * mention of one (FR-012, Acceptance Scenario 3). Per the 097 contract
- * (`contracts/trip-location-api.md`) a non-author read never carries a per-leg guess field at
- * all -- the server already filters it out -- so this is mostly a test that today's rendering
- * does not invent a guess mark when the prop data simply doesn't carry one, matching Task 13's
- * own reasoning for `LocationGuessRow`. The second test below also checks the defensive
- * `isOwnTimeline` gate `TripRow.js` adds on top of that (belt-and-suspenders, "sharing fails
- * closed") in case a leg ever carried the field when it should not have.
+ * mention of one (FR-012, Acceptance Scenario 3). The guess lives on `tripMembers`
+ * (`LifelineMomentResponse.locationGuess`), joined against a leg's own `entryIds` by `entryId`
+ * -- and per the real server contract, a non-author read never carries `locationGuess` on any
+ * `tripMembers` entry at all, since the server already filters it out there. So this is mostly a
+ * test that today's rendering does not invent a guess mark when the prop data simply doesn't
+ * carry one, matching Task 13's own reasoning for `LocationGuessRow`. The second test below also
+ * checks the defensive `isOwnTimeline` gate `TripRow.js` adds on top of that join
+ * (belt-and-suspenders, "sharing fails closed") in case a `tripMembers` entry ever carried the
+ * field when it should not have.
  */
 jest.mock('../../../api/LifelineApi', () => ({
   setTimelineMark: jest.fn(),
@@ -91,16 +93,17 @@ describe('TripRow, a viewer other than the author (098 T031, FR-012, Acceptance 
     expect(texts(tree)).not.toContain(LOCATION_GUESS_ONLY_YOU_TEXT);
   });
 
-  it('shows no guess mark for this viewer even if a leg somehow carried one (defensive, "sharing fails closed")', () => {
+  it('shows no guess mark for this viewer even if tripMembers somehow carried one (defensive, "sharing fails closed")', () => {
     const tree = mount({
       highlight: highlight({
+        tripMembers: [{ entryId: 'e2', locationGuess: true }],
         trip: {
           title: 'Chicago and St. Louis',
           titleIsDates: false,
           start: '2027-03-03',
           end: '2027-03-07',
           legs: [
-            { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2'], locationGuess: true },
+            { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2'] },
           ],
         },
       }),
