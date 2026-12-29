@@ -3,10 +3,15 @@
  * into `CaptureScreen`'s own edit-mode Place row -- the screen a real tap on "Edit" actually
  * reaches (`JournalScreen.js` navigates to `Capture`, `mode: 'edit'`; `JournalComposeModal.js`,
  * where Tasks 13/14 first built this, is never opened with an `entry` prop by any real screen).
- * `JournalComposeModal.locationGuess.test.js` / `LocationGuessRow.actions.test.js` cover that
- * file's own wiring, left in place and still passing; this file is the same three actions'
- * second home, reusing the same `JournalApi` methods and the same `LocationGuessRow` component
- * rather than rebuilding either.
+ *
+ * 098 (final whole-branch review, Important 2): that modal-hosted wiring was dead code AND a
+ * second, behaviourally different implementation of these same three actions (it committed
+ * immediately via `JournalApi.updateEntry`, while this screen's own copy below correctly defers
+ * to the screen's own Save) -- a maintenance trap. It has been deleted from
+ * `JournalComposeModal.js`, along with its own tests (`JournalComposeModal.locationGuess.test.js`
+ * and `LocationGuessRow.actions.test.js`, both removed). This file -- `CaptureScreen`'s own real,
+ * reachable wiring -- is now the single home for the feature, reusing the same `JournalApi`
+ * methods and the same `LocationGuessRow` component rather than rebuilding either.
  *
  * `locationGuess` is "Shown, never stored on the phone" (data-model.md) -- the local read this
  * screen already does for everything else (`JournalService.getEntry`) never carries it, so this

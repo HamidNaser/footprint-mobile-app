@@ -165,16 +165,20 @@ viewing the same entry ever sees a guess or any mention of one (FR-010).
 
 `LocationGuessRow` (`src/components/journal/LocationGuessRow.js`) is the row itself. **In the
 real app it is reachable only from `CaptureScreen`'s edit-mode Place row** — the screen opened by
-editing an existing memory — not from the compose modal pictured above. The row was first wired
-into the compose modal's own edit path, but no screen in the app actually opens that modal
-against an existing entry (`JournalScreen.js` always opens it for a brand-new entry, with no
-`entry` prop), so that first wiring was dead code nobody could ever reach. 098's whole-branch
-review caught this and re-wired the same component and the same three actions
-(`confirmLocationGuess`/`removeLocationGuess` in `api/JournalApi.js`, and the ordinary place-
-update path for "change") into `CaptureScreen.js` instead, which is where editing a memory
-actually happens. The original wiring into the compose modal was left in place alongside it,
-additive, but it is not how a person reaches the guess row today — this doc describes where it
-actually lives, not where the task list first said to put it.
+editing an existing memory — not from the compose modal. The row was first wired into the compose
+modal's own edit path, but no screen in the app actually opens that modal against an existing
+entry (`JournalScreen.js` always opens it for a brand-new entry, with no `entry` prop), so that
+first wiring was dead code nobody could ever reach. 098's whole-branch review caught this and
+re-wired the same component and the same three actions (`confirmLocationGuess`/
+`removeLocationGuess` in `api/JournalApi.js`, and the ordinary place-update path for "change")
+into `CaptureScreen.js` instead, which is where editing a memory actually happens. The original
+wiring into the compose modal was left in place alongside it at first, but the final whole-branch
+review removed it outright (`JournalComposeModal.js`'s `entry?.locationGuess`-gated render block
+and its `handleGuessConfirm`/`handleGuessChange`/`handleGuessRemove`/`handleGuessLocationSelected`
+handlers, along with the tests that only existed to cover it): it was not just unreachable, it was
+a second, behaviourally different implementation of the same three actions (it committed
+immediately rather than deferring to the screen's own Save) and so a maintenance trap waiting to
+diverge from the real one. `CaptureScreen.js` is now the single home for the feature.
 
 ### Visibility Picker (when tapping visibility row)
 
