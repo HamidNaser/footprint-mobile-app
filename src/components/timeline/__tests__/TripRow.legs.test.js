@@ -33,7 +33,7 @@ import { act, create } from 'react-test-renderer';
 import { Text, View } from 'react-native';
 import TripRow from '../TripRow';
 import { TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT } from '../timelineWording';
-import { LOCATION_GUESS_WORD, LOCATION_GUESS_ONLY_YOU_TEXT } from '../tripLocationWording';
+import { TIMELINE_TRIP_HOME_ENTRIES_NOTE_TEXT } from '../tripLocationWording';
 
 function textOf(node) {
   const children = Array.isArray(node.props.children) ? node.props.children.flat(3) : [node.props.children];
@@ -117,11 +117,15 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
 
     tap(tree, 'trip-row-legs-toggle');
 
-    const legTexts = textsByTestID(tree, 'trip-row-leg-text').map(textOf);
-    expect(legTexts).toEqual([
-      'On the way · St. Louis',
-      'Chicago',
-      'On the way back · St. Louis',
+    expect(textsByTestID(tree, 'trip-row-leg-heading').map(textOf)).toEqual([
+      'Wed 3 March · St. Louis',
+      'Thu 4 – Sat 6 March · Chicago',
+      'Sun 7 March · St. Louis',
+    ]);
+    expect(textsByTestID(tree, 'trip-row-leg-text').map(textOf)).toEqual([
+      'On the way.',
+      '1 entry',
+      'On the way back.',
     ]);
 
     tap(tree, 'trip-row-legs-toggle');
@@ -216,7 +220,7 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
     expect(texts(tree)).not.toContain('');
   });
 
-  it('marks a leg placed by guess, for its author, with the same "only you" wording the guess row uses (Acceptance Scenario 2)', () => {
+  it('counts a stay\'s entries and tags the guessed ones, for the author (Acceptance Scenario 2)', () => {
     // The real server shape: a leg never carries its own guess flag (`TripLegResponse` has no
     // such field) -- the guess lives on the matching `tripMembers` entry instead
     // (`LifelineMomentResponse.locationGuess`), joined here by `entryId`/`entryIds`.
@@ -225,7 +229,7 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
         tripMembers: [{ entryId: 'e2', locationGuess: true }],
         trip: tripWithLegs({
           legs: [
-            { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2'] },
+            { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e1', 'e2', 'e3'] },
           ],
         }),
       }),
@@ -234,8 +238,9 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
 
     tap(tree, 'trip-row-legs-toggle');
 
-    expect(texts(tree).some((t) => t.includes(LOCATION_GUESS_WORD))).toBe(true);
-    expect(texts(tree)).toContain(LOCATION_GUESS_ONLY_YOU_TEXT);
+    expect(textsByTestID(tree, 'trip-row-leg-text').map(textOf)).toEqual(['3 entries']);
+    expect(textsByTestID(tree, 'trip-row-leg-guess').map(textOf))
+      .toEqual(['1 placed by guess · only you see it']);
   });
 
   it('shows no guess mark on a leg that carries none', () => {
@@ -244,7 +249,86 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
     tap(tree, 'trip-row-legs-toggle');
 
     expect(textsByTestID(tree, 'trip-row-leg-guess')).toHaveLength(0);
-    expect(texts(tree)).not.toContain(LOCATION_GUESS_ONLY_YOU_TEXT);
+  });
+
+  it('says under the open stops that entries at home before and after are not part of the trip', () => {
+    const tree = mount({ highlight: highlight({ trip: tripWithLegs() }) });
+
+    expect(texts(tree)).not.toContain(TIMELINE_TRIP_HOME_ENTRIES_NOTE_TEXT);
+    tap(tree, 'trip-row-legs-toggle');
+    expect(texts(tree)).toContain('Entries at home before and after are not part of the trip.');
+  });
+
+  it('dates a stop that runs across two months with both month names', () => {
+    const tree = mount({
+      highlight: highlight({
+        trip: tripWithLegs({
+          legs: [{ city: null, role: 'stay', from: '2027-02-28', to: '2027-03-02', entryIds: ['e1', 'e2'] }],
+        }),
+      }),
+    });
+
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-leg-heading').map(textOf)).toEqual(['Sun 28 February – Tue 2 March']);
+  });
+
+  const quoted = (members, props) => {
+    const tree = mount({ highlight: highlight({ tripMembers: members, trip: tripWithLegs() }), ...props });
+    tap(tree, 'trip-row-legs-toggle');
+    return textsByTestID(tree, 'trip-row-leg-text').map(textOf);
+  };
+
+  it('quotes the entry\'s words on the "On the way" stop only (approved drawing)', () => {
+    expect(quoted([
+      { entryId: 'e1', text: 'Stopped for the night,\nrain all the way.' },
+      { entryId: 'e3', text: 'Home tomorrow.' },
+    ])).toEqual(['On the way: "Stopped for the night, rain all the way."', '1 entry', 'On the way back.']);
+  });
+
+  it('cuts a long quote short inside its quotation marks', () => {
+    const [line] = quoted([{ entryId: 'e1', text: 'rain '.repeat(60) }]);
+
+    expect(line.startsWith('On the way: "rain rain')).toBe(true);
+    expect(line.endsWith('rain…"')).toBe(true);
+    expect(line.length).toBeLessThan(100);
+  });
+
+  it('quotes nothing when the viewer was sent no words for that stop\'s entries', () => {
+    expect(quoted([{ entryId: 'e1', text: '   ' }, { entryId: 'elsewhere', text: 'Not this stop.' }])[0])
+      .toBe('On the way.');
+  });
+
+  it('puts the trip\'s dates and number of entries under the title, in place of the single date', () => {
+    const tree = mount({
+      highlight: highlight({
+        trip: tripWithLegs({
+          legs: [
+            { city: 'St. Louis', role: 'way_there', from: '2027-03-03', to: '2027-03-03', entryIds: ['e1'] },
+            { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2', 'e3', 'e4'] },
+            { city: 'St. Louis', role: 'way_back', from: '2027-03-07', to: '2027-03-07', entryIds: ['e5'] },
+          ],
+        }),
+      }),
+    });
+
+    expect(textsByTestID(tree, 'trip-row-summary').map(textOf)).toEqual(['3–7 March · 5 entries']);
+    expect(texts(tree)).not.toContain('1 Jun 2019');
+    expect(texts(tree).some((t) => t.includes('km') || t.includes('tap to see'))).toBe(false);
+  });
+
+  it('names both months, or one day, and leaves the count out when there are no stops', () => {
+    const line = (trip) => textsByTestID(mount({ highlight: highlight({ trip }) }), 'trip-row-summary').map(textOf);
+
+    expect(line(tripWithLegs({ start: '2027-02-28', end: '2027-03-02', legs: [] })))
+      .toEqual(['28 February – 2 March']);
+    expect(line(tripWithLegs({ start: '2027-03-03', end: '2027-03-03', legs: [] }))).toEqual(['3 March']);
+  });
+
+  it('adds no such line on a list that names whose row it is (Same year), or without a `trip` object', () => {
+    expect(textsByTestID(mount({ highlight: highlight({ trip: tripWithLegs() }), ownerName: 'You' }), 'trip-row-summary'))
+      .toHaveLength(0);
+    expect(textsByTestID(mount({ highlight: highlight() }), 'trip-row-summary')).toHaveLength(0);
   });
 
   it('keeps the legs toggle and the row\'s own onPress fully independent -- tapping the toggle never calls onPress, and tapping the row never touches the legs state', () => {

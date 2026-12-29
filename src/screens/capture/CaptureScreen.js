@@ -153,6 +153,7 @@ import SaveAudienceSheet from '../../components/capture/SaveAudienceSheet';
 import { CalendarSheetBody } from '../../components/journal/CalendarSheetBody';
 import { LocationPicker } from '../../components/map/LocationPicker';
 import LocationGuessRow from '../../components/journal/LocationGuessRow';
+import { locationGuessSource } from '../../components/journal/locationGuessSource';
 import { JournalApi } from '../../api/JournalApi';
 
 /**
@@ -802,6 +803,8 @@ export default function CaptureScreen({ route, navigation }) {
    * yet, or carries no guess) -- the row renders nothing then, same as `LocationGuessRow` itself.
    */
   const [editLocationGuess, setEditLocationGuess] = useState(null);
+  /** 098 follow-up: where that guess came from (`locationGuessSource`), or `null` if not known. */
+  const [editGuessSource, setEditGuessSource] = useState(null);
   /**
    * This session's own "already acted on the guess" flag (confirm/remove, both direct Hub
    * calls with no local draft of their own -- see each handler's own comment). Confirm also
@@ -1233,6 +1236,7 @@ export default function CaptureScreen({ route, navigation }) {
       // below, and a failure here is swallowed (logged, not surfaced) -- the row simply does
       // not appear, the same outcome a real "no guess" answer would give.
       setEditLocationGuess(null);
+      setEditGuessSource(null);
       setGuessDismissed(false);
       setShowGuessLocationPicker(false);
       editEntryServerIdRef.current = memory.entry.serverId ?? null;
@@ -1240,7 +1244,14 @@ export default function CaptureScreen({ route, navigation }) {
         JournalApi.getEntry(memory.entry.serverId)
           .then((serverEntry) => {
             if (cancelled || !mountedRef.current) return;
-            setEditLocationGuess(serverEntry?.locationGuess ?? null);
+            const guess = serverEntry?.locationGuess ?? null;
+            setEditLocationGuess(guess);
+            if (!guess?.fromEntryId) return undefined;
+            // The lending memory is the author's own too; its time is what the note names.
+            return JournalApi.getEntry(guess.fromEntryId).then((fromEntry) => {
+              if (cancelled || !mountedRef.current) return;
+              setEditGuessSource(locationGuessSource(guess, serverEntry, fromEntry));
+            });
           })
           .catch((error) => {
             console.warn('[CaptureScreen] could not check for a location guess', error);
@@ -2687,6 +2698,7 @@ export default function CaptureScreen({ route, navigation }) {
             {editLocationGuess && !editLocation && !guessDismissed ? (
               <LocationGuessRow
                 guess={editLocationGuess}
+                source={editGuessSource}
                 onConfirm={handleGuessConfirm}
                 onChange={handleGuessChange}
                 onRemove={handleGuessRemove}

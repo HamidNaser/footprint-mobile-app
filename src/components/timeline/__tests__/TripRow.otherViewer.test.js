@@ -123,11 +123,7 @@ describe('TripRow, a viewer other than the author (098 T031, FR-012, Acceptance 
 
     tap(tree, 'trip-row-legs-toggle');
     const legTexts = textsByTestID(tree, 'trip-row-leg-text').map(textOf);
-    expect(legTexts).toEqual([
-      'On the way · St. Louis',
-      'Chicago',
-      'On the way back · St. Louis',
-    ]);
+    expect(legTexts).toEqual(['On the way.', '1 entry', 'On the way back.']);
   });
 
   it('carries "Not for me" rather than Hide for this viewer, unaffected by legs being open (FR-013/FR-014 regression)', () => {

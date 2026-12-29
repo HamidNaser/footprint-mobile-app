@@ -61,6 +61,15 @@ describe('LocationGuessRow', () => {
     expect(texts(tree)).toContain(LOCATION_GUESS_ONLY_YOU_TEXT);
   });
 
+  it('says where the guess came from, then who sees it, in one note (approved drawing)', () => {
+    const source = { time: { hour: 10, minute: 20 }, minutesApart: 80, direction: 'earlier' };
+    const tree = render({ guess: GUESS, source });
+    expect(texts(tree)).toContain(
+      'Placed from your entry at 10:20 am (about 1 h 20 min earlier). '
+      + 'Only you see this. Others see the note with no place.',
+    );
+  });
+
   it('shows three icons directly on the row: confirm, change, remove (FR-007)', () => {
     const tree = render({ guess: GUESS });
     expect(withTestId(tree, 'location-guess-confirm')).toHaveLength(1);

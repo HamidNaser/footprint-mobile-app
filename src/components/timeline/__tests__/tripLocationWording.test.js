@@ -25,6 +25,9 @@ const FORBIDDEN = [
 const SAMPLE_ARGS = [
   [], [undefined], [null], [''], [{}], [0], [1], [2], [5], [200],
   ['Rana'], ['Rana Haddad'], [['Sami']], [['Cousins', 'Sami']], [['Cousins', 'Sami', 'Lina']],
+  // A civil-day range and a guess's source, so the two formatters that need them say something.
+  ['2027-03-03', '2027-03-07'],
+  [{ time: { hour: 10, minute: 20 }, minutesApart: 80, direction: 'earlier' }],
 ];
 
 const isPlainObject = (v) => Boolean(v) && typeof v === 'object'
@@ -86,7 +89,7 @@ describe('every new string this feature introduced (Principle I, FR-014)', () =>
 describe('the lines, exactly as earlier tasks bound them', () => {
   it('the guess row: the word, the "only you" line, and the three action labels (Task 14/T028)', () => {
     expect(wording.LOCATION_GUESS_WORD).toBe('guess');
-    expect(wording.LOCATION_GUESS_ONLY_YOU_TEXT).toBe('Only you can see this guess');
+    expect(wording.LOCATION_GUESS_ONLY_YOU_TEXT).toBe('Only you see this. Others see the note with no place.');
     expect(wording.LOCATION_GUESS_CONFIRM_LABEL).toBe('Confirm place');
     expect(wording.LOCATION_GUESS_CHANGE_LABEL).toBe('Change place');
     expect(wording.LOCATION_GUESS_REMOVE_LABEL).toBe('Remove place');
@@ -95,8 +98,32 @@ describe('the lines, exactly as earlier tasks bound them', () => {
   it('the legs toggle and the leg words "on the way"/"on the way back" (Task 15/T030, FR-011)', () => {
     expect(wording.TIMELINE_TRIP_SHOW_WAY_TEXT).toBe('Show the way');
     expect(wording.TIMELINE_TRIP_HIDE_WAY_TEXT).toBe('Hide the way');
-    expect(wording.TIMELINE_TRIP_LEG_WAY_THERE_TEXT).toBe('On the way');
-    expect(wording.TIMELINE_TRIP_LEG_WAY_BACK_TEXT).toBe('On the way back');
+    expect(wording.TIMELINE_TRIP_LEG_WAY_THERE_TEXT).toBe('On the way.');
+    expect(wording.TIMELINE_TRIP_LEG_WAY_BACK_TEXT).toBe('On the way back.');
+  });
+
+  it('a stop\'s date, count, guess tag and the home-entries footnote, as the approved drawing words them', () => {
+    expect(wording.tripLegDatesText('2027-03-03', '2027-03-03')).toBe('Wed 3 March');
+    expect(wording.tripLegDatesText('2027-03-04', '2027-03-06')).toBe('Thu 4 – Sat 6 March');
+    expect(wording.tripLegDatesText(undefined, undefined)).toBe('');
+    expect(wording.tripLegEntryCountText(1)).toBe('1 entry');
+    expect(wording.tripLegEntryCountText(3)).toBe('3 entries');
+    expect(wording.tripLegGuessTagText(1)).toBe('1 placed by guess · only you see it');
+    expect(wording.TIMELINE_TRIP_HOME_ENTRIES_NOTE_TEXT)
+      .toBe('Entries at home before and after are not part of the trip.');
+  });
+
+  it('where a guess came from, as the approved drawing words it', () => {
+    const time = { hour: 10, minute: 20 };
+    expect(wording.locationGuessSourceText({ time, minutesApart: 80, direction: 'earlier' }))
+      .toBe('Placed from your entry at 10:20 am (about 1 h 20 min earlier).');
+    expect(wording.locationGuessSourceText({ time: { hour: 13, minute: 5 }, minutesApart: 45, direction: 'later' }))
+      .toBe('Placed from your entry at 1:05 pm (about 45 min later).');
+    expect(wording.locationGuessSourceText({ time, minutesApart: 120, direction: 'earlier' }))
+      .toBe('Placed from your entry at 10:20 am (about 2 h earlier).');
+    expect(wording.locationGuessSourceText({ time, minutesApart: null, direction: null }))
+      .toBe('Placed from your entry at 10:20 am.');
+    expect(wording.locationGuessSourceText(null)).toBe('');
   });
 
   it('the Settings row "Save where you are with each entry" and its two subtitles (Task 9/T016, FR-006/FR-003)', () => {

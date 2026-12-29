@@ -53,6 +53,7 @@ import {
   LOCATION_GUESS_CONFIRM_LABEL,
   LOCATION_GUESS_CHANGE_LABEL,
   LOCATION_GUESS_REMOVE_LABEL,
+  locationGuessSourceText,
 } from '../timeline/tripLocationWording';
 
 export { LOCATION_GUESS_WORD, LOCATION_GUESS_ONLY_YOU_TEXT };
@@ -62,7 +63,7 @@ function guessLabel(guess) {
   return place ? `${place} · ${LOCATION_GUESS_WORD}` : LOCATION_GUESS_WORD;
 }
 
-export default function LocationGuessRow({ guess, onConfirm, onChange, onRemove }) {
+export default function LocationGuessRow({ guess, source, onConfirm, onChange, onRemove }) {
   const styles = useStyles();
   const { palette } = useLook();
 
@@ -111,7 +112,7 @@ export default function LocationGuessRow({ guess, onConfirm, onChange, onRemove 
       </View>
 
       <Text style={styles.onlyYouLine} testID="location-guess-only-you">
-        {LOCATION_GUESS_ONLY_YOU_TEXT}
+        {[locationGuessSourceText(source), LOCATION_GUESS_ONLY_YOU_TEXT].filter(Boolean).join(' ')}
       </Text>
     </View>
   );
