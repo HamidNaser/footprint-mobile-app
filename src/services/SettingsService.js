@@ -12,8 +12,13 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import LocationAskState from './LocationAskState';
-import CaptureLocation from './CaptureLocation';
+
+// `LocationAskState` and `CaptureLocation` are required lazily, inside the two methods below
+// that actually need them -- not imported at module load. `LocationAskState` imports
+// `LocationService`, which imports `expo-location`, and `SettingsService` is reached from
+// `theme/makeStyles` (via `theme/LookProvider`), which is in turn reached from nearly every
+// component. A static import here would therefore pull `expo-location` into every test suite
+// that touches styling, whether or not it ever asks about location (098, final review fix).
 
 // Storage keys
 const KEYS = {
@@ -318,6 +323,7 @@ class SettingsServiceClass {
    * @returns {Promise<boolean>} true by default (FR-006).
    */
   async isLocationCaptureEnabled() {
+    const LocationAskState = require('./LocationAskState').default;
     return LocationAskState.isEnabled();
   }
 
@@ -341,6 +347,8 @@ class SettingsServiceClass {
    * @param {boolean} enabled
    */
   async setLocationCaptureEnabled(enabled) {
+    const LocationAskState = require('./LocationAskState').default;
+    const CaptureLocation = require('./CaptureLocation').default;
     const value = !!enabled;
     await LocationAskState.setEnabled(value);
     CaptureLocation.setCaptureEnabled(value);
