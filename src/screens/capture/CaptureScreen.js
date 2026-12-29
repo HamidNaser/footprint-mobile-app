@@ -1901,9 +1901,9 @@ export default function CaptureScreen({ route, navigation }) {
    * picker's own "Remove place" reports `onSelect(null)` -- is deliberately **not** passed
    * through to `handlePlaceSelected`, which would set `locationChange = 'removed'` and send
    * `clearLocation: true` on this memory's next Save even though it never had a place to clear.
-   * Neither corner case is in the contract for this action, so both are treated the same way
-   * this screen's sibling fix (`JournalComposeModal.handleGuessLocationSelected`) treats them:
-   * no state change at all.
+   * Neither corner case is in the contract for this action, so both leave no state change at
+   * all. (`JournalComposeModal`'s own guess-row wiring was removed as unreachable dead code,
+   * per the final whole-branch review -- this screen is now the feature's sole home.)
    */
   const handleGuessLocationSelected = useCallback(
     (location) => {
