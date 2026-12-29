@@ -128,7 +128,12 @@ export const JOURNAL_ENDPOINTS = {
   CREATE_ENTRY: '/journals/entries',
   UPDATE_ENTRY: '/journals/entries/:id',
   DELETE_ENTRY: '/journals/entries/:id',
-  
+
+  // 098 T026 (FR-008, FR-009, contracts/phone-contract.md): confirm/remove the server's own
+  // location guess. "Change" uses no new endpoint at all -- it goes through UPDATE_ENTRY above.
+  CONFIRM_LOCATION_GUESS: '/journals/entries/:id/location-guess/confirm',
+  REMOVE_LOCATION_GUESS: '/journals/entries/:id/location-guess',
+
   // Reactions
   LIKE_ENTRY: '/journals/entries/:id/like',
   UNLIKE_ENTRY: '/journals/entries/:id/like',

@@ -13,7 +13,7 @@
  */
 
 import { DatabaseSync } from 'node:sqlite';
-import { CREATE_TABLES, SCHEMA_VERSION } from './schema';
+import { CREATE_TABLES } from './schema';
 import { migrations } from './migrations';
 
 const TABLES = ['import_continue', 'import_continue_meta'];
@@ -46,10 +46,9 @@ describe('import_continue schema (v16)', () => {
     db = null;
   });
 
-  it('is numbered 16, on top of 067\'s v15, and is the latest version', () => {
+  it('is numbered 16, on top of 067\'s v15', () => {
     expect(adding).toBeDefined();
     expect(adding.version).toBe(16);
-    expect(SCHEMA_VERSION).toBe(16);
   });
 
   it('declares both tables in CREATE_TABLES with the columns of data-model.md', () => {

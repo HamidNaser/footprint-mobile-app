@@ -22,10 +22,10 @@
     "sourceRepository": "footprint-backend",
     "sourcePath": "Footprint.Hub/src/Footprint.Hub.Contracts/Api/Journals/sync-contract.record.json",
     "generatedBy": "Footprint.Hub.UnitTests/SyncContract/SyncContractRecordTests.cs",
-    "takenFromBackendBranch": "067-finish-editing-memories",
-    "takenOn": "2026-12-18",
+    "takenFromBackendBranch": "097-trip-locations-backend",
+    "takenOn": "2026-12-28",
     "isCopy": true,
-    "takenFromBackendCommit": "3ec25ffbe7a47435f0a0e3c372388fc0cc9ade03"
+    "takenFromBackendCommit": "3b9b460d1f0cc24c88a8a6747bdbd5bccf96079f"
   },
   "serializerOptions": {
     "propertyNamingPolicy": "camelCase",
@@ -311,6 +311,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "familyChoice",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "journalId",
           "shape": "string",
           "required": false,
@@ -325,6 +331,12 @@
         {
           "name": "locationSharing",
           "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "removedIds",
+          "shape": "array<string>",
           "required": false,
           "omittedWhenNull": true
         },
@@ -382,6 +394,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "familyChoice",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "journalId",
           "shape": "string",
           "required": false,
@@ -396,6 +414,12 @@
         {
           "name": "locationSharing",
           "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "removedIds",
+          "shape": "array<string>",
           "required": false,
           "omittedWhenNull": true
         },
@@ -572,6 +596,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "capturedAt",
+          "shape": "date-time",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "lat",
           "shape": "number",
           "required": false,
@@ -603,6 +633,12 @@
         {
           "name": "address",
           "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "capturedAt",
+          "shape": "date-time",
           "required": false,
           "omittedWhenNull": true
         },
@@ -997,6 +1033,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "familyChoice",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "location",
           "shape": "object:LocationRequest",
           "required": false,
@@ -1005,6 +1047,12 @@
         {
           "name": "locationSharing",
           "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "removedIds",
+          "shape": "array<string>",
           "required": false,
           "omittedWhenNull": true
         },
@@ -1080,6 +1128,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "familyChoice",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "lastModifiedAt",
           "shape": "date-time",
           "required": false,
@@ -1094,6 +1148,12 @@
         {
           "name": "locationSharing",
           "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "removedIds",
+          "shape": "array<string>",
           "required": false,
           "omittedWhenNull": true
         },

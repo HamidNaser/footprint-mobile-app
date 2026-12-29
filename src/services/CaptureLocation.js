@@ -1,4 +1,5 @@
 import LocationService, { LocationAccuracy } from './LocationService';
+import LocationAskState from './LocationAskState';
 
 /**
  * Where the device is, at the moment something is captured.
@@ -73,8 +74,44 @@ function reportProblem(error) {
   });
 }
 
-/** The shape the backend stores, or null. Never a partial. */
-function toCoordinate(location) {
+/**
+ * The Settings row (098, `LocationAskState`): whether capture is switched on. Read fresh on
+ * every call, never cached here, so a person turning it off takes effect on the very next
+ * capture with no app restart (FR-006's row is meant to work immediately).
+ *
+ * Defensive by design, but asymmetrically so. `LocationAskState` is built by a different,
+ * parallel task, so a module shape this did not anticipate -- missing, or no `isEnabled`
+ * function -- fails open (capture proceeds): there is no switch to disagree with, and the
+ * switch itself defaults on, so that matches what it would say anyway.
+ *
+ * `isEnabled()` actually REJECTING is a different case, fixed by code review (098 T004/T008):
+ * the switch exists and might genuinely be off, so a read that fails -- lock contention, a
+ * corrupted store, a concurrent AccountWipe sweep -- fails CLOSED instead, same as reading
+ * "off". Fail-open there would let capture resume right after someone turned the switch off,
+ * which is exactly what FR-006 ("off MUST stop capture") forbids. This costs nothing against
+ * FR-005 (capture never blocks saving): the catch returns synchronously, after the promise has
+ * already rejected, exactly as fast as returning `true` was.
+ */
+async function isLocationAskEnabled() {
+  try {
+    if (LocationAskState && typeof LocationAskState.isEnabled === 'function') {
+      return !!(await LocationAskState.isEnabled());
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The shape the backend stores, or null. Never a partial.
+ *
+ * @param {object} location - what `LocationService` returned
+ * @param {number} fallbackCapturedAt - used only when `location` carries no `timestamp` of
+ *   its own (FR-016's capture-time half: the position's own date and time, not whenever this
+ *   function happens to run)
+ */
+function toCoordinate(location, fallbackCapturedAt) {
   if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
     return null;
   }
@@ -83,18 +120,28 @@ function toCoordinate(location) {
     lat: location.latitude,
     lng: location.longitude,
     accuracy: Number.isFinite(location.accuracy) ? location.accuracy : null,
+    capturedAt: new Date(
+      Number.isFinite(location.timestamp) ? location.timestamp : fallbackCapturedAt
+    ).toISOString(),
   };
 }
 
 /**
  * The device's position now, for stamping onto something being captured.
  *
- * @returns {Promise<{lat: number, lng: number, accuracy: number|null}|null>} null whenever
- *   a position cannot be had — no permission, no signal, disabled, timed out. Callers stamp
- *   what they get and carry on regardless.
+ * @returns {Promise<{lat: number, lng: number, accuracy: number|null, capturedAt: string}|null>}
+ *   null whenever a position cannot be had — no permission, no signal, disabled (either this
+ *   module's own flag or the Settings switch), timed out. Callers stamp what they get and
+ *   carry on regardless. `capturedAt` is the time the position was taken (FR-016's
+ *   capture-time half) — the live fix's or the last-known fix's own timestamp, not the time
+ *   this function happened to be called.
  */
 export async function stampLocation() {
   if (!enabled) {
+    return null;
+  }
+
+  if (!(await isLocationAskEnabled())) {
     return null;
   }
 
@@ -111,7 +158,7 @@ export async function stampLocation() {
       timeout: FIX_TIMEOUT_MS,
     });
 
-    const coordinate = toCoordinate(fresh);
+    const coordinate = toCoordinate(fresh, Date.now());
     if (coordinate) {
       cached = coordinate;
       cachedAt = Date.now();
@@ -128,7 +175,7 @@ export async function stampLocation() {
     // A stale fix beats no fix. Somewhere approximately right is far more useful to a
     // timeline than a memory that happened nowhere.
     const last = await LocationService.getLastKnownLocation();
-    lastKnown = toCoordinate(last);
+    lastKnown = toCoordinate(last, Date.now());
   } catch {
     lastKnown = null;
   }

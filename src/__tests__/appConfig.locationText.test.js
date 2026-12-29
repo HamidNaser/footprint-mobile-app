@@ -4,7 +4,7 @@ const path = require('path');
 
 const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'app.json'), 'utf8'));
 const TEXT =
-  'FootPrint uses your location to tag your memories and to check whether a local privacy rule applies. It does not keep your location for that check.';
+  'Save where you are with each entry. Many features, like your trips and your Timeline, work best with it. You choose who sees it. FootPrint also uses your location to check whether a local privacy rule applies, and does not keep it for that check.';
 
 describe('iOS location usage strings', () => {
   const plist = APP.expo.ios.infoPlist;

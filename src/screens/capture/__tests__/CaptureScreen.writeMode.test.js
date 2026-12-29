@@ -255,6 +255,22 @@ jest.mock('../../../services/JournalService', () => {
   return { __esModule: true, JournalService: service, default: service };
 });
 
+/**
+ * 098 (fix round after whole-branch review, Critical 1): the edit-mode mount effect now also
+ * fetches `locationGuess` fresh from the Hub (`JournalApi.getEntry`, by the memory's own server
+ * id), which reaches `ApiClient` -> `NetworkMonitor` -> `@react-native-community/netinfo`,
+ * whose real native module throws on its first touch under jest. See
+ * `CaptureScreen.test.js`'s own copy of this mock for the full explanation.
+ */
+jest.mock('../../../api/JournalApi', () => ({
+  __esModule: true,
+  JournalApi: {
+    getEntry: jest.fn(async () => null),
+    confirmLocationGuess: jest.fn(async () => ({})),
+    removeLocationGuess: jest.fn(async () => ({})),
+  },
+}));
+
 jest.mock('../../../context/AuthContext', () => ({
   __esModule: true,
   useAuth: jest.fn(() => ({ user: { id: 'user-1' }, isAuthenticated: true })),
@@ -476,6 +492,14 @@ jest.mock('react-native-safe-area-context', () => {
     SafeAreaView: (props) => ReactLib.createElement(View, { ...props, testID: 'lib-safe-area-view' }),
   };
 });
+
+// 098 T015: this suite is about WRITE mode, not the location permission ask -- stub it so a
+// new-session mount here never reaches the real LocationAskState (its own file's tests cover it;
+// `CaptureScreen.ask.test.js` covers that this screen calls it).
+jest.mock('../../../services/LocationAskState', () => ({
+  __esModule: true,
+  default: { askOnce: jest.fn(async () => {}) },
+}));
 
 // ============================================================
 // Mocks (046: the story backlog)

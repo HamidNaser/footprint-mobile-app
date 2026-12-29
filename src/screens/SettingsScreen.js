@@ -26,6 +26,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import SettingsService, { StorageMode } from '../services/SettingsService';
+import LocationService, { PermissionStatus } from '../services/LocationService';
 import { SettingsApi, LOCATION_PRECISION_OPTIONS } from '../api';
 // 074 T056/T058: the Account group's "Two-step sign-in" row reads its state from here.
 import SecondStepApi from '../api/SecondStepApi';
@@ -36,6 +37,14 @@ import { useLook } from '../theme/LookProvider';
 import { syncBadgeStatus, SyncBadgeStatus } from '../utils/syncStatus';
 import { makeStyles } from '../theme/makeStyles';
 import { hasAnyNewScreen } from '../screenStyles/registry';
+// 098 (T013/T016, FR-006): the Settings row "Save where you are with each entry" and its two
+// subtitles. Hoisted into `tripLocationWording.js` by Task 16/T032, per this task's own
+// self-review note left when the module did not yet exist.
+import {
+  LOCATION_CAPTURE_TITLE,
+  LOCATION_CAPTURE_SUBTITLE,
+  LOCATION_CAPTURE_BLOCKED_SUBTITLE,
+} from '../components/timeline/tripLocationWording';
 
 /** Human label for a precision radius (meters). `null` => Private. */
 const precisionLabel = (meters) => {
@@ -377,6 +386,14 @@ export default function SettingsScreen({ navigation }) {
   const [defaultLocationSharing, setDefaultLocationSharing] = useState('private');
   const [precisionAudience, setPrecisionAudience] = useState(null); // 'family' | 'friends' | null
 
+  // 098 (T013/T016, FR-006): the Settings row "Save where you are with each entry". On by
+  // default (Acceptance Scenario 7), same as `LocationAskState.isEnabled()`'s own default --
+  // this is what the row shows before its own separate load (below) resolves.
+  const [locationCaptureEnabled, setLocationCaptureEnabled] = useState(true);
+  // FR-003 / Acceptance Scenario 4: the phone's own permission has been refused. Forces the
+  // row to read as Off and swaps its subtitle, regardless of what the stored switch says.
+  const [locationCaptureBlocked, setLocationCaptureBlocked] = useState(false);
+
   // 074 T056/T058: the Account group's "Two-step sign-in" row. `null` until the first read
   // resolves -- the row stays hidden rather than guess a state while it is unknown.
   const [secondStepStatus, setSecondStepStatus] = useState(null);
@@ -440,6 +457,32 @@ export default function SettingsScreen({ navigation }) {
   }, [navigation, loadSecondStepStatus]);
 
   /**
+   * 098 (T013/T016, FR-006/FR-003): the Settings row's own two live reads -- whether capture
+   * is switched on (`SettingsService`, backed by `LocationAskState`'s own switch, 098 Task 3)
+   * and whether the phone's own permission has been refused
+   * (`LocationService.checkPermissions()`), which forces the row to read as Off and swaps its
+   * subtitle for the "blocked" message (Acceptance Scenario 4) regardless of what the stored
+   * switch itself says.
+   *
+   * Loaded separately from `loadSettings`'s own `Promise.all`, the same way the location
+   * precision and suggestion settings already are below -- so neither a storage nor a
+   * permission-check failure ever blocks the rest of the screen, and leaves this row at its
+   * own default (on, not blocked) on a failed read rather than guessing.
+   */
+  const loadLocationCaptureState = useCallback(async () => {
+    try {
+      const [enabled, permissions] = await Promise.all([
+        SettingsService.isLocationCaptureEnabled(),
+        LocationService.checkPermissions(),
+      ]);
+      setLocationCaptureEnabled(enabled !== false);
+      setLocationCaptureBlocked(permissions?.foreground === PermissionStatus.DENIED);
+    } catch (error) {
+      console.warn('[SettingsScreen] Could not load location capture setting:', error?.message);
+    }
+  }, []);
+
+  /**
    * Load all settings
    */
   const loadSettings = async () => {
@@ -484,6 +527,10 @@ export default function SettingsScreen({ navigation }) {
     } catch (error) {
       console.warn('[SettingsScreen] Could not load suggestion settings:', error?.message);
     }
+
+    // 098 T013/T016: the location-capture row's own state, loaded the same separately-failing
+    // way as the two blocks above.
+    await loadLocationCaptureState();
 
     // 074 T056/T058: the two-step sign-in state, loaded the same separately-failing way -- a
     // failed read here leaves the row hidden rather than shown with a guessed state.
@@ -540,6 +587,25 @@ export default function SettingsScreen({ navigation }) {
       Alert.alert('Could not save', 'Your location privacy change was not saved. Please try again.');
     }
   }, [familyMeters, friendsMeters, defaultLocationSharing]);
+
+  /**
+   * 098 (T013/T016, FR-006): handle the "Save where you are with each entry" row's toggle.
+   *
+   * Moved immediately, the same optimistic pattern as the suggestion switches above, and
+   * rolled back if the save fails. `SettingsService.setLocationCaptureEnabled` carries the
+   * value to `LocationAskState`'s own switch and `CaptureLocation.setCaptureEnabled`, and
+   * asks the phone's own permission box once when turning on, if it never has been
+   * (Acceptance Scenario 8) -- see that method's own doc comment.
+   */
+  const handleLocationCaptureToggle = useCallback(async (value) => {
+    setLocationCaptureEnabled(value);
+    try {
+      await SettingsService.setLocationCaptureEnabled(value);
+    } catch (error) {
+      console.warn('[SettingsScreen] Could not save location capture setting:', error?.message);
+      setLocationCaptureEnabled((v) => (value === v ? !v : v));
+    }
+  }, []);
 
   /**
    * Handle storage mode change
@@ -748,6 +814,19 @@ export default function SettingsScreen({ navigation }) {
         {/* Location Privacy */}
         <SectionHeader title="LOCATION PRIVACY" icon="location" />
         <View style={styles.section}>
+          {/* 098 (T013/T016, FR-006): "Save where you are with each entry" -- the row that
+              replaces the unused `CaptureLocation.setCaptureEnabled` code switch. Placed first
+              in this section since it governs whether the two precision rows below have
+              anything to apply to; its exact position is a styling call (not in the approved
+              pictures -- see spec.md's own Assumptions). */}
+          <ToggleRow
+            icon="navigate-outline"
+            iconColor={palette.primaryText}
+            title={LOCATION_CAPTURE_TITLE}
+            subtitle={locationCaptureBlocked ? LOCATION_CAPTURE_BLOCKED_SUBTITLE : LOCATION_CAPTURE_SUBTITLE}
+            value={locationCaptureEnabled && !locationCaptureBlocked}
+            onValueChange={handleLocationCaptureToggle}
+          />
           <SettingsRow
             icon="people"
             iconColor={palette.success}

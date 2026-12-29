@@ -18,6 +18,12 @@ jest.mock('../../../services/LocationService', () => ({
     extractLocationFromExif: jest.fn(() => null),
   },
 }));
+// 098 T015: this suite is about Close family, not location -- stub the ask-once call so a
+// new-entry render here never reaches the real LocationAskState (its own file's tests cover it).
+jest.mock('../../../services/LocationAskState', () => ({
+  __esModule: true,
+  default: { askOnce: jest.fn(async () => {}) },
+}));
 jest.mock('../../../services/AudienceService', () => ({
   listGroups: jest.fn(),
   groupPeople: jest.fn(),

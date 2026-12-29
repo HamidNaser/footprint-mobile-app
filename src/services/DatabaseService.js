@@ -252,10 +252,10 @@ class DatabaseServiceClass {
       `INSERT INTO journal_entries (
         local_id, server_id, journal_id, user_id, date, date_precision, time_of_day, content_blocks,
         location_lat, location_lng, location_name, location_city, location_region,
-        location_country, location_country_code, visibility, location_sharing,
+        location_country, location_country_code, location_captured_at, visibility, location_sharing,
         reactions_likes, reactions_liked_by, comments_count,
         sync_status, share_state, server_updated_at, narrator_name, shared_with, pending_audience_kind, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         entry.localId,
         entry.serverId || null,
@@ -277,6 +277,9 @@ class DatabaseServiceClass {
         entry.location?.region || null,
         entry.location?.country || null,
         entry.location?.countryCode || null,
+        // 098 (FR-016, storage half): the UTC instant the device's GPS reported this position,
+        // exactly as recorded. Null for a location with no captured instant, and for no location.
+        entry.location?.capturedAt || null,
         entry.visibility || 'private',
         // Who may see the exact coordinates. Defaulted here as well as in the schema: an entry
         // written by older code, or pulled from a server that does not send the field, has no
@@ -350,15 +353,19 @@ class DatabaseServiceClass {
     if (updates.location !== undefined) {
       fields.push(
         'location_lat = ?', 'location_lng = ?', 'location_name = ?',
-        'location_city = ?', 'location_region = ?', 'location_country = ?', 'location_country_code = ?'
+        'location_city = ?', 'location_region = ?', 'location_country = ?', 'location_country_code = ?',
+        'location_captured_at = ?'
       );
       // `?? null`, not `?.lat` alone: 067's `clearLocation` (JournalRepository.update) writes
       // `location: null` to mean "remove the place", and an `undefined` parameter here is not
-      // the same thing as SQLite's NULL on every driver -- it must bind as one explicitly.
+      // the same thing as SQLite's NULL on every driver -- it must bind as one explicitly. The
+      // same applies to `capturedAt` (098, FR-016): a location rewritten with no capture instant
+      // must clear a stale one, not leave an earlier position's instant attached to a new spot.
       values.push(
         updates.location?.lat ?? null, updates.location?.lng ?? null, updates.location?.name ?? null,
         updates.location?.city ?? null, updates.location?.region ?? null,
-        updates.location?.country ?? null, updates.location?.countryCode ?? null
+        updates.location?.country ?? null, updates.location?.countryCode ?? null,
+        updates.location?.capturedAt ?? null
       );
     }
     // 067 (FR-008, FR-009): a revised civil date and how much of it is real. Neither was
@@ -492,6 +499,11 @@ class DatabaseServiceClass {
         ...(row.location_region && { region: row.location_region }),
         ...(row.location_country && { country: row.location_country }),
         ...(row.location_country_code && { countryCode: row.location_country_code }),
+        // 098 (FR-016, storage half): the push path and every screen read the row back through
+        // here, so a column that is written and never mapped never reaches either -- the same
+        // repeated failure every comment in this method warns about. Only when present, as with
+        // the geography fields above, so an entry without one is unchanged.
+        ...(row.location_captured_at && { capturedAt: row.location_captured_at }),
       } : null,
       visibility: row.visibility,
       // 048 R4: true only while a different audience the person picked has not reached the

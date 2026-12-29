@@ -90,6 +90,17 @@ describe('AccountWipe.wipeLocalAccount', () => {
     expect(logout).toHaveBeenCalledTimes(1);
   });
 
+  it("clears LocationAskState's ask-once flag and Settings switch (098 T003/T007)", async () => {
+    mockStore.set('@footprint/locationAsk.asked', 'true');
+    mockStore.set('@footprint/locationAsk.enabled', 'false');
+
+    const res = await wipeLocalAccount({ logout });
+
+    expect(res.complete).toBe(true);
+    expect(mockStore.has('@footprint/locationAsk.asked')).toBe(false);
+    expect(mockStore.has('@footprint/locationAsk.enabled')).toBe(false);
+  });
+
   it('keeps the White or Dark look: it belongs to the phone, not the account (059-Q1)', async () => {
     mockStore.set(LOOK_KEY, 'dark');
     const res = await wipeLocalAccount({ logout });

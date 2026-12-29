@@ -44,10 +44,11 @@ const { DatabaseService } = require('../services/DatabaseService');
 
 /**
  * The schema version 071 must leave alone. It was 15 on release/1.0; 080 added the unfinished-
- * import tables as v16 on top, so the latest is now 16 and 071 still adds no version of its own.
+ * import tables as v16 on top, and 098 added journal_entries.location_captured_at as v17 on top
+ * of that, so the latest is now 17 and 071 still adds no version of its own.
  * Hard-coded on purpose: 071 must not move it.
  */
-const RELEASE_1_0_SCHEMA_VERSION = 16;
+const RELEASE_1_0_SCHEMA_VERSION = 17;
 
 /** expo-sqlite's async surface, as far as the database layer uses it, over node:sqlite. */
 function adapter(raw) {

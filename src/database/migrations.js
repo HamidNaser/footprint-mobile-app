@@ -397,6 +397,20 @@ export const migrations = [
       'DROP TABLE IF EXISTS import_continue;',
     ],
   },
+  {
+    version: 17,
+    description:
+      "journal_entries.location_captured_at (098 FR-016, storage half): the UTC instant the device's GPS reported the entry's own position",
+    up: [
+      // Nullable with no DEFAULT, for the same reason v15's time_of_day backfill does NOT apply
+      // here: every row written before this column existed has no recorded instant, and 'now'
+      // (or the row's own created_at) would be a guess wearing the shape of a fact.
+      'ALTER TABLE journal_entries ADD COLUMN location_captured_at TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v16.
+    ],
+  },
 ];
 
 /**

@@ -73,6 +73,73 @@
  * `null` the web's own row reports). `personId`, forwarded unchanged, is "the Timeline's own
  * personId" the dismiss call's own body requires (`contracts/lifeline-trips-and-dismissal.md`).
  * </p>
+ *
+ * <h3>098 T030: legs, a dated title and the guessed mark (FR-011, FR-012, FR-017)</h3>
+ * <p>
+ * <b>`legsOpen` is local state, not lifted to a caller</b> -- unlike `MomentRow.js`'s own
+ * `expanded`/`onToggleExpand` (controlled by `TimelineScreen.js` so only one memory panel is
+ * ever open across the whole screen), nothing elsewhere needs to know or coordinate which trip
+ * rows have their legs open, so there is no caller-visible prop for it at all.
+ * </p>
+ * <p>
+ * <b>Ruling: the legs toggle is a sibling control, never nested inside the pressable `row`.</b>
+ * The task brief's own suggestion was tapping the title/body area itself to open the legs, as a
+ * "second, independent tap target" layered over the row that already carries `onPress` for
+ * focus (FR-008). Tried as written, that means a `TouchableOpacity` nested inside the row's own
+ * `TouchableOpacity` -- and React Native's real responder negotiation lets only the innermost
+ * touchable answer a given tap, so a tap landing on that inner area would silently swallow the
+ * outer row's `onPress`, never calling it. That is exactly the kind of dropped behaviour the
+ * brief itself warned against rather than allowing silently. The fix taken here is the one this
+ * file and `MomentRow.js` already use for every other control that must coexist with the row's
+ * own tap (Hide, "Not for me", the expand button): a dedicated sibling button below the row,
+ * `trip-row-legs-toggle`, wired to its own `legsOpen` state and nothing else. The row's own
+ * `onPress` is completely unchanged by this task -- still only ever the caller's focus wiring,
+ * never also toggling legs, and conversely the toggle never calls `onPress`. Both stay available
+ * on every render, at the same time, which is what "coexist" turned out to mean once nesting was
+ * ruled out. Rendered only when the trip actually has legs to show (an older/trip-less highlight
+ * renders exactly as it already did before this task).
+ * </p>
+ * <p>
+ * <b>Legs sort defensively by `from`.</b> 097's own contract (`contracts/trip-location-api.md`)
+ * describes the `legs` array's shape but never promises server-side order, so this file sorts
+ * by each leg's own `from` rather than trusting array position -- cheap insurance against FR-011
+ * ("in time order") breaking on a future response that happens not to need the array reordered
+ * at the source.
+ * </p>
+ * <p>
+ * <b>Ruling (revised, final whole-branch review, Important 1): a leg is marked guessed by
+ * joining `entryIds` against `tripMembers`.</b> The merged backend's `TripLegResponse` carries
+ * `city`, `role`, `from`, `to`, `entryIds` and nothing else -- no per-leg guess flag, confirmed
+ * against the real server contract, not the stub this file's previous ruling assumed might one
+ * day grow one. `tripMembers` (each a `LifelineMomentResponse`) DOES carry `locationGuess`,
+ * already gated server-side to the author only, and its own `entryId` is exactly what a leg's
+ * `entryIds` names. So the join this file's previous ruling worried about getting wrong is not
+ * optional -- it is the only data the server actually sends this mark through. `guessedEntryIds`
+ * below builds the set once, from `tripMembers` alone; a leg is guessed when any of its
+ * `entryIds` is in that set.
+ * </p>
+ * <p>
+ * <b>Defense in depth: also gated on `isOwnTimeline`.</b> The server already strips
+ * `locationGuess` from every `tripMembers` read but the author's own, so this gate is never the
+ * thing actually keeping a guess private -- but `isOwnTimeline` already distinguishes "my own
+ * Timeline" from "someone else's" for Hide/"Not for me" immediately below, and a guess is, by
+ * definition, never something to show on someone else's Timeline either. Costs nothing and fails
+ * closed rather than open if a future response shape ever disagrees with the server's own
+ * promise. Kept on top of the join above, not instead of it.
+ * </p>
+ * <p>
+ * <b>The dated title (FR-017, SC-007).</b> `trip.titleIsDates` picks between two readings of
+ * `trip.title`: dates, shown exactly as the server sent them (`"Trip, 3 to 7 March"`, already
+ * carrying its own "Trip" -- never a second "Trip to" prefixed on top, the contract is explicit
+ * about this), or a place name, read the same way `event.title` always has been
+ * (`timelineTripToText`, "Trip to Lisbon"). A highlight with no `trip` object at all --
+ * everything before 097/098, including every fixture `TripRow.test.js` already uses -- falls
+ * back to the pre-existing `event.title` reading unchanged; this task adds a reading for the new
+ * field, it does not touch the old one. SC-007's "never blank, zero cases" is a defensive guard
+ * on top of that, not the contract's normal case (the contract says the server always sends a
+ * usable title); the fallback chain lands on the trip's own date range, then the already-
+ * computed `when`, then the reason chip's own word, before ever rendering an empty string.
+ * </p>
  */
 
 import React, { useCallback, useState } from 'react';
@@ -88,9 +155,90 @@ import {
   TIMELINE_NOT_FOR_ME_TEXT,
   TIMELINE_UNDO_TEXT,
 } from './timelineWording';
+import {
+  LOCATION_GUESS_WORD,
+  LOCATION_GUESS_ONLY_YOU_TEXT,
+  TIMELINE_TRIP_SHOW_WAY_TEXT,
+  TIMELINE_TRIP_HIDE_WAY_TEXT,
+  TIMELINE_TRIP_LEG_WAY_THERE_TEXT,
+  TIMELINE_TRIP_LEG_WAY_BACK_TEXT,
+} from './tripLocationWording';
 import { makeStyles } from '../../theme/makeStyles';
 
 const THUMB_SIZE = 48;
+
+/** 098 T030 (FR-011): legs in time order -- see this file's own header for why this sorts
+ * defensively by each leg's own `from` rather than trusting the server's array order. A leg
+ * with no `from` sorts first, never dropped. */
+function sortedLegs(legs) {
+  if (!Array.isArray(legs)) return [];
+  return [...legs].sort((a, b) => {
+    const fa = a?.from || '';
+    const fb = b?.from || '';
+    if (fa < fb) return -1;
+    if (fa > fb) return 1;
+    return 0;
+  });
+}
+
+/** 098 T030 (FR-012, revised per final whole-branch review Important 1): the set of entry ids
+ * that carry a guessed place, built from `tripMembers` alone -- the only place the server ever
+ * sends `locationGuess` (a leg itself never carries one; see this file's own header). */
+function guessedEntryIds(tripMembers) {
+  const ids = new Set();
+  (tripMembers || []).forEach((member) => {
+    if (member?.locationGuess && member?.entryId != null) {
+      ids.add(member.entryId);
+    }
+  });
+  return ids;
+}
+
+/** 098 T030 (Acceptance Scenario 1): one leg's own line -- "on the way"/"on the way back"
+ * before the place for the two road legs, the place alone for the `stay` leg in between,
+ * modelled on the acceptance scenario's own phrasing ("on the way", the place, "on the way
+ * back"). An unrecognised role (future-proofing) falls back to the place alone, same as
+ * `stay`. */
+function tripLegText(leg) {
+  const city = leg?.city || '';
+  if (leg?.role === 'way_there') {
+    return city ? `${TIMELINE_TRIP_LEG_WAY_THERE_TEXT} · ${city}` : TIMELINE_TRIP_LEG_WAY_THERE_TEXT;
+  }
+  if (leg?.role === 'way_back') {
+    return city ? `${TIMELINE_TRIP_LEG_WAY_BACK_TEXT} · ${city}` : TIMELINE_TRIP_LEG_WAY_BACK_TEXT;
+  }
+  return city;
+}
+
+/** 098 T030 (SC-007, defensive): a non-blank fallback for when `trip.title` is somehow empty --
+ * not the contract's normal case (the server always sends a usable title), but SC-007 asks for
+ * "zero cases" of a blank title, so this is tested rather than assumed. Not a recreation of the
+ * server's own "Trip, 3 to 7 March" formatting -- just a plain, always-non-empty date range. */
+function tripDateRangeFallback(trip) {
+  const start = formatMomentDate(trip?.start, 'day');
+  const end = formatMomentDate(trip?.end, 'day');
+  if (start && end) return `${TIMELINE_REASON_CHIP_LABELS.trip}, ${start} – ${end}`;
+  return start || end || '';
+}
+
+/** 098 T030 (FR-017, SC-007): the trip's own title. See this file's own header ("The dated
+ * title") for the full reasoning -- `trip.titleIsDates` picks between showing `trip.title`
+ * exactly as the server sent it (dates) or running it through the pre-existing `Trip to <title>`
+ * reading (a place name). No `trip` object at all (pre-097/098 data) keeps the exact pre-
+ * existing behaviour: reading `event.title` the same way this file always has. */
+function tripTitleText(event, trip) {
+  if (!trip) return timelineTripToText(event?.title);
+
+  if (trip.titleIsDates) {
+    return trip.title
+      || tripDateRangeFallback(trip)
+      || timelineTripToText(event?.title)
+      || TIMELINE_REASON_CHIP_LABELS.trip;
+  }
+
+  const text = timelineTripToText(trip.title || event?.title);
+  return text || tripDateRangeFallback(trip) || TIMELINE_REASON_CHIP_LABELS.trip;
+}
 
 /** The first photo among the trip's own member memories, as a gallery item ready for
  * `DerivativeImage`; `null` when none. Reuses `galleryItemsFromMoments` (T003) rather than a
@@ -139,11 +287,26 @@ export default function TripRow({
   const tripMembers = safeHighlight.tripMembers || [];
   const tripKey = safeHighlight.reason?.dismissKey || null;
   const thumb = firstTripPhoto(tripMembers);
-  const title = timelineTripToText(event.title);
+  // 098 T030 (FR-011, FR-017): the new `trip` sub-object -- `undefined`/`null` for a highlight
+  // from before 097/098, which this file reads exactly as it always has (see `tripTitleText`).
+  const trip = safeHighlight.trip || null;
+  const legs = sortedLegs(trip?.legs);
+  // 098 T030 (FR-012, revised): the real join -- see this file's own header for why a leg
+  // itself never carries a guess flag.
+  const guessedIds = guessedEntryIds(tripMembers);
+  const title = tripTitleText(event, trip);
   const when = formatMomentDate(event.date, event.precision);
 
   const [hideBusy, setHideBusy] = useState(false);
   const [hideFailed, setHideFailed] = useState(false);
+
+  // 098 T030 (FR-011, Acceptance Scenario 1): whether the legs list is open -- local only, and
+  // a sibling control's own state, never the row's `onPress`/focus wiring. See this file's own
+  // header ("Ruling: the legs toggle is a sibling control...") for why.
+  const [legsOpen, setLegsOpen] = useState(false);
+  const handleToggleLegs = useCallback(() => {
+    setLegsOpen((prev) => !prev);
+  }, []);
 
   // 033 T017 (FR-013, FR-027): the owner's one-click Hide, for every viewer -- the trip-hide
   // API, never the per-entry mark API. No optimistic local state: see this file's own header
@@ -243,7 +406,7 @@ export default function TripRow({
       </View>
 
       <View style={styles.body}>
-        <Text style={styles.text} numberOfLines={2}>{title}</Text>
+        <Text style={styles.text} numberOfLines={2} testID="trip-row-title">{title}</Text>
         <View style={styles.meta}>
           <View style={styles.chip}>
             <Text style={styles.chipText}>{TIMELINE_REASON_CHIP_LABELS.trip}</Text>
@@ -291,6 +454,56 @@ export default function TripRow({
   return (
     <View testID="trip-row-wrapper">
       {row}
+
+      {/* 098 T030 (FR-011): a sibling of the pressable row above, never nested inside it -- see
+          this file's own header for why. Rendered only when there is actually a way to show;
+          an older/trip-less highlight renders exactly as it did before this task. */}
+      {legs.length > 0 && (
+        <View style={styles.legsSection}>
+          <TouchableOpacity
+            onPress={handleToggleLegs}
+            accessibilityRole="button"
+            accessibilityLabel={legsOpen ? TIMELINE_TRIP_HIDE_WAY_TEXT : TIMELINE_TRIP_SHOW_WAY_TEXT}
+            accessibilityState={{ expanded: legsOpen }}
+            style={styles.legsToggle}
+            testID="trip-row-legs-toggle"
+          >
+            <Text style={styles.legsToggleText}>
+              {legsOpen ? TIMELINE_TRIP_HIDE_WAY_TEXT : TIMELINE_TRIP_SHOW_WAY_TEXT}
+            </Text>
+          </TouchableOpacity>
+
+          {legsOpen && (
+            <View style={styles.legs} testID="trip-row-legs">
+              {legs.map((leg, index) => {
+                // 098 T030 (FR-012, revised per final whole-branch review Important 1): see
+                // this file's own header ("Ruling (revised...)") -- guessed-ness is joined from
+                // `tripMembers` via `entryIds`, gated on `isOwnTimeline` too (defense in depth;
+                // the server already strips `locationGuess` for every other viewer).
+                const guessed = isOwnTimeline
+                  && Array.isArray(leg?.entryIds)
+                  && leg.entryIds.some((id) => guessedIds.has(id));
+                return (
+                  <View
+                    key={leg?.entryIds?.[0] || `${leg?.role || 'leg'}-${index}`}
+                    style={styles.leg}
+                    testID="trip-row-leg"
+                  >
+                    <Text style={styles.legText} testID="trip-row-leg-text">
+                      {tripLegText(leg)}{guessed ? ` · ${LOCATION_GUESS_WORD}` : ''}
+                    </Text>
+                    {guessed && (
+                      <Text style={styles.legGuessNote} testID="trip-row-leg-guess">
+                        {LOCATION_GUESS_ONLY_YOU_TEXT}
+                      </Text>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      )}
 
       <View style={styles.controlsRow}>
         {isOwnTimeline ? (
@@ -417,6 +630,37 @@ const useStyles = makeStyles((p) => ({
     fontSize: 12,
     maxWidth: 140,
     flexShrink: 1,
+  },
+  // 098 T030 (FR-011): the legs toggle and, once open, the legs list -- a sibling section
+  // below the row, never nested inside its own `TouchableOpacity`. See this file's own header.
+  legsSection: {
+    paddingBottom: 4,
+  },
+  legsToggle: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  legsToggleText: {
+    color: p.timelineLink,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  legs: {
+    marginTop: 4,
+    gap: 6,
+  },
+  leg: {
+    paddingLeft: THUMB_SIZE + 10,
+  },
+  legText: {
+    color: p.timelineText,
+    fontSize: 13,
+  },
+  legGuessNote: {
+    color: p.timelineMuted,
+    fontSize: 11,
+    fontStyle: 'italic',
+    marginTop: 1,
   },
   controlsRow: {
     flexDirection: 'row',

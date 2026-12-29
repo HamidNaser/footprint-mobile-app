@@ -910,6 +910,11 @@ class JournalRepositoryClass extends BaseRepository {
         lat: row.location_lat,
         lng: row.location_lng,
         name: row.location_name,
+        // 098 (FR-016, storage half): as DatabaseService._mapEntryRow -- a column read via the
+        // raw-SQL paths below (search, date range, entries-with-media) has to be mapped here
+        // too, or those reads silently lose it the way every unmapped column in this file
+        // always has. Only when present, so the shape is unchanged for a location with none.
+        ...(row.location_captured_at && { capturedAt: row.location_captured_at }),
       } : null,
       visibility: row.visibility,
       audienceChanged: row.audience_changed === 1,
