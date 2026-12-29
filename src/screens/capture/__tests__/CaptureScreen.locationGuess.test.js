@@ -395,6 +395,35 @@ describe('CaptureScreen: the guess row in the Place row\'s own slot (098, fix ro
     expect(texts(tree).join(' | ')).toContain('Near Chicago, IL · guess');
   });
 
+  it('reads the lending entry and says where the guess came from', async () => {
+    JournalService.getEntry.mockImplementation(async (localId) =>
+      localId === ENTRY_LOCAL_ID ? localEntry() : null,
+    );
+    JournalApi.getEntry.mockImplementation(async (serverId) => {
+      if (serverId === SERVER_ID) return { timeOfDay: '11:40', locationGuess: { ...GUESS, minutesApart: 80 } };
+      return serverId === GUESS.fromEntryId ? { timeOfDay: '10:20' } : null;
+    });
+
+    const tree = await render();
+
+    expect(texts(tree).join(' | ')).toContain('Placed from your entry at 10:20 am (about 1 h 20 min earlier).');
+  });
+
+  it('keeps the guess row, without a source, when the lending entry cannot be read', async () => {
+    JournalService.getEntry.mockImplementation(async (localId) =>
+      localId === ENTRY_LOCAL_ID ? localEntry() : null,
+    );
+    JournalApi.getEntry.mockImplementation(async (serverId) => {
+      if (serverId === SERVER_ID) return { locationGuess: GUESS };
+      throw new Error('offline');
+    });
+
+    const tree = await render();
+
+    expect(has(tree, 'location-guess-row')).toBe(true);
+    expect(texts(tree).join(' | ')).not.toContain('Placed from');
+  });
+
   it('shows the ordinary Place row when there is no guess at all', async () => {
     const tree = await openEdit();
 

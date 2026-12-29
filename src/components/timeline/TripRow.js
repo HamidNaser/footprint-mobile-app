@@ -128,6 +128,11 @@
  * promise. Kept on top of the join above, not instead of it.
  * </p>
  * <p>
+ * <b>098 follow-up (098-Q1): the open stops are laid out as `phone-v3-trip.png` draws them</b> --
+ * date and place, then the way or the entry count with a tag for guessed entries, then the
+ * home-entries footnote.
+ * </p>
+ * <p>
  * <b>The dated title (FR-017, SC-007).</b> `trip.titleIsDates` picks between two readings of
  * `trip.title`: dates, shown exactly as the server sent them (`"Trip, 3 to 7 March"`, already
  * carrying its own "Trip" -- never a second "Trip to" prefixed on top, the contract is explicit
@@ -156,12 +161,14 @@ import {
   TIMELINE_UNDO_TEXT,
 } from './timelineWording';
 import {
-  LOCATION_GUESS_WORD,
-  LOCATION_GUESS_ONLY_YOU_TEXT,
   TIMELINE_TRIP_SHOW_WAY_TEXT,
   TIMELINE_TRIP_HIDE_WAY_TEXT,
   TIMELINE_TRIP_LEG_WAY_THERE_TEXT,
   TIMELINE_TRIP_LEG_WAY_BACK_TEXT,
+  TIMELINE_TRIP_HOME_ENTRIES_NOTE_TEXT,
+  tripLegDatesText,
+  tripLegEntryCountText,
+  tripLegGuessTagText,
 } from './tripLocationWording';
 import { makeStyles } from '../../theme/makeStyles';
 
@@ -194,20 +201,18 @@ function guessedEntryIds(tripMembers) {
   return ids;
 }
 
-/** 098 T030 (Acceptance Scenario 1): one leg's own line -- "on the way"/"on the way back"
- * before the place for the two road legs, the place alone for the `stay` leg in between,
- * modelled on the acceptance scenario's own phrasing ("on the way", the place, "on the way
- * back"). An unrecognised role (future-proofing) falls back to the place alone, same as
- * `stay`. */
-function tripLegText(leg) {
-  const city = leg?.city || '';
-  if (leg?.role === 'way_there') {
-    return city ? `${TIMELINE_TRIP_LEG_WAY_THERE_TEXT} · ${city}` : TIMELINE_TRIP_LEG_WAY_THERE_TEXT;
-  }
-  if (leg?.role === 'way_back') {
-    return city ? `${TIMELINE_TRIP_LEG_WAY_BACK_TEXT} · ${city}` : TIMELINE_TRIP_LEG_WAY_BACK_TEXT;
-  }
-  return city;
+/** 098 follow-up (098-Q1, `phone-v3-trip.png`): a stop's heading, its date or date range and then
+ * its place. */
+function tripLegHeading(leg) {
+  return [tripLegDatesText(leg?.from, leg?.to), leg?.city].filter(Boolean).join(' · ');
+}
+
+/** The line under the heading, as the drawing has it: the two road stops say which way, a stay
+ * (and any unrecognised role) says how many entries it holds. */
+function tripLegLine(leg) {
+  if (leg?.role === 'way_there') return TIMELINE_TRIP_LEG_WAY_THERE_TEXT;
+  if (leg?.role === 'way_back') return TIMELINE_TRIP_LEG_WAY_BACK_TEXT;
+  return tripLegEntryCountText(leg?.entryIds?.length || 0);
 }
 
 /** 098 T030 (SC-007, defensive): a non-blank fallback for when `trip.title` is somehow empty --
@@ -480,27 +485,39 @@ export default function TripRow({
                 // this file's own header ("Ruling (revised...)") -- guessed-ness is joined from
                 // `tripMembers` via `entryIds`, gated on `isOwnTimeline` too (defense in depth;
                 // the server already strips `locationGuess` for every other viewer).
-                const guessed = isOwnTimeline
-                  && Array.isArray(leg?.entryIds)
-                  && leg.entryIds.some((id) => guessedIds.has(id));
+                const guessedCount = isOwnTimeline && Array.isArray(leg?.entryIds)
+                  ? leg.entryIds.filter((id) => guessedIds.has(id)).length
+                  : 0;
                 return (
                   <View
                     key={leg?.entryIds?.[0] || `${leg?.role || 'leg'}-${index}`}
                     style={styles.leg}
                     testID="trip-row-leg"
                   >
-                    <Text style={styles.legText} testID="trip-row-leg-text">
-                      {tripLegText(leg)}{guessed ? ` · ${LOCATION_GUESS_WORD}` : ''}
+                    <Text style={styles.legHeading} testID="trip-row-leg-heading">
+                      {tripLegHeading(leg)}
                     </Text>
-                    {guessed && (
-                      <Text style={styles.legGuessNote} testID="trip-row-leg-guess">
-                        {LOCATION_GUESS_ONLY_YOU_TEXT}
+                    <View style={styles.legLine}>
+                      <Text style={styles.legText} testID="trip-row-leg-text">
+                        {tripLegLine(leg)}
                       </Text>
-                    )}
+                      {guessedCount > 0 && (
+                        <View style={styles.chip}>
+                          <Text style={styles.chipText} testID="trip-row-leg-guess">
+                            {tripLegGuessTagText(guessedCount)}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
                   </View>
                 );
               })}
             </View>
+          )}
+          {legsOpen && (
+            <Text style={styles.homeNote} testID="trip-row-home-note">
+              {TIMELINE_TRIP_HOME_ENTRIES_NOTE_TEXT}
+            </Text>
           )}
         </View>
       )}
@@ -647,20 +664,34 @@ const useStyles = makeStyles((p) => ({
   },
   legs: {
     marginTop: 4,
-    gap: 6,
+    gap: 10,
+    borderLeftWidth: 3,
+    borderLeftColor: p.timelinePrimaryWash,
+    paddingLeft: 12,
+    marginLeft: 8,
   },
   leg: {
-    paddingLeft: THUMB_SIZE + 10,
+    gap: 2,
+  },
+  legHeading: {
+    color: p.timelineText,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  legLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
   },
   legText: {
     color: p.timelineText,
     fontSize: 13,
   },
-  legGuessNote: {
+  homeNote: {
     color: p.timelineMuted,
-    fontSize: 11,
-    fontStyle: 'italic',
-    marginTop: 1,
+    fontSize: 12,
+    marginTop: 8,
   },
   controlsRow: {
     flexDirection: 'row',

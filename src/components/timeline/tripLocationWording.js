@@ -34,10 +34,31 @@
  * </ol>
  */
 
+import { monthName } from '../../utils/periodDate';
+import { hour12Of, isPmHour } from '../../utils/timeOfDay';
+
 // `LocationGuessRow`'s own label ("<place> · guess") and its one line of explanation
 // (FR-007, FR-010).
 export const LOCATION_GUESS_WORD = 'guess';
-export const LOCATION_GUESS_ONLY_YOU_TEXT = 'Only you can see this guess';
+export const LOCATION_GUESS_ONLY_YOU_TEXT = 'Only you see this. Others see the note with no place.';
+
+/** "Placed from your entry at 10:20 am (about 1 h 20 min earlier)." -- `source` is what
+ * `journal/locationGuessSource.js` returns; the bracket is left out when it could not tell how far
+ * apart the two entries are. Empty when there is no source at all. */
+export function locationGuessSourceText(source) {
+  const time = source?.time;
+  if (!time) return '';
+  const at = `${hour12Of(time.hour)}:${String(time.minute).padStart(2, '0')} ${isPmHour(time.hour) ? 'pm' : 'am'}`;
+  const total = Math.round(source.minutesApart || 0);
+  let apart = '';
+  if (total > 0 && source.direction) {
+    const hours = Math.floor(total / 60);
+    const minutes = total % 60;
+    const length = [hours && `${hours} h`, minutes && `${minutes} min`].filter(Boolean).join(' ');
+    apart = ` (about ${length} ${source.direction})`;
+  }
+  return `Placed from your entry at ${at}${apart}.`;
+}
 
 // The three icons directly on the guess row (FR-007/FR-008/FR-009) -- no menu, no pop-up, so
 // each icon's own accessibility label is the only word that describes what it does, and FR-014
@@ -52,8 +73,46 @@ export const LOCATION_GUESS_REMOVE_LABEL = 'Remove place';
 // reuses it rather than the contract's internal term "legs".
 export const TIMELINE_TRIP_SHOW_WAY_TEXT = 'Show the way';
 export const TIMELINE_TRIP_HIDE_WAY_TEXT = 'Hide the way';
-export const TIMELINE_TRIP_LEG_WAY_THERE_TEXT = 'On the way';
-export const TIMELINE_TRIP_LEG_WAY_BACK_TEXT = 'On the way back';
+export const TIMELINE_TRIP_LEG_WAY_THERE_TEXT = 'On the way.';
+export const TIMELINE_TRIP_LEG_WAY_BACK_TEXT = 'On the way back.';
+
+// 098 follow-up (098-Q1, the approved `phone-v3-trip.png`): each stop's date, how many entries a
+// stay holds, the tag for the guessed ones, and the footnote under the open stops. The drawing also
+// names the two home days; the Hub sends no home entries, so the footnote names none.
+export const TIMELINE_TRIP_HOME_ENTRIES_NOTE_TEXT =
+  'Entries at home before and after are not part of the trip.';
+
+const WEEKDAY_SHORT_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function civilDayParts(value) {
+  const match = typeof value === 'string' && value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  // UTC in and UTC out, so the phone's own time zone can never move the day.
+  const weekday = WEEKDAY_SHORT_NAMES[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return { weekday, day, month: monthName(month), key: match[0] };
+}
+
+/** "Wed 3 March", "Thu 4 – Sat 6 March", "Sun 28 February – Tue 2 March"; empty without a date. */
+export function tripLegDatesText(from, to) {
+  const first = civilDayParts(from);
+  const last = civilDayParts(to);
+  const one = first || last;
+  if (!one) return '';
+  if (!first || !last || first.key === last.key) return `${one.weekday} ${one.day} ${one.month}`;
+  const start = first.month === last.month
+    ? `${first.weekday} ${first.day}`
+    : `${first.weekday} ${first.day} ${first.month}`;
+  return `${start} – ${last.weekday} ${last.day} ${last.month}`;
+}
+
+export function tripLegEntryCountText(count) {
+  return count === 1 ? '1 entry' : `${count} entries`;
+}
+
+export function tripLegGuessTagText(count) {
+  return `${count} placed by guess · only you see it`;
+}
 
 // 098 T032 (FR-006, Task 9/T016): the Settings row "Save where you are with each entry" --
 // moved here from `SettingsScreen.js`'s own local constants (098 T013/T016), per that task's
