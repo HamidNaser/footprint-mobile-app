@@ -106,6 +106,32 @@ export function tripLegDatesText(from, to) {
   return `${start} – ${last.weekday} ${last.day} ${last.month}`;
 }
 
+/** The line under a trip's title: "3–7 March", "28 February – 2 March", "3 March". */
+export function tripDatesText(start, end) {
+  const first = civilDayParts(start);
+  const last = civilDayParts(end);
+  const one = first || last;
+  if (!one) return '';
+  if (!first || !last || first.key === last.key) return `${one.day} ${one.month}`;
+  return first.month === last.month
+    ? `${first.day}–${last.day} ${last.month}`
+    : `${first.day} ${first.month} – ${last.day} ${last.month}`;
+}
+
+const QUOTE_LENGTH = 80;
+
+/** 'On the way: "<the entry's own words>"', on one line and cut short when long; the plain
+ * "On the way." when there are no words. */
+export function tripLegWayThereQuoteText(words) {
+  const text = typeof words === 'string' ? words.replace(/\s+/g, ' ').trim() : '';
+  if (!text) return TIMELINE_TRIP_LEG_WAY_THERE_TEXT;
+  const letters = Array.from(text);
+  const shown = letters.length > QUOTE_LENGTH
+    ? `${letters.slice(0, QUOTE_LENGTH).join('').trimEnd()}…`
+    : text;
+  return `On the way: "${shown}"`;
+}
+
 export function tripLegEntryCountText(count) {
   return count === 1 ? '1 entry' : `${count} entries`;
 }

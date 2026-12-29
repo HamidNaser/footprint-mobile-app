@@ -169,6 +169,8 @@ import {
   tripLegDatesText,
   tripLegEntryCountText,
   tripLegGuessTagText,
+  tripDatesText,
+  tripLegWayThereQuoteText,
 } from './tripLocationWording';
 import { makeStyles } from '../../theme/makeStyles';
 
@@ -207,12 +209,30 @@ function tripLegHeading(leg) {
   return [tripLegDatesText(leg?.from, leg?.to), leg?.city].filter(Boolean).join(' · ');
 }
 
-/** The line under the heading, as the drawing has it: the two road stops say which way, a stay
- * (and any unrecognised role) says how many entries it holds. */
-function tripLegLine(leg) {
-  if (leg?.role === 'way_there') return TIMELINE_TRIP_LEG_WAY_THERE_TEXT;
+/** The line under the heading, as the drawing has it: the way there quotes the first of its
+ * entries that has words, the way back says so, and a stay (and any unrecognised role) says how
+ * many entries it holds. The words come only from `tripMembers`, the memories the Hub sent this
+ * viewer -- the same text their own rows show. */
+function tripLegLine(leg, tripMembers) {
+  if (leg?.role === 'way_there') {
+    const words = (leg.entryIds || [])
+      .map((id) => tripMembers.find((member) => member?.entryId === id)?.text)
+      .find((text) => typeof text === 'string' && text.trim());
+    return tripLegWayThereQuoteText(words);
+  }
   if (leg?.role === 'way_back') return TIMELINE_TRIP_LEG_WAY_BACK_TEXT;
   return tripLegEntryCountText(leg?.entryIds?.length || 0);
+}
+
+/** 098 follow-up (`phone-v3-trip.png`): the line under the title -- the trip's dates and how many
+ * entries its stops hold. The drawing goes on with the distance and the home's name; the Hub sends
+ * neither, and the distance is an admin setting this app cannot read. */
+function tripSummaryText(trip) {
+  if (!trip) return '';
+  const count = new Set((trip.legs || []).flatMap((leg) => leg?.entryIds || [])).size;
+  return [tripDatesText(trip.start, trip.end), count > 0 && tripLegEntryCountText(count)]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** 098 T030 (SC-007, defensive): a non-blank fallback for when `trip.title` is somehow empty --
@@ -300,7 +320,9 @@ export default function TripRow({
   // itself never carries a guess flag.
   const guessedIds = guessedEntryIds(tripMembers);
   const title = tripTitleText(event, trip);
-  const when = formatMomentDate(event.date, event.precision);
+  // A person's own year page only: Same year (which names whose row it is) keeps its meta line.
+  const summary = ownerName ? '' : tripSummaryText(trip);
+  const when = summary ? '' : formatMomentDate(event.date, event.precision);
 
   const [hideBusy, setHideBusy] = useState(false);
   const [hideFailed, setHideFailed] = useState(false);
@@ -412,6 +434,7 @@ export default function TripRow({
 
       <View style={styles.body}>
         <Text style={styles.text} numberOfLines={2} testID="trip-row-title">{title}</Text>
+        {!!summary && <Text style={styles.summary} testID="trip-row-summary">{summary}</Text>}
         <View style={styles.meta}>
           <View style={styles.chip}>
             <Text style={styles.chipText}>{TIMELINE_REASON_CHIP_LABELS.trip}</Text>
@@ -499,7 +522,7 @@ export default function TripRow({
                     </Text>
                     <View style={styles.legLine}>
                       <Text style={styles.legText} testID="trip-row-leg-text">
-                        {tripLegLine(leg)}
+                        {tripLegLine(leg, tripMembers)}
                       </Text>
                       {guessedCount > 0 && (
                         <View style={styles.chip}>
@@ -610,6 +633,11 @@ const useStyles = makeStyles((p) => ({
     color: p.timelineText,
     fontSize: 14,
     fontWeight: '500',
+  },
+  summary: {
+    color: p.timelineMuted,
+    fontSize: 12,
+    marginTop: 2,
   },
   meta: {
     flexDirection: 'row',
