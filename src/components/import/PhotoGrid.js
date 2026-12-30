@@ -22,7 +22,10 @@
  *                 offsets getItemLayout gives)
  */
 import React, { memo, useEffect, useMemo } from 'react';
-import { View, FlatList, TouchableOpacity, Image, useWindowDimensions } from 'react-native';
+import { View, FlatList, TouchableOpacity, useWindowDimensions } from 'react-native';
+// expo-image, not React Native's Image: an iPhone library address (`ph://`) does not load in the
+// latter in our builds (expo/expo#50440), which left every thumbnail blank.
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
@@ -61,7 +64,7 @@ const Tile = memo(function Tile({ asset, size, chosen, onToggle }) {
       accessibilityState={{ checked: chosen }}
       accessibilityLabel="Photograph"
     >
-      <Image source={{ uri: asset.uri }} style={styles.image} resizeMode="cover" />
+      <Image source={{ uri: asset.uri }} style={styles.image} contentFit="cover" />
       {chosen && <View style={styles.chosenWash} />}
       <View style={styles.tick}>
         <Ionicons

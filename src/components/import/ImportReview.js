@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, Image,
+  View, Text, StyleSheet, TouchableOpacity, ScrollView,
 } from 'react-native';
+// expo-image opens iPhone library addresses (see PhotoGrid.js).
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -140,7 +142,7 @@ export default function ImportReview({
               const uri = assets.get(id)?.uri;
               return (
                 <View key={id} style={styles.thumb}>
-                  {uri ? <Image testID={`review-thumb-${id}`} source={{ uri }} style={styles.thumbImage} resizeMode="cover" /> : null}
+                  {uri ? <Image testID={`review-thumb-${id}`} source={{ uri }} style={styles.thumbImage} contentFit="cover" /> : null}
                 </View>
               );
             })}
