@@ -270,3 +270,77 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
     expect(texts(tree)).toContain(TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT);
   });
 });
+
+// 098-Q1 (answered B, 2026-12-29): the opened trip as the approved picture `phone-v3-trip.png`
+// draws it -- each stop's day(s) and how many entries it holds, and the footnote that the
+// entries at home just before and after are not part of the trip.
+describe('TripRow legs: days, entry counts and the home footnote (098-Q1, prototype phone-v3-trip)', () => {
+  const pictured = (overrides) => tripWithLegs({
+    legs: [
+      { city: 'St. Louis', role: 'way_there', from: '2027-03-03', to: '2027-03-03', entryIds: ['e1'] },
+      { city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-06', entryIds: ['e2', 'e3', 'e4'] },
+      { city: 'St. Louis', role: 'way_back', from: '2027-03-07', to: '2027-03-07', entryIds: ['e5'] },
+    ],
+    ...overrides,
+  });
+  const homeMembers = [
+    { entryId: 'h2', date: '2027-03-08' },
+    { entryId: 'e2', date: '2027-03-04' },
+    { entryId: 'h1', date: '2027-03-02' },
+  ];
+
+  it('shows each stop\'s day, or its first and last day, in time order', () => {
+    const tree = mount({ highlight: highlight({ trip: pictured() }) });
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-leg-dates').map(textOf)).toEqual(['3 Mar', '4 Mar – 6 Mar', '7 Mar']);
+  });
+
+  it('shows how many entries each stop holds', () => {
+    const tree = mount({ highlight: highlight({ trip: pictured() }) });
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-leg-count').map(textOf)).toEqual(['1 entry', '3 entries', '1 entry']);
+  });
+
+  it('shows no count on a stop whose entries the viewer cannot see (empty entryIds)', () => {
+    const tree = mount({
+      highlight: highlight({
+        trip: pictured({ legs: [{ city: 'Chicago', role: 'stay', from: '2027-03-04', to: '2027-03-04', entryIds: [] }] }),
+      }),
+    });
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-leg-count')).toHaveLength(0);
+    expect(textsByTestID(tree, 'trip-row-leg-dates').map(textOf)).toEqual(['4 Mar']);
+  });
+
+  it('notes the entries at home before and after, with their days, under an open trip', () => {
+    const tree = mount({ highlight: highlight({ trip: pictured(), tripMembers: homeMembers }) });
+
+    expect(textsByTestID(tree, 'trip-row-legs-home-note')).toHaveLength(0);
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-legs-home-note').map(textOf)).toEqual([
+      'Entries at home before and after (2 Mar, 8 Mar) are not part of the trip.',
+    ]);
+  });
+
+  it('carries no footnote when every member is on a leg', () => {
+    const tree = mount({
+      highlight: highlight({ trip: pictured(), tripMembers: [{ entryId: 'e1', date: '2027-03-03' }] }),
+    });
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-legs-home-note')).toHaveLength(0);
+  });
+
+  it('still says so, without days, when the home entries carry no date', () => {
+    const tree = mount({ highlight: highlight({ trip: pictured(), tripMembers: [{ entryId: 'h1' }] }) });
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-legs-home-note').map(textOf)).toEqual([
+      'Entries at home before and after are not part of the trip.',
+    ]);
+  });
+});

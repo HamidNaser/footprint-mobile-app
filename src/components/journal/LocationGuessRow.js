@@ -53,6 +53,7 @@ import {
   LOCATION_GUESS_CONFIRM_LABEL,
   LOCATION_GUESS_CHANGE_LABEL,
   LOCATION_GUESS_REMOVE_LABEL,
+  locationGuessSourceText,
 } from '../timeline/tripLocationWording';
 
 export { LOCATION_GUESS_WORD, LOCATION_GUESS_ONLY_YOU_TEXT };
@@ -110,6 +111,10 @@ export default function LocationGuessRow({ guess, onConfirm, onChange, onRemove 
         </View>
       </View>
 
+      {/* 098-Q1 (answered B): where the guess came from, as the approved picture says it. */}
+      <Text style={styles.onlyYouLine} testID="location-guess-source">
+        {locationGuessSourceText(guess.minutesApart)}
+      </Text>
       <Text style={styles.onlyYouLine} testID="location-guess-only-you">
         {LOCATION_GUESS_ONLY_YOU_TEXT}
       </Text>
