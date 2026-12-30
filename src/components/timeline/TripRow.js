@@ -162,7 +162,11 @@ import {
   TIMELINE_TRIP_HIDE_WAY_TEXT,
   TIMELINE_TRIP_LEG_WAY_THERE_TEXT,
   TIMELINE_TRIP_LEG_WAY_BACK_TEXT,
+  timelineTripLegDatesText,
+  timelineTripLegEntriesText,
+  timelineTripHomeNoteText,
 } from './tripLocationWording';
+import { monthNameShort } from '../../utils/periodDate';
 import { makeStyles } from '../../theme/makeStyles';
 
 const THUMB_SIZE = 48;
@@ -179,6 +183,34 @@ function sortedLegs(legs) {
     if (fa > fb) return 1;
     return 0;
   });
+}
+
+/** 098-Q1 (answered B): a civil date as a stop's short day, "3 Mar" -- read straight from the
+ * `YYYY-MM-DD` text, never through `Date`, so a day is never moved by a timezone. Empty when the
+ * value is not a date. */
+function legDay(civil) {
+  if (typeof civil !== 'string') return '';
+  const match = civil.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return '';
+  const short = monthNameShort(match[2]);
+  return short ? `${Number(match[3])} ${short}` : '';
+}
+
+/** 098-Q1 (answered B, prototype `phone-v3-trip.png`): the footnote under an opened trip, or
+ * `null` when every member is on a leg. NOTE: the 097 server (`TripDetector.cs`) today builds a
+ * trip's members and its legs from the same away-from-home entries, so every member is on a leg
+ * and this note does not yet appear against the real server -- it starts showing once the server
+ * sends the neighbouring home entries among `tripMembers`. Members on no leg are the entries at home before and
+ * after the trip; their days, sorted and without repeats, go in the note. Civil `YYYY-MM-DD`
+ * strings sort correctly as text. */
+function homeNoteText(tripMembers, legs) {
+  const inLegs = new Set(legs.flatMap((leg) => (Array.isArray(leg?.entryIds) ? leg.entryIds : [])));
+  const home = (tripMembers || []).filter((m) => m && !inLegs.has(m.entryId));
+  if (home.length === 0) return null;
+  const sorted = home.map((m) => m.date).filter((d) => typeof d === 'string' && d).sort();
+  // Repeats are dropped after formatting, so two spellings of one day can never both show.
+  const days = [...new Set(sorted.map(legDay).filter(Boolean))];
+  return timelineTripHomeNoteText(days.join(', '));
 }
 
 /** 098 T030 (FR-012, revised per final whole-branch review Important 1): the set of entry ids
@@ -294,6 +326,7 @@ export default function TripRow({
   // 098 T030 (FR-012, revised): the real join -- see this file's own header for why a leg
   // itself never carries a guess flag.
   const guessedIds = guessedEntryIds(tripMembers);
+  const homeNote = legs.length > 0 ? homeNoteText(tripMembers, legs) : null;
   const title = tripTitleText(event, trip);
   const when = formatMomentDate(event.date, event.precision);
 
@@ -480,6 +513,8 @@ export default function TripRow({
                 // this file's own header ("Ruling (revised...)") -- guessed-ness is joined from
                 // `tripMembers` via `entryIds`, gated on `isOwnTimeline` too (defense in depth;
                 // the server already strips `locationGuess` for every other viewer).
+                const dates = timelineTripLegDatesText(legDay(leg?.from), legDay(leg?.to));
+                const count = timelineTripLegEntriesText(Array.isArray(leg?.entryIds) ? leg.entryIds.length : 0);
                 const guessed = isOwnTimeline
                   && Array.isArray(leg?.entryIds)
                   && leg.entryIds.some((id) => guessedIds.has(id));
@@ -489,9 +524,16 @@ export default function TripRow({
                     style={styles.leg}
                     testID="trip-row-leg"
                   >
+                    {/* 098-Q1 (answered B): the stop's day(s) and entry count, as pictured. */}
+                    {dates ? (
+                      <Text style={styles.legDates} testID="trip-row-leg-dates">{dates}</Text>
+                    ) : null}
                     <Text style={styles.legText} testID="trip-row-leg-text">
                       {tripLegText(leg)}{guessed ? ` · ${LOCATION_GUESS_WORD}` : ''}
                     </Text>
+                    {count ? (
+                      <Text style={styles.legCount} testID="trip-row-leg-count">{count}</Text>
+                    ) : null}
                     {guessed && (
                       <Text style={styles.legGuessNote} testID="trip-row-leg-guess">
                         {LOCATION_GUESS_ONLY_YOU_TEXT}
@@ -500,6 +542,9 @@ export default function TripRow({
                   </View>
                 );
               })}
+              {homeNote ? (
+                <Text style={styles.legsHomeNote} testID="trip-row-legs-home-note">{homeNote}</Text>
+              ) : null}
             </View>
           )}
         </View>
@@ -652,9 +697,25 @@ const useStyles = makeStyles((p) => ({
   leg: {
     paddingLeft: THUMB_SIZE + 10,
   },
+  legDates: {
+    color: p.timelineText,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   legText: {
     color: p.timelineText,
     fontSize: 13,
+  },
+  legCount: {
+    color: p.timelineMuted,
+    fontSize: 12,
+    marginTop: 1,
+  },
+  legsHomeNote: {
+    paddingLeft: THUMB_SIZE + 10,
+    color: p.timelineMuted,
+    fontSize: 11,
+    marginTop: 2,
   },
   legGuessNote: {
     color: p.timelineMuted,

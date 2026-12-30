@@ -55,6 +55,56 @@ export const TIMELINE_TRIP_HIDE_WAY_TEXT = 'Hide the way';
 export const TIMELINE_TRIP_LEG_WAY_THERE_TEXT = 'On the way';
 export const TIMELINE_TRIP_LEG_WAY_BACK_TEXT = 'On the way back';
 
+// 098-Q1 (answered B, 2026-12-29: "build both as pictured"): the opened trip's per-stop days and
+// entry count, and the footnote about the entries at home, as `phone-v3-trip.png` draws them --
+// worded the same as the website's own (099, `timelineWording.js` there). Dates arrive already
+// formatted by `TripRow.js`; these only put them into words.
+
+/** A stop's day, "3 Mar", or its first and last, "4 Mar – 6 Mar". */
+export function timelineTripLegDatesText(fromText, toText) {
+  const from = typeof fromText === 'string' ? fromText.trim() : '';
+  const to = typeof toText === 'string' ? toText.trim() : '';
+  if (!from) return to;
+  if (!to || to === from) return from;
+  return `${from} – ${to}`;
+}
+
+/** How many entries a stop holds; empty for none (a viewer who may see none of them). */
+export function timelineTripLegEntriesText(count) {
+  if (!Number.isInteger(count) || count <= 0) return '';
+  return count === 1 ? '1 entry' : `${count} entries`;
+}
+
+/** The note under an opened trip: the entries at home before and after are left out on purpose. */
+export function timelineTripHomeNoteText(datesText) {
+  const dates = typeof datesText === 'string' ? datesText.trim() : '';
+  return dates
+    ? `Entries at home before and after (${dates}) are not part of the trip.`
+    : 'Entries at home before and after are not part of the trip.';
+}
+
+// 098-Q1 (answered B): where a guess came from, as `phone-v3-guess.png` says it. The server sends
+// only `fromEntryId` and `minutesApart` -- no direction and no time of day -- so this says what is
+// known, in the website's own words, rather than the picture's "at 10:20 am (... earlier)".
+
+/** "about 1 h 20 min" / "about 12 min" / "about 2 h"; empty without a usable number. */
+function aboutMinutes(minutesApart) {
+  if (typeof minutesApart !== 'number' || !Number.isFinite(minutesApart) || minutesApart < 0) return '';
+  const total = Math.round(minutesApart);
+  if (total < 60) return `about ${Math.max(total, 1)} min`;
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return minutes ? `about ${hours} h ${minutes} min` : `about ${hours} h`;
+}
+
+/** The guess row's line saying where the guess came from. */
+export function locationGuessSourceText(minutesApart) {
+  const about = aboutMinutes(minutesApart);
+  return about
+    ? `Placed from another of your entries, written ${about} apart.`
+    : 'Placed from another of your entries.';
+}
+
 // 098 T032 (FR-006, Task 9/T016): the Settings row "Save where you are with each entry" --
 // moved here from `SettingsScreen.js`'s own local constants (098 T013/T016), per that task's
 // own self-review note, now that this module exists.

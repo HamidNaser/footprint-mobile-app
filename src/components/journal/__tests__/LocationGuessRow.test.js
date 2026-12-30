@@ -118,3 +118,38 @@ describe('LocationGuessRow', () => {
     expect(texts(tree).some((t) => t.includes(LOCATION_GUESS_WORD))).toBe(false);
   });
 });
+
+// 098-Q1 (answered B, 2026-12-29): the approved picture `phone-v3-guess.png` also says where the
+// guess came from. The server sends only `fromEntryId` and `minutesApart` (no direction, no time
+// of day), so the line says what is known -- the same words the website uses.
+describe('LocationGuessRow: where the guess came from (098-Q1, prototype phone-v3-guess)', () => {
+  const sourceLine = (tree) => tree.root
+    .findAllByType(Text)
+    .filter((t) => t.props.testID === 'location-guess-source')
+    .map((t) => [].concat(t.props.children).join(''));
+
+  it('says it was placed from another of the author\'s entries, and how far apart in time', () => {
+    expect(sourceLine(render({ guess: { ...GUESS, minutesApart: 80 } })))
+      .toEqual(['Placed from another of your entries, written about 1 h 20 min apart.']);
+  });
+
+  it('rounds a fractional gap and reads short gaps in minutes', () => {
+    expect(sourceLine(render({ guess: { ...GUESS, minutesApart: 12.4 } })))
+      .toEqual(['Placed from another of your entries, written about 12 min apart.']);
+  });
+
+  it('reads a whole number of hours without minutes', () => {
+    expect(sourceLine(render({ guess: { ...GUESS, minutesApart: 120 } })))
+      .toEqual(['Placed from another of your entries, written about 2 h apart.']);
+  });
+
+  it('still says where it came from when the gap is missing', () => {
+    expect(sourceLine(render({ guess: { ...GUESS, minutesApart: undefined } })))
+      .toEqual(['Placed from another of your entries.']);
+  });
+
+  it('keeps the "only you" line as well', () => {
+    const tree = render({ guess: GUESS });
+    expect(texts(tree)).toContain(LOCATION_GUESS_ONLY_YOU_TEXT);
+  });
+});

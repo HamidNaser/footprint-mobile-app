@@ -60,7 +60,7 @@ before it depended on a place being picked by hand or left blank:
   CaptureLocation.js`, FR-016).
 - **A guessed place, author-only.** When the server works out a place for an entry that has none,
   the author alone sees it on the entry's Place row ("Near Chicago, IL · guess") with confirm,
-  change and remove icons and a line saying only they see it; nobody else ever sees a guess
+  change and remove icons, a line saying where the guess came from, and a line saying only they see it; nobody else ever sees a guess
   (`src/components/journal/LocationGuessRow.js`, reachable only from `CaptureScreen`'s edit-mode
   Place row -- see `JOURNAL.md`'s own note on why that screen, not the compose modal, is where it
   actually lives).

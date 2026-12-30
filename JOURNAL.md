@@ -157,8 +157,9 @@ phone`)** the phone also captures where an entry was written on its own, with no
 
 When the server has worked out a place for an entry that was never given one — a "guess" — the
 entry's own author, and only the author, sees it on the entry's Place row: "Near Chicago, IL ·
-guess", with three icons directly on the row (confirm, change, remove) and a line underneath
-saying only they see it. No menu, no pop-up. Confirm turns the guess into a real place; change
+guess", with three icons directly on the row (confirm, change, remove) and, underneath, a line
+saying where the guess came from ("Placed from another of your entries, written about 1 h 20 min
+apart." -- added after the build, question 098-Q1) and a line saying only they see it. No menu, no pop-up. Confirm turns the guess into a real place; change
 opens the existing full-page place picker (Done saves it as a real place, Cancel keeps the
 guess); remove clears the place and the guess never comes back for that entry. Nobody else
 viewing the same entry ever sees a guess or any mention of one (FR-010).
