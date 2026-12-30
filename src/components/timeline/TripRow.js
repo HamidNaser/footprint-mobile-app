@@ -197,17 +197,19 @@ function legDay(civil) {
 }
 
 /** 098-Q1 (answered B, prototype `phone-v3-trip.png`): the footnote under an opened trip, or
- * `null` when every member is on a leg. Members on no leg are the entries at home before and
+ * `null` when every member is on a leg. NOTE: the 097 server (`TripDetector.cs`) today builds a
+ * trip's members and its legs from the same away-from-home entries, so every member is on a leg
+ * and this note does not yet appear against the real server -- it starts showing once the server
+ * sends the neighbouring home entries among `tripMembers`. Members on no leg are the entries at home before and
  * after the trip; their days, sorted and without repeats, go in the note. Civil `YYYY-MM-DD`
  * strings sort correctly as text. */
 function homeNoteText(tripMembers, legs) {
   const inLegs = new Set(legs.flatMap((leg) => (Array.isArray(leg?.entryIds) ? leg.entryIds : [])));
   const home = (tripMembers || []).filter((m) => m && !inLegs.has(m.entryId));
   if (home.length === 0) return null;
-  const days = [...new Set(home.map((m) => m.date).filter((d) => typeof d === 'string' && d))]
-    .sort()
-    .map(legDay)
-    .filter(Boolean);
+  const sorted = home.map((m) => m.date).filter((d) => typeof d === 'string' && d).sort();
+  // Repeats are dropped after formatting, so two spellings of one day can never both show.
+  const days = [...new Set(sorted.map(legDay).filter(Boolean))];
   return timelineTripHomeNoteText(days.join(', '));
 }
 

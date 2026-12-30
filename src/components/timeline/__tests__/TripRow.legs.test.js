@@ -344,3 +344,19 @@ describe('TripRow legs: days, entry counts and the home footnote (098-Q1, protot
     ]);
   });
 });
+
+describe('TripRow home footnote: one day said once (098-Q1 review, Minor 2)', () => {
+  it('names a day once even when it arrives in two spellings', () => {
+    const tree = mount({
+      highlight: highlight({
+        trip: tripWithLegs(),
+        tripMembers: [{ entryId: 'h1', date: '2027-03-02T00:00:00' }, { entryId: 'h2', date: '2027-03-02' }],
+      }),
+    });
+    tap(tree, 'trip-row-legs-toggle');
+
+    expect(textsByTestID(tree, 'trip-row-legs-home-note').map(textOf)).toEqual([
+      'Entries at home before and after (2 Mar) are not part of the trip.',
+    ]);
+  });
+});
