@@ -566,6 +566,15 @@ const EmptyFeed = () => {
 /** 090 T004: the stand-in for `newLook.useColours` on Classic -- no New colours, and no New code. */
 const useNoNewColours = () => null;
 
+/** 102 T016: the stand-in for `newLook.useUntoldIndex` on Classic (and New without it): none. */
+const useNoUntoldIndex = () => null;
+
+/**
+ * 102 T016: the Untold calendar while the backlog has not been read (or could not be): nothing
+ * dark and no arrow steps, rather than My Journal's marks standing in for untold stories.
+ */
+const EMPTY_UNTOLD_INDEX = buildIndex([]);
+
 /** 090 T005: the New tab areas -- shown fills the screen under the banners; hidden stays mounted. */
 const newAreaStyles = {
   shown: { flex: 1 },
@@ -609,6 +618,11 @@ export default function JournalScreen({ navigation, route, newLook }) {
   // 090 T005 (FR-003): Today's content is kept mounted and hidden while Untold moments shows.
   const todayHidden = isNew && newLook.tab === 'untold';
   const useNewColours = newLook?.useColours || useNoNewColours;
+  // 102 T016 (research R7): the Untold calendar index, from the New Journal's backlog read. A
+  // given mount always has the hook or never does (as `useColours`), so it is called on every
+  // render or on none.
+  const useUntoldIndex = newLook?.useUntoldIndex || useNoUntoldIndex;
+  const untoldIndex = useUntoldIndex();
   const newColours = useNewColours();
   // FR-019: the entry card's look and the plain date bar, in the New colours (none on Classic).
   // 102 T011 (research R2): the premium card's `journalLook` replaces the 090 `frame` on New.
@@ -1683,9 +1697,17 @@ export default function JournalScreen({ navigation, route, newLook }) {
    *
    * Empty until the index lands, as it was empty until the feed landed before.
    */
+  /**
+   * 102 T016 (FR-010, US2 scenario 6): which index the calendar marks and ◄ ► step through. On
+   * Untold Stories (New with `useUntoldIndex`), the untold stories' own index -- waiting stories
+   * only, Skipped left out; everywhere else (My Journal, Classic) the whole journal's, as today.
+   */
+  const onUntoldIndex = todayHidden && !!newLook?.useUntoldIndex;
+  const stepIndex = onUntoldIndex ? (untoldIndex || EMPTY_UNTOLD_INDEX) : calendarIndex;
+
   const datesWithEntries = useMemo(
-    () => (calendarIndex ? [...calendarIndex.days.keys()].sort() : NO_ENTRIES),
-    [calendarIndex],
+    () => (stepIndex ? [...stepIndex.days.keys()].sort() : NO_ENTRIES),
+    [stepIndex],
   );
 
   /**
@@ -1810,7 +1832,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
     // further month at all rather than wrapping round. FR-008: +1 is the later one, in a month
     // exactly as in a day.
     if (picked?.kind === 'month') {
-      const target = neighbourMonth(calendarIndex, picked, direction);
+      const target = neighbourMonth(stepIndex, picked, direction);
       if (target) setPicked(target);
       return;
     }
@@ -1818,7 +1840,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
     // functions answer for a period that is no longer in the index, which is what keeps ◄ ►
     // working from a month or a year that has just lost its last memory (spec Edge Cases).
     if (picked?.kind === 'year') {
-      const target = neighbourYear(calendarIndex, picked, direction);
+      const target = neighbourYear(stepIndex, picked, direction);
       if (target) setPicked(target);
       return;
     }
@@ -1833,7 +1855,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
       // date keeps the screen stable rather than jumping somewhere arbitrary.
       return target ? parseDateKey(target) : prev;
     });
-  }, [datesWithEntries, picked, calendarIndex]);
+  }, [datesWithEntries, picked, stepIndex]);
 
   /**
    * Whether a period with memories exists in each direction, so the swipe container can refuse
@@ -1842,14 +1864,14 @@ export default function JournalScreen({ navigation, route, newLook }) {
    */
   const hasNeighbour = useCallback((direction) => {
     if (picked?.kind === 'month') {
-      return neighbourMonth(calendarIndex, picked, direction) !== null;
+      return neighbourMonth(stepIndex, picked, direction) !== null;
     }
     if (picked?.kind === 'year') {
-      return neighbourYear(calendarIndex, picked, direction) !== null;
+      return neighbourYear(stepIndex, picked, direction) !== null;
     }
     if (picked) return false;
     return adjacentDateKey(datesWithEntries, selectedDateKey, direction) !== null;
-  }, [picked, calendarIndex, datesWithEntries, selectedDateKey]);
+  }, [picked, stepIndex, datesWithEntries, selectedDateKey]);
 
   const hasNextDate = useMemo(() => hasNeighbour(1), [hasNeighbour]);
   const hasPreviousDate = useMemo(() => hasNeighbour(-1), [hasNeighbour]);
@@ -3195,7 +3217,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
       <CalendarSheet
         visible={showCalendarSheet}
         picked={picked || { kind: 'day', date: selectedDateKey }}
-        index={calendarIndex}
+        // 102 T016: on Untold Stories, the untold stories' index (`stepIndex`); else today's.
+        index={stepIndex}
         onPick={handleCalendarPick}
         onClose={closeCalendar}
       />

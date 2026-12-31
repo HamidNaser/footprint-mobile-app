@@ -35,6 +35,11 @@
  * inside `useStoryBacklog`), and provides the narrowed data (`UntoldBacklogContext`) and its
  * waiting count, Skipped not counted (`UntoldCountContext`, the badge). Until the first period
  * arrives the list waits (spinner) and there is no badge. It never changes the period.
+ *
+ * 102 T016 (research R7): the Untold calendar index -- `backlogIndexRows` (waiting stories only,
+ * Skipped left out) of the whole backlog after `withoutWritten`, through `buildIndex` -- goes
+ * through `UntoldIndexContext`, read by JournalScreen with the module-level `useUntoldIndex` hook
+ * on `newLook`, so `newLook` stays the same object when the backlog is read again.
  */
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
@@ -44,6 +49,8 @@ import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { useFrameColours } from '../frame/useFrameColours';
 import { ToWriteList } from '../shared/toWrite/ToWriteList';
 import { filterBacklogByPeriod } from '../shared/toWrite/filterBacklogByPeriod';
+import { backlogIndexRows } from '../shared/toWrite/backlogIndexRows';
+import { buildIndex } from '../../utils/calendarModel';
 import { useStoryBacklog } from '../shared/toWrite/useStoryBacklog';
 import NewJournalHeader from './NewJournalHeader';
 
@@ -55,6 +62,14 @@ export const UntoldCountContext = createContext(null);
 
 /** The one backlog read (`useStoryBacklog`), for the Untold moments list (T009). */
 export const UntoldBacklogContext = createContext(null);
+
+/** 102 T016: the Untold calendar index (`calendarModel.buildIndex` shape), or null until read. */
+export const UntoldIndexContext = createContext(null);
+
+/** 102 T016: `newLook.useUntoldIndex` -- a stable hook, so `newLook` never changes for it. */
+export function useUntoldIndex() {
+  return useContext(UntoldIndexContext);
+}
 
 /** Untold moments: the shared To write list, coming back to the Journal from writing. */
 export function UntoldList({ navigation, period, periodLabel, onShowAll }) {
@@ -95,6 +110,11 @@ export default function NewJournalScreen({ navigation, route }) {
     [ready, backlog.data, period],
   );
   const untoldCount = filtered && filtered.count > 0 ? filtered.count : null;
+  // 102 T016: the Untold calendar's marks and arrow steps, from every waiting story.
+  const untoldIndex = useMemo(
+    () => (ready ? buildIndex(backlogIndexRows(backlog.data)) : null),
+    [ready, backlog.data],
+  );
   let untoldBacklog = backlog;
   if (filtered) untoldBacklog = { ...backlog, data: filtered };
   else if (ready) untoldBacklog = { ...backlog, status: 'loading', data: null };
@@ -104,6 +124,8 @@ export default function NewJournalScreen({ navigation, route }) {
     onTabChange: setTab,
     // 102 T015: the period, reported up by JournalScreen (a setter: stable).
     onPeriodChange: setPeriod,
+    // 102 T016: the Untold calendar index, read from `UntoldIndexContext`.
+    useUntoldIndex,
     Page: NewPage,
     Header: NewJournalHeader,
     Tabs: JournalTabs,
@@ -121,7 +143,9 @@ export default function NewJournalScreen({ navigation, route }) {
   return (
     <UntoldBacklogContext.Provider value={untoldBacklog}>
       <UntoldCountContext.Provider value={untoldCount}>
-        <JournalScreen navigation={navigation} route={route} newLook={newLook} />
+        <UntoldIndexContext.Provider value={untoldIndex}>
+          <JournalScreen navigation={navigation} route={route} newLook={newLook} />
+        </UntoldIndexContext.Provider>
       </UntoldCountContext.Provider>
     </UntoldBacklogContext.Provider>
   );

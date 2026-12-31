@@ -884,3 +884,99 @@ describe('102 T015: Untold Stories by period (FR-010, US2 scenarios 4, 5; SC-003
     expect(texts(untoldArea(tree))).toContain("You haven't imported any photos yet.");
   });
 });
+
+// ---------------------------------------------------------------------------
+// T016: the Untold calendar marks and arrows follow untold stories (research R7)
+// ---------------------------------------------------------------------------
+
+describe('102 T016: the calendar and arrows on Untold Stories (FR-010, US2 scenario 6)', () => {
+  /** My Journal's calendar index: the whole journal, as `getCalendarIndexRows` reads it. */
+  const journalRows = () => JOURNAL.map((e) => ({ day: e.date, precision: e.datePrecision, count: 1 }));
+  const sheetIndex = (tree) => tree.root.findByType(CalendarSheet).props.index;
+  const press = async (tree, id) => {
+    const touchable = tree.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function')[0];
+    await act(async () => { touchable.props.onPress(); });
+    await flush();
+  };
+  const disabled = (tree, id) => host(tree, id).props.accessibilityState.disabled;
+  const longDay = (key) => {
+    const [y, m, d] = key.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+  };
+
+  beforeEach(() => {
+    DatabaseService.getCalendarIndexRows.mockImplementation(async () => journalRows());
+  });
+
+  it('on Untold Stories the calendar is dark only where a story waits (Skipped not counted)', async () => {
+    const tree = await renderNewWithBacklog();
+    await tapTab(tree, 'untold');
+    const index = sheetIndex(tree);
+    expect([...index.days.keys()].sort()).toEqual(['2024-05-02', '2025-08-14', '2025-08-20', todayKey()].sort());
+    expect(index.days.has('2025-08-03')).toBe(false); // skipped
+    expect(index.days.has('2026-12-16')).toBe(false); // a journal day with no untold story
+    expect(index.months.get('2025-08')).toBe(3);
+    expect(index.years.has('2025')).toBe(true);
+    expect(index.years.has('2024')).toBe(true);
+  });
+
+  it('on My Journal the calendar is today\'s whole-journal index, and switching back keeps it', async () => {
+    const tree = await renderNewWithBacklog();
+    const journal = sheetIndex(tree);
+    expect([...journal.days.keys()].sort()).toEqual(['2024-05-02', '2025-08-14', '2026-12-16']);
+    await tapTab(tree, 'untold');
+    expect(sheetIndex(tree)).not.toBe(journal);
+    await tapTab(tree, 'today');
+    expect(sheetIndex(tree)).toBe(journal);
+  });
+
+  it('day arrows on Untold step between days with untold stories; on My Journal as today', async () => {
+    const tree = await renderNewWithBacklog();
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'day', date: '2025-08-14' });
+    await press(tree, 'date-bar-next');
+    expect(barWords(tree)).toBe(longDay('2025-08-20'));
+    await press(tree, 'date-bar-previous');
+    await press(tree, 'date-bar-previous');
+    expect(barWords(tree)).toBe(longDay('2024-05-02'));
+    expect(disabled(tree, 'date-bar-previous')).toBe(true);
+
+    await tapTab(tree, 'today');
+    await pick(tree, { kind: 'day', date: '2025-08-14' });
+    await press(tree, 'date-bar-next');
+    expect(barWords(tree)).toBe(longDay('2026-12-16'));
+  });
+
+  it('month arrows on Untold step between months with untold stories; on My Journal as today', async () => {
+    const tree = await renderNewWithBacklog();
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'month', year: 2025, month: 8 });
+    await press(tree, 'date-bar-next');
+    const [ty, tm] = todayKey().split('-').map(Number);
+    expect(barWords(tree)).toBe(formatMonth(ty, tm));
+    await pick(tree, { kind: 'month', year: 2025, month: 8 });
+    await press(tree, 'date-bar-previous');
+    expect(barWords(tree)).toBe('May 2024');
+    expect(disabled(tree, 'date-bar-previous')).toBe(true);
+
+    await tapTab(tree, 'today');
+    await pick(tree, { kind: 'month', year: 2025, month: 8 });
+    await press(tree, 'date-bar-next');
+    expect(barWords(tree)).toBe('March 2026');
+  });
+
+  it('year arrows on Untold stop at the last year with an untold story', async () => {
+    const data = backlogFixture();
+    data.places = data.places.map((p) => ({ ...p, memories: p.memories.filter((m) => m.entryId !== 'm-today') }));
+    const tree = await renderNewWithBacklog(data);
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'year', year: 2025 });
+    expect(disabled(tree, 'date-bar-next')).toBe(true);
+    await tapTab(tree, 'today');
+    expect(disabled(tree, 'date-bar-next')).toBe(false);
+  });
+});
+
+function formatMonth(year, month) {
+  return new Date(year, month - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
