@@ -1092,14 +1092,14 @@ describe('NewJournalScreen', () => {
     expect(look.tab).toBe('today');
   });
 
-  it('shows the tabs Today and Untold moments, Today first and chosen on opening', async () => {
+  it('shows the tabs My Journal and Untold Stories, My Journal first and chosen on opening', async () => {
     const { tree } = await renderNew();
     const labels = tree.root
       .findAll((n) => typeof n.type === 'string' && /^underline-tab-label-/.test(n.props.testID || ''))
       .map((n) => [n.props.testID, n.props.children]);
     expect(labels).toEqual([
-      ['underline-tab-label-today', 'Today'],
-      ['underline-tab-label-untold', 'Untold moments'],
+      ['underline-tab-label-today', 'My Journal'],
+      ['underline-tab-label-untold', 'Untold Stories'],
     ]);
     expect(hostByTestId(tree, 'underline-tab-today').props.accessibilityState).toEqual({ selected: true });
     expect(hostByTestId(tree, 'underline-tab-untold').props.accessibilityState).toEqual({ selected: false });
@@ -1134,7 +1134,7 @@ describe('NewJournalScreen', () => {
     const { tree } = await renderNew(look);
     const expected = screenStyleColours(look, '#0066ad');
     const label = hostByTestId(tree, 'underline-tab-label-today');
-    expect(StyleSheet.flatten(label.props.style).color).toBe(expected.panel.text);
+    expect(StyleSheet.flatten(label.props.style).color).toBe(expected.tabBar.activeLabel); // 102 T010: the chosen tab is in the cover colour
     const bar = StyleSheet.flatten(hostByTestId(tree, 'date-bar').props.style);
     expect(bar.backgroundColor).toBe(expected.transparent);
   });

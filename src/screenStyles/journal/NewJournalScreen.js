@@ -58,10 +58,10 @@ export function UntoldList({ navigation }) {
 export function JournalTabs({ tab, onTabChange }) {
   const untoldCount = useContext(UntoldCountContext);
   const tabs = useMemo(() => [
-    { id: TAB_TODAY, label: 'Today' },
-    { id: TAB_UNTOLD, label: 'Untold moments', count: untoldCount ?? 0 },
+    { id: TAB_TODAY, label: 'My Journal' },
+    { id: TAB_UNTOLD, label: 'Untold Stories', count: untoldCount ?? 0 },
   ], [untoldCount]);
-  return <UnderlineTabs tabs={tabs} activeId={tab} onChange={onTabChange} />;
+  return <UnderlineTabs tabs={tabs} activeId={tab} onChange={onTabChange} quietBadge />;
 }
 
 export default function NewJournalScreen({ navigation, route }) {
