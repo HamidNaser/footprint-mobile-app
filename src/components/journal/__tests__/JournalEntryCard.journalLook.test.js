@@ -691,3 +691,118 @@ describe('103 T006: the New Journal card\'s spacing', () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// 103 T007 (FR-008; US2-3, US2-4, US2-5; research R4): one badge style, inline numbers
+// ---------------------------------------------------------------------------
+
+describe('103 T007: one badge style and inline numbers', () => {
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  const NOTE = { type: 'text', content: 'Early kite run by the lake', location: SPOT };
+  const VOICE = {
+    type: 'audio',
+    location: SPOT,
+    duration: 18,
+    media: [{ id: 'a1', localId: 'a1', localPath: 'file:///a1.m4a', location: SPOT }],
+  };
+  const PHOTO = {
+    type: 'photos',
+    media: [{ id: 'p1', localId: 'p1', thumbnailUrl: 'https://cdn/p1.jpg', url: 'https://cdn/p1o.jpg', location: OTHER_SPOT }],
+  };
+  const card = (blocks, look = 'white') => render({ entry: entryWith({ contentBlocks: blocks }), isVisible: false }, look);
+  // The nearest host ancestor of a node (skipping the composite wrappers in between).
+  const hostParent = (node) => {
+    let p = node.parent;
+    while (p && typeof p.type !== 'string') p = p.parent;
+    return p;
+  };
+  const hostChildren = (node) => node.children.filter((c) => typeof c !== 'string')
+    .flatMap((c) => (typeof c.type === 'string' ? [c] : hostChildren(c)));
+
+  it.each(['white', 'dark'])('every badge is 22 round, in the content colour, 12 bold, 2 edge (%s)', async (look) => {
+    const { colours } = lookFor(look);
+    const tree = await card([NOTE, PHOTO], look);
+    [['1', colours.kinds.text], ['2', colours.kinds.photo]].forEach(([n, colour]) => {
+      const s = flat(byId(tree, `piece-badge-${n}`));
+      expect(s).toMatchObject({ width: 22, height: 22, borderRadius: 11, borderWidth: 2, backgroundColor: colour });
+      const number = byId(tree, `piece-badge-${n}`).findAllByType(Text)[0];
+      expect(flat(number)).toMatchObject({ fontSize: 12, fontWeight: '700', color: colours.panel.card[0] });
+    });
+  });
+
+  it('a note\'s number is nested first in its text, followed by a non-breaking space', async () => {
+    const tree = await card([NOTE]);
+    const inline = byId(tree, 'memory-inline-badge-1');
+    expect(inline).toBeDefined();
+    expect(inline.findAll((n) => n.props.testID === 'piece-badge-1' && typeof n.type === 'string')).toHaveLength(1);
+    const words = tree.root.findAllByType(Text).find((t) => [].concat(t.props.children).includes(NOTE.content));
+    const children = [].concat(words.props.children).filter((c) => c !== null && c !== false && c !== undefined);
+    // The first child is the inline holder: what it renders is `memory-inline-badge-1`.
+    const firstHost = words.children[0];
+    expect(firstHost.findAll((n) => n.props.testID === 'memory-inline-badge-1' && typeof n.type === 'string')).toHaveLength(1);
+    expect(children[0].props.badge).toEqual(expect.objectContaining({ number: 1 }));
+    expect(typeof children[1]).toBe('string');
+    expect(children[1].startsWith('\u00A0')).toBe(true);
+    expect(children[2]).toBe(NOTE.content);
+    // A fixed size, so the words wrap after it and later lines start at the content edge.
+    expect(flat(byId(tree, 'piece-badge-1'))).toMatchObject({ width: 22, height: 22 });
+  });
+
+  it('a note\'s number is nudged down on the phone to sit centred on the first line', async () => {
+    const tree = await card([NOTE]);
+    const transform = flat(byId(tree, 'memory-inline-badge-1')).transform || [];
+    const nudge = transform.find((t) => t.translateY !== undefined);
+    expect(nudge.translateY).toBeGreaterThan(0);
+    expect(nudge.translateY).toBeLessThanOrEqual(6);
+  });
+
+  it('a voice clip\'s number is the first thing in its player row, 8 before the microphone', async () => {
+    const tree = await card([VOICE]);
+    const inline = byId(tree, 'memory-inline-badge-1');
+    expect(inline).toBeDefined();
+    const row = hostParent(inline);
+    const kids = hostChildren(row);
+    expect(kids[0]).toBe(inline);
+    expect(flat(inline).marginRight).toBe(8);
+    expect(flat(row).flexDirection).toBe('row');
+    // The microphone, then the player: today's sizes, and the player takes the rest.
+    expect(flat(kids[1])).toMatchObject({ width: 32, height: 32, marginRight: 10 });
+    expect(kids[1].findAll((n) => n.type === 'Icon' && n.props.name === 'mic')).toHaveLength(1);
+    const FreshVoicePlayer = require('../FreshVoicePlayer').default;
+    const player = tree.root.findByType(FreshVoicePlayer);
+    expect(player.props.testID).toBe('memory-voice-player-0-0');
+    expect(StyleSheet.flatten(player.props.style).flex).toBe(1);
+  });
+
+  it('photo numbers stay on the pictures, as today', async () => {
+    const tree = await card([NOTE, PHOTO]);
+    const badge = byId(tree, 'piece-badge-2');
+    expect(flat(badge)).toMatchObject({ position: 'absolute', top: 8, left: 8 });
+    expect(byId(tree, 'memory-inline-badge-2')).toBeUndefined();
+  });
+
+  it('there is no separate number row above a note or a voice clip', async () => {
+    const tree = await card([NOTE, VOICE, PHOTO]);
+    const pieceBadges = tree.root.findAll((n) => /^piece-badge-\d+$/.test(String(n.props.testID)) && typeof n.type === 'string');
+    expect(pieceBadges).toHaveLength(3);
+    // Each note / voice number is inside its inline holder; nothing else draws one.
+    ['1', '2'].forEach((n) => {
+      const slot = byId(tree, `memory-piece-${n}`);
+      expect(hostChildren(slot)[0].props.testID).not.toBe(`piece-badge-${n}`);
+      expect(byId(tree, `memory-inline-badge-${n}`).findAll((m) => m.props.testID === `piece-badge-${n}`).length).toBeGreaterThan(0);
+    });
+  });
+
+  it('Classic keeps the number row above a note and draws no inline number', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: [NOTE] }), isVisible: false }, 'white', null);
+    expect(byId(tree, 'memory-inline-badge-1')).toBeUndefined();
+    const slot = byId(tree, 'memory-piece-1');
+    expect(hostChildren(slot)[0].props.testID).toBe('piece-badge-1');
+  });
+
+  it('Home\'s New card keeps the number row above a note', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: [NOTE] }), isVisible: false, newLook: true }, 'white', null);
+    expect(byId(tree, 'memory-inline-badge-1')).toBeUndefined();
+    expect(hostChildren(byId(tree, 'memory-piece-1'))[0].props.testID).toBe('piece-badge-1');
+  });
+});

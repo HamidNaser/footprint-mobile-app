@@ -237,6 +237,9 @@ const PieceBadge = ({ number, kind, style }) => {
     testID={`piece-badge-${number}`}
     style={[
       styles.pieceBadge,
+      // 103 T007 (FR-008): on the New Journal card one size everywhere -- 22 round, whatever
+      // the number -- so a note's inline number is a fixed-size box the words wrap after.
+      premium ? INLINE_BADGE.round : null,
       { backgroundColor: kindColour || pinColour(kind) },
       kindColour ? { borderColor: premium.ink } : null,
       style,
@@ -246,6 +249,17 @@ const PieceBadge = ({ number, kind, style }) => {
   </View>
 );
   };
+
+/**
+ * 103 T007 (FR-008, research R4): a note's or a voice clip's number on the New Journal card, in
+ * the piece itself rather than in a row above it. `placement` is where: nested first in the
+ * note's text (`INLINE_BADGE.inText`) or first in the voice player's row (`INLINE_BADGE.inRow`).
+ */
+const InlineBadge = ({ badge, placement }) => (
+  <View testID={`memory-inline-badge-${badge.number}`} style={placement}>
+    <PieceBadge number={badge.number} kind={badge.kind} style={INLINE_BADGE.inPlace} />
+  </View>
+);
 
 /**
  * One piece of a saved memory: the view the card measures, the badge that matches its pin, and
@@ -273,6 +287,9 @@ const PieceSlot = ({
   style,
   badgeAbove = false,
   badgeStyle,
+  // 103 T007: the piece draws its number itself (`InlineBadge`); the slot still measures it and
+  // rings it.
+  hideBadge = false,
   children,
 }) => {
   const styles = useStyles();
@@ -280,7 +297,7 @@ const PieceSlot = ({
   // Which number names this view, for a test id and for the ring. The tile's own when it has
   // one, so `memory-piece-4` stays on the fourth tile whatever else it answers for.
   const anchor = mine.length === 0 ? null : mine[0];
-  const marks = badge ? (
+  const marks = badge && !hideBadge ? (
     <PieceBadge number={badge.number} kind={badge.kind} style={badgeStyle} />
   ) : null;
 
@@ -389,6 +406,8 @@ const TextBlock = memo(({
   // 103 T006: the New Journal card's own spacing (replaces the margins below) and its accent for
   // "Read more". Absent everywhere else, so those cards are today's.
   spacing, linkColour,
+  // 103 T007: the New Journal card's number, inline at the start of the first line.
+  inlineBadge = false,
 }) => {
   const styles = useStyles();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -404,12 +423,17 @@ const TextBlock = memo(({
       onMeasure={onMeasure}
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
+      hideBadge={inlineBadge}
     >
       {/* The account's look (FR-006), on the entry's words only -- `styles.textContent` stays the
           base (today's size 15/22 and `p.textLabel`), and `textStyle` overrides exactly the three
           fields `getJournalTextStyle` decides. Nothing else about this block -- its spacing, the
           badge, "Read more" -- is touched (FR-012). */}
       <Text style={[styles.textContent, textStyle]}>
+        {/* 103 T007: first in the text, so the words wrap after it and later lines start at the
+            content edge; the non-breaking spaces keep it on the first word's line. */}
+        {inlineBadge && badge ? <InlineBadge badge={badge} placement={INLINE_BADGE.inText} /> : null}
+        {inlineBadge && badge ? INLINE_BADGE_SPACE : null}
         {displayText}
         {shouldTruncate && !isExpanded && '...'}
       </Text>
@@ -655,7 +679,7 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
  * `journalBlocks.js` puts a clip's levels. The item is what the old code read
  * (`waveformData={audio.waveform}`), which was always `undefined`.
  */
-const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn, spacing }) => {
+const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn, spacing, inlineBadge = false }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const primaryInk = inkFor(palette, primaryColor);
@@ -669,8 +693,12 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
       onMeasure={onMeasure}
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
+      hideBadge={inlineBadge}
     >
       <View style={styles.audioWrapper}>
+        {/* 103 T007: the New Journal's number, first in the row; the microphone, play and time
+            keep their sizes and the waveform gives up the room. */}
+        {inlineBadge && badge ? <InlineBadge badge={badge} placement={INLINE_BADGE.inRow} /> : null}
         <View style={styles.audioIcon}>
           <Ionicons name="mic" size={18} color={palette.onPrimary} />
         </View>
@@ -1145,6 +1173,7 @@ const JournalEntryCardBody = ({
             textStyle={journalTextStyle}
             spacing={spacingFor(index, null)}
             linkColour={premium ? premium.colours.panel.strong : undefined}
+            inlineBadge={!!premium}
           />
         );
 
@@ -1197,6 +1226,7 @@ const JournalEntryCardBody = ({
               // A voice clip's own view is its block, so it reports straight to the card.
               onMeasure={onPieceLayout}
               spacing={spacingFor(index, audioIndex)}
+              inlineBadge={!!premium}
               // Two clips in one memory are two players, so each needs its own testID.
               testID={`memory-voice-player-${index}-${audioIndex}`}
             />
@@ -1705,8 +1735,24 @@ const PREMIUM_RADIUS = 14;
 const PREMIUM_GAP = 12;
 const PREMIUM_PADDING = 12;
 // 103 T006 (FR-012, data-model "Card measures"): between two rows of a New Journal card (the last
-// photo row to the note text, and every other pair), and under the last when there is no map.
+// photo row to the note text, and every other pair). Under the last with no map: PREMIUM_PADDING.
 const PIECE_GAP = 10;
+// 103 T007 (FR-008, data-model "Card measures"; research R4): the New Journal card's numbers.
+const BADGE_SIZE = 22;
+const INLINE_BADGE = StyleSheet.create({
+  round: { width: BADGE_SIZE, minWidth: BADGE_SIZE, height: BADGE_SIZE, borderRadius: BADGE_SIZE / 2, paddingHorizontal: 0 },
+  // Inside its holder, not laid over a picture.
+  inPlace: { position: 'relative', top: 0, left: 0 },
+  // A view nested in text sits with its bottom on the baseline: nudged to sit centred on the
+  // note's first line (about 5 on iOS and Android); the web centres it itself.
+  inText: Platform.select({
+    web: { verticalAlign: 'middle', marginTop: -3 },
+    default: { transform: [{ translateY: 5 }] },
+  }),
+  // Voice badge -> microphone gap.
+  inRow: { marginRight: 8 },
+});
+const INLINE_BADGE_SPACE = '\u00A0\u00A0';
 const PIECE_SPACING = StyleSheet.create({
   first: { marginTop: 0, marginBottom: 0 },
   next: { marginTop: PIECE_GAP, marginBottom: 0 },
