@@ -255,7 +255,7 @@ function palettedWith(palette, colours) {
     calendarRule: colours.line,
     calendarInk: colours.text,
     calendarInkSoft: colours.quiet,
-    calendarFaded: colours.line,
+    calendarFaded: colours.quiet,
     calendarPicked: colours.accent,
     calendarPickedSoft: colours.soft,
     onPrimary: colours.onAccent,

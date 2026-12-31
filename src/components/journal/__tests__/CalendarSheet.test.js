@@ -2119,7 +2119,7 @@ describe('CalendarSheet colours and allowAll (102 T017, FR-008)', () => {
     expect(styleOf(tree, dayId(TODAY)).borderColor).toBe('#666666');
     expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-05')))).color).toBe('#777777');
     expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-12')))).color).toBe('#222222');
-    expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-06')))).color).toBe('#444444');
+    expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-06')))).color).toBe('#333333');
   });
 
   it('allowAll adds a fourth view, All time, after Year', async () => {
@@ -2139,4 +2139,31 @@ describe('CalendarSheet colours and allowAll (102 T017, FR-008)', () => {
     expect(onClose).not.toHaveBeenCalled(); // the screen closes it on the pick, as for any pick
     expect(styleOf(tree, 'calendar-view-date').borderColor).toBe(COLOURS.picked);
   });
+});
+
+describe('CalendarSheet in the real White and Dark Journal colours (102 T017 fix round 1)', () => {
+  const { screenStyleColours } = require('../../../theme/screenStyleColours');
+  const { contrastRatio } = require('../../../theme/journalLook');
+
+  for (const look of ['white', 'dark']) {
+    for (const cover of ['#5a3a26', '#0066ad']) {
+      it(`${look} / ${cover}: sheet, text and accent roles are drawn, and faded text reads (>= 4.5:1)`, async () => {
+        const c = screenStyleColours(look, cover).calendar;
+        const tree = await mount(Sheet, { colours: c });
+        expect(StyleSheet.flatten(anyNode(tree, 'calendar-sheet').props.style).backgroundColor).toBe(c.sheet);
+        expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-12')))).color).toBe(c.text);
+        expect(styleOf(tree, dayId('2026-11-05')).backgroundColor).toBe(c.accent);
+        expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-05')))).color).toBe(c.onAccent);
+        expect(styleOf(tree, dayId(TODAY)).borderColor).toBe(c.accent);
+        const fadedText = StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-06')))).color;
+        expect(contrastRatio(fadedText, c.sheet)).toBeGreaterThanOrEqual(4.5);
+        // An empty month tile: its fill and its text.
+        await act(async () => { control(tree, 'calendar-view-month').props.onPress(); });
+        const empty = control(tree, monthTileId(2026, 3));
+        const fill = StyleSheet.flatten(empty.props.style).backgroundColor;
+        const text = StyleSheet.flatten(textStyleIn(empty)).color;
+        expect(contrastRatio(text, fill)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
 });
