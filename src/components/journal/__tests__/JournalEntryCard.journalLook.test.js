@@ -113,6 +113,16 @@ const press = async (node) => { await act(async () => { node.props.onPress(); })
 const avatars = (tree) => tree.root.findAll((n) => n.type === Avatar || n.type === Avatar.type);
 
 beforeEach(() => LookService.getCachedLookSync.mockReturnValue(NEVER_CHOSEN));
+// 102 T020: the card reads the phone's 12/24-hour setting (`phoneUses12Hour`); pin it to 12-hour so
+// the expected "7:42 PM" never depends on the test machine's locale. Cases below override it.
+const RealDateTimeFormat = Intl.DateTimeFormat;
+beforeEach(() => {
+  jest.spyOn(Intl, 'DateTimeFormat').mockImplementation((...args) => {
+    const real = new RealDateTimeFormat(...args);
+    return { ...real, format: real.format.bind(real), resolvedOptions: () => ({ ...real.resolvedOptions(), hourCycle: 'h12' }) };
+  });
+});
+afterEach(() => jest.restoreAllMocks());
 afterEach(unmountAll);
 
 describe('102 T011: the memory date in the header', () => {

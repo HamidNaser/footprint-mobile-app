@@ -1605,7 +1605,7 @@ const JournalEntryCardBody = ({
             onPress={openGallery}
             activeOpacity={0.7}
             accessibilityRole="button"
-            accessibilityLabel="Open gallery"
+            accessibilityLabel={OPEN_GALLERY_LABEL}
           >
             <Ionicons name="images-outline" size={20} color={premiumQuiet} />
           </TouchableOpacity>
@@ -1659,6 +1659,9 @@ const NEW_LOOK_SLOP = { top: 4, bottom: 4, left: 4, right: 4 };
 const NEW_LOOK_EDIT_A11Y = { accessibilityRole: 'button', accessibilityLabel: 'Edit memory', hitSlop: NEW_LOOK_SLOP };
 const NEW_LOOK_GALLERY_A11Y = { accessibilityRole: 'button', accessibilityLabel: 'Photos and videos', hitSlop: NEW_LOOK_SLOP };
 const NEW_LOOK_RADIUS = 8;
+// 102 T020: the premium card's Gallery icon, the same words as EngagementSection's (which test
+// files mock, so the constant is not imported from it).
+const OPEN_GALLERY_LABEL = 'Open gallery';
 
 // 102 T011 (design section 5): the premium Journal card's sizes.
 const PREMIUM_RADIUS = 14;
