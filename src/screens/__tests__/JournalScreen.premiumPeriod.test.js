@@ -847,15 +847,29 @@ describe('102 T015: Untold Stories by period (FR-010, US2 scenarios 4, 5; SC-003
   });
 
   it('a large backlog shows "1,248" on the badge and in "Show all"', async () => {
-    const many = Array.from({ length: 1248 }, (_, i) => memory(`big-${i}`, '2020-06-01'));
-    const data = { ...backlogFixture(), count: 1248, places: [{ placeId: 'p-big', placeName: 'Lenexa', memories: many }], skipped: [] };
+    // 102 T024 follow-up: the newest story is alone in France, so France is the group the list opens
+    // first; the other 1,247 sit in the United States group, which stays closed (only its heading is
+    // drawn). Still 1,248 untold stories in all.
+    const older = Array.from({ length: 1247 }, (_, i) => memory(`big-${i}`, '2020-06-01'));
+    const data = {
+      ...backlogFixture(),
+      count: 1248,
+      places: [
+        { placeId: 'p-paris', placeName: 'Paris', memories: [memory('big-newest', '2020-06-02', 'day', FRANCE)] },
+        { placeId: 'p-big', placeName: 'Lenexa', memories: older },
+      ],
+      skipped: [],
+    };
     const tree = await renderNewWithBacklog(data);
+    // "Show all" on a period with no matches (nothing listed), then the All time badge.
     await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'month', year: 2023, month: 3 });
+    expect(texts(untoldArea(tree))).toContain('Show all 1,248');
+    expect(untoldArea(tree).findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Show all 1,248 untold stories')).toHaveLength(1);
+    await tapTab(tree, 'today');
     await pick(tree, { kind: 'all' });
     expect(badgeText(tree)).toBe('1,248');
     expect(host(tree, 'underline-tab-badge-text-untold').props.numberOfLines).toBe(1);
-    await pick(tree, { kind: 'month', year: 2023, month: 3 });
-    expect(untoldArea(tree).findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Show all 1,248 untold stories')).toHaveLength(1);
   });
 
   it('nothing waiting anywhere: "Nothing left to write." and no "Show all", also under All time', async () => {

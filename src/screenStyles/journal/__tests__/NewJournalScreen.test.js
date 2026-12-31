@@ -154,13 +154,20 @@ jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScr
 jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 // T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
-// 102 T024: the window width, so a case can draw the narrow (320 wide) phone. Jest's own window
-// is 750 wide, which every other case here was written against, so that stays the default.
-let mockWindowWidth = 750;
-jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
-  __esModule: true,
-  default: () => ({ width: mockWindowWidth, height: 1334, scale: 2, fontScale: 1 }),
-}));
+// 102 T024: the window width, so a case can draw the narrow (320 wide) phone. Everything else
+// (height, scale, fontScale) is the real hook's; with no width set, the real width too.
+let mockWindowWidth = null;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const actual = jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions');
+  const real = actual.default || actual;
+  return {
+    __esModule: true,
+    default: () => {
+      const dims = real();
+      return mockWindowWidth == null ? dims : { ...dims, width: mockWindowWidth };
+    },
+  };
+});
 
 jest.mock('../../../hooks/useStoryBacklogCount', () => {
   const useStoryBacklogCount = jest.fn(() => null);
@@ -1518,7 +1525,7 @@ describe('102 T024: the New Journal header and tabs (FR-021, SC-007)', () => {
   const flat = (node) => StyleSheet.flatten(node.props.style) || {};
   const slop = (node, a, b) => ((node.props.hitSlop || {})[a] || 0) + ((node.props.hitSlop || {})[b] || 0);
 
-  afterEach(() => { mockWindowWidth = 750; });
+  afterEach(() => { mockWindowWidth = null; });
 
   it('each tab reaches 44 high (32 drawn + the slop above and below) and is a named tab', async () => {
     const tree = await renderNew();
