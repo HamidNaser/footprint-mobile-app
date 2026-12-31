@@ -1616,6 +1616,26 @@ export default function JournalScreen({ navigation, route, newLook }) {
     }
 
     const open = new Set([chosen.rows[chosen.stickyIndices[0]].key]);
+    const seeded = buildRows(displayEntries, picked, open);
+    if (picked.kind !== 'all') return { ...seeded, open };
+
+    /*
+     * 102 review fix (prototype phone-journal-alltime.png): under All time the newest year opens
+     * **with its newest month open**, so its newest memory is on screen at once. The open year's
+     * month headings follow its heading (oldest first, the Year view's order, with "month not
+     * known" last); the newest dated one is the greatest `YYYY-MM` key, and a year with nothing
+     * but rough memories opens its one heading. Once anybody taps, `openMonths` takes over above.
+     */
+    const monthHeadings = [];
+    for (let i = chosen.stickyIndices[0] + 1; i < seeded.rows.length; i += 1) {
+      const row = seeded.rows[i];
+      if (row.kind === 'yearHeading') break;
+      if (row.kind === 'monthHeading') monthHeadings.push(row.key);
+    }
+    const dated = monthHeadings.filter((key) => /^\d{4}-\d{2}$/.test(key)).sort();
+    const month = dated.length > 0 ? dated[dated.length - 1] : monthHeadings[0];
+    if (!month) return { ...seeded, open };
+    open.add(month);
     return { ...buildRows(displayEntries, picked, open), open };
   }, [picked, displayEntries, openMonths]);
 

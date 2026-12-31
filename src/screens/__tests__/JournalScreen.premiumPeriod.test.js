@@ -647,6 +647,20 @@ describe('102 T014: All time on My Journal (FR-010, US2 scenario 7)', () => {
     expect(headings(tree).some((h) => /not known/i.test(h.props.label) && !/^\d{4},/.test(h.props.label))).toBe(false);
   });
 
+  // 102 review fix (prototype phone-journal-alltime.png): the newest year opens with its newest
+  // month open, so its newest memory is on screen straight away.
+  it('right after picking All time, the newest year\'s newest month is open and its card shows', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'all' });
+    const december = headings(tree).find((h) => h.props.label === 'December 2026');
+    expect(december).toBeDefined();
+    expect(december.props.open).toBe(true);
+    expect(cards(tree)).toContain('card-d-2026-dec');
+    // Only that month: the year's other month stays closed, and the closed years build nothing.
+    expect(headings(tree).find((h) => h.props.label === 'March 2026').props.open).toBe(false);
+    expect(cards(tree)).toEqual(['card-d-2026-dec']);
+  });
+
   it('opens and closes a year on a tap, and inside it the Year view\'s month headings', async () => {
     const tree = await renderNew();
     await pick(tree, { kind: 'all' });
