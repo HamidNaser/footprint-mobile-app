@@ -55,13 +55,13 @@ describe.each(['white', 'dark'])('UnderlineTabs quiet badge style (102 T010, %s)
   ];
   beforeEach(() => { mockLook = look; });
 
-  it('chosen label and line in the cover colour, the other grey; badge a quiet tint', () => {
+  it('chosen label and line in the cover colour, the other grey; badge a soft pill', () => {
     const tree = mount(<UnderlineTabs tabs={quietTabs} activeId="b" onChange={() => {}} quietBadge />);
     expect(flat(byId(tree, 'underline-tab-label-b')[0].props.style).color).toBe(tb().activeLabel);
     expect(flat(byId(tree, 'underline-tab-label-a')[0].props.style).color).toBe(tb().label);
     expect(flat(byId(tree, 'underline-tab-b')[0].props.style).borderBottomColor).toBe(tb().activeLabel);
-    expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style).backgroundColor).toBe(tb().activeTint);
-    expect(flat(byId(tree, 'underline-tab-badge-text-b')[0].props.style).color).toBe(tb().activeLabel);
+    expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style).backgroundColor).toBe(tb().badgeFill);
+    expect(flat(byId(tree, 'underline-tab-badge-text-b')[0].props.style).color).toBe(tb().badgeInk);
   });
 
   it('grows with a large count (no fixed width) and is hidden at 0', () => {
@@ -71,6 +71,16 @@ describe.each(['white', 'dark'])('UnderlineTabs quiet badge style (102 T010, %s)
     expect(badge.flexShrink).toBe(0);
     expect(textOf(byId(tree, 'underline-tab-badge-b')[0])).toBe('1,248'); // 102 T015: thousands separator on the New path
     expect(byId(tree, 'underline-tab-badge-c')).toHaveLength(0);
+  });
+
+  it('draws the soft pill measured values (103 T014)', () => {
+    const tree = mount(<UnderlineTabs tabs={quietTabs} activeId="a" onChange={() => {}} quietBadge />);
+    expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style)).toMatchObject({
+      height: 20, minWidth: 20, paddingHorizontal: 7, borderRadius: 10,
+    });
+    const text = byId(tree, 'underline-tab-badge-text-b')[0];
+    expect(flat(text.props.style)).toMatchObject({ fontSize: 11, fontWeight: '700' });
+    expect(text.props.numberOfLines).toBe(1);
   });
 
   it('without the prop the badge and labels are as before', () => {
