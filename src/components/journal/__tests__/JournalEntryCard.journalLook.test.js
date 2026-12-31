@@ -997,3 +997,75 @@ describe('103 T008: the connecting line', () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// 103 T009 (FR-011; US2-7): right-to-left notes
+// ---------------------------------------------------------------------------
+
+describe('103 T009: right-to-left notes', () => {
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  // Invented words.
+  const ARABIC = 'ذهبنا إلى البحيرة في الصباح الباكر وأطعمنا البط';
+  const HEBREW = 'הלכנו לאגם בבוקר והאכלנו את הברווזים';
+  const ENGLISH = 'We went to the lake early and fed the ducks';
+  const note = (content, location = SPOT) => ({ type: 'text', content, location });
+  const card = (blocks, look = 'white', journalLook = lookFor(look), extra = {}) => render(
+    { entry: entryWith({ contentBlocks: blocks }), isVisible: false, ...extra }, look, journalLook,
+  );
+  const wordsOf = (tree, content) => tree.root.findAllByType(Text)
+    .find((t) => [].concat(t.props.children).some((c) => typeof c === 'string' && c.startsWith(content.slice(0, 20))));
+  const readMoreControl = (tree) => tree.root.findAll((n) => typeof n.props.onPress === 'function'
+    && n.findAllByType(Text).some((t) => t.props.children === 'Read more'))[0];
+
+  it.each([['Arabic', ARABIC], ['Hebrew', HEBREW]])('a %s note reads right to left and is right-aligned', async (_name, words) => {
+    const tree = await card([note(words)]);
+    const s = flat(wordsOf(tree, words));
+    expect(s.writingDirection).toBe('rtl');
+    expect(s.textAlign).toBe('right');
+  });
+
+  it('its number is first in logical order, so it sits at the start on the right', async () => {
+    const tree = await card([note(ARABIC)]);
+    const text = wordsOf(tree, ARABIC);
+    const children = [].concat(text.props.children).filter((c) => c !== null && c !== false && c !== undefined);
+    expect(children[0].props.badge).toEqual(expect.objectContaining({ number: 1 }));
+    expect(children[1].startsWith('\u00A0')).toBe(true);
+    expect(children[2]).toBe(ARABIC);
+  });
+
+  it('"Read more" is on the right and in the accent', async () => {
+    const look = lookFor('white');
+    const tree = await card([note(`${ARABIC} `.repeat(12))], 'white', look);
+    const control = readMoreControl(tree);
+    expect(control).toBeDefined();
+    expect(flat(control).alignSelf).toBe('flex-end');
+    const label = control.findAllByType(Text).find((t) => t.props.children === 'Read more');
+    expect(flat(label).color).toBe(look.colours.panel.strong);
+  });
+
+  it('keeps the person\'s own font, size and text colour', async () => {
+    const tree = await card([note(ARABIC), note(ENGLISH, OTHER_SPOT)]);
+    const rtl = flat(wordsOf(tree, ARABIC));
+    const ltr = flat(wordsOf(tree, ENGLISH));
+    ['fontFamily', 'fontSize', 'lineHeight', 'color'].forEach((k) => expect(rtl[k]).toBe(ltr[k]));
+  });
+
+  it('a left-to-right note is unchanged', async () => {
+    const tree = await card([note(`${ENGLISH} `.repeat(12))]);
+    const s = flat(wordsOf(tree, ENGLISH));
+    expect(s.writingDirection).toBeUndefined();
+    expect(s.textAlign).toBeUndefined();
+    expect(flat(readMoreControl(tree)).alignSelf).toBeUndefined();
+  });
+
+  it.each([
+    ['Classic', {}],
+    ['Home\'s New card', { newLook: true }],
+  ])('%s does not change an Arabic note', async (_name, extra) => {
+    const tree = await card([note(`${ARABIC} `.repeat(12))], 'white', null, extra);
+    const s = flat(wordsOf(tree, ARABIC));
+    expect(s.writingDirection).toBeUndefined();
+    expect(s.textAlign).toBeUndefined();
+    expect(flat(readMoreControl(tree)).alignSelf).toBeUndefined();
+  });
+});

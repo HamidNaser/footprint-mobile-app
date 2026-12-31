@@ -72,6 +72,8 @@ import { isFontAvailable, useFontsReady } from '../../theme/fonts';
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
 // 102 T011: the premium card's header date, built from the memory's own civil date.
 import { formatMemoryDate } from './formatMemoryDate';
+// 103 T009: a note's direction from its first letter, on the New Journal card.
+import { isRtlText } from './isRtlText';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -416,12 +418,16 @@ const TextBlock = memo(({
   // 103 T008: ({ y, height, markY }) for the line -- markY the middle of the first line, where
   // the number sits.
   onRowLayout,
+  // 103 T009 (FR-011): on the New Journal card a note written in Arabic or Hebrew reads right to
+  // left, right-aligned, with "Read more" on the right. Off, every note is today's.
+  followsDirection = false,
 }) => {
   const styles = useStyles();
   const [isExpanded, setIsExpanded] = useState(false);
   const MAX_LENGTH = 300;
   const shouldTruncate = content.length > MAX_LENGTH;
   const displayText = isExpanded ? content : content.slice(0, MAX_LENGTH);
+  const rtl = followsDirection && isRtlText(content);
 
   return (
     <PieceSlot
@@ -441,7 +447,10 @@ const TextBlock = memo(({
           base (today's size 15/22 and `p.textLabel`), and `textStyle` overrides exactly the three
           fields `getJournalTextStyle` decides. Nothing else about this block -- its spacing, the
           badge, "Read more" -- is touched (FR-012). */}
-      <Text style={[styles.textContent, textStyle]}>
+      {/* 103 T009: direction and alignment only, after the person's own look, which they never
+          override (font, size and colour stay). The number stays first in logical order, so a
+          right-to-left note shows it at the start, on the right. */}
+      <Text style={rtl ? [styles.textContent, textStyle, RTL_NOTE.text] : [styles.textContent, textStyle]}>
         {/* 103 T007: first in the text, so the words wrap after it and later lines start at the
             content edge; the non-breaking spaces keep it on the first word's line. */}
         {inlineBadge && badge ? <InlineBadge badge={badge} placement={INLINE_BADGE.inText} /> : null}
@@ -450,7 +459,7 @@ const TextBlock = memo(({
         {shouldTruncate && !isExpanded && '...'}
       </Text>
       {shouldTruncate && (
-        <TouchableOpacity onPress={() => setIsExpanded(!isExpanded)}>
+        <TouchableOpacity onPress={() => setIsExpanded(!isExpanded)} style={rtl ? RTL_NOTE.readMore : undefined}>
           <Text style={linkColour ? [styles.readMore, { color: linkColour }] : styles.readMore}>
             {isExpanded ? 'Show less' : 'Read more'}
           </Text>
@@ -1232,6 +1241,7 @@ const JournalEntryCardBody = ({
             linkColour={premium ? premium.colours.panel.strong : undefined}
             inlineBadge={!!premium}
             onRowLayout={rowLayoutFor(index, null)}
+            followsDirection={!!premium}
           />
         );
 
@@ -1934,6 +1944,11 @@ const LINE = StyleSheet.create({
     borderRadius: LINE_DOT / 2,
   },
   hidden: { display: 'none' },
+});
+// 103 T009 (FR-011): a right-to-left note on the New Journal card.
+const RTL_NOTE = StyleSheet.create({
+  text: { writingDirection: 'rtl', textAlign: 'right' },
+  readMore: { alignSelf: 'flex-end' },
 });
 const PIECE_SPACING = StyleSheet.create({
   first: { marginTop: 0, marginBottom: 0 },
