@@ -44,6 +44,29 @@ describe('formatMemoryDate', () => {
     expect(formatMemoryDate({ ...day, time: 'noon' })).toBe('Mar 14, 2026');
   });
 
+  // 102 review fix: real entries carry the time as `{ hour, minute }` (timeOfDayFromWire).
+  it('reads the stored { hour, minute } time (12-hour and 24-hour)', () => {
+    expect(formatMemoryDate({ ...day, time: { hour: 19, minute: 42 } })).toBe('Mar 14, 2026 · 7:42 PM');
+    expect(formatMemoryDate({ ...day, time: { hour: 19, minute: 42 } }, { hour12: false })).toBe('Mar 14, 2026 · 19:42');
+    expect(formatMemoryDate({ ...day, time: { hour: 0, minute: 5 } })).toBe('Mar 14, 2026 · 12:05 AM');
+    expect(formatMemoryDate({ ...day, time: { hour: 7, minute: 3 } }, { hour12: false })).toBe('Mar 14, 2026 · 07:03');
+  });
+
+  it('an unreadable { hour, minute } time is left off', () => {
+    for (const time of [
+      { hour: 24, minute: 0 }, { hour: 12, minute: 60 }, { hour: -1, minute: 0 },
+      { hour: 7.5, minute: 0 }, { hour: '19', minute: '42' }, { hour: 19 }, { minute: 42 }, {},
+      { hour: NaN, minute: 0 },
+    ]) {
+      expect(formatMemoryDate({ ...day, time })).toBe('Mar 14, 2026');
+    }
+  });
+
+  it('month and year precisions never show a { hour, minute } time', () => {
+    expect(formatMemoryDate({ date: '2026-03-01', datePrecision: 'month', time: { hour: 19, minute: 42 } })).toBe('March 2026');
+    expect(formatMemoryDate({ date: '2026-01-01', datePrecision: 'year', time: { hour: 19, minute: 42 } })).toBe('2026');
+  });
+
   it('an unreadable date gives null', () => {
     expect(formatMemoryDate(null)).toBeNull();
     expect(formatMemoryDate({})).toBeNull();

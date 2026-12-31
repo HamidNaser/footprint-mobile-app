@@ -52,6 +52,7 @@ import SaveAudienceSheet from '../../capture/SaveAudienceSheet';
 import { Gradient } from '../../../screenStyles/frame/Gradient';
 import { SHARE_LINES } from '../shareLabels';
 import { ShareState } from '../../../database/schema';
+import { timeOfDayFromWire } from '../../../utils/timeOfDay';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { LookService } from '../../../services/LookService';
 import { renderLook, unmountAll } from '../../../theme/testing/lookKit';
@@ -136,6 +137,15 @@ describe('102 T011: the memory date in the header', () => {
     const date = byId(tree, 'memory-date');
     expect(date).toBeDefined();
     expect(date.props.children).toBe(expected);
+  });
+
+  // 102 review fix: real entries carry `time` as `{ hour, minute }`, mapped from the stored
+  // 'HH:mm' by the same helper the repositories use (timeOfDayFromWire).
+  it('shows the time of a real entry, whose time is { hour, minute }', async () => {
+    const time = timeOfDayFromWire('19:42');
+    expect(time).toEqual({ hour: 19, minute: 42 });
+    const tree = await render({ entry: entryWith({ datePrecision: 'day', time }) });
+    expect(byId(tree, 'memory-date').props.children).toBe('Mar 14, 2026 · 7:42 PM');
   });
 
   it('does not show the time since saving', async () => {
