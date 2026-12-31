@@ -20,6 +20,14 @@
  * - "Place pictures: credits" while a seal is drawn (research R7).
  * - No connecting lines. Colours from `useFrameColours().panel`; White and Dark. It scrolls
  *   itself and draws no header or tabs.
+ *
+ * 102 T015 (FR-010; US2 scenarios 4, 5): the New Journal passes `period` (with `periodLabel`, the
+ * date bar's words for it, and `onShowAll`) and data already narrowed by `filterBacklogByPeriod`.
+ * A period with nothing waiting says "No untold stories on *period*." with "Show all N" (N is
+ * `totalCount`, every waiting story), or today's "Nothing left to write." when N is 0; the Skipped
+ * group still lists below either. "Nothing imported" is read from the data's `nothingImported`
+ * flag (unfiltered data); without the flag (Home) it is decided here, as today. Without `period`
+ * the list is exactly today's.
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -42,6 +50,11 @@ export const INTRO = 'Tap a memory to write its story.';
 export const LOAD_ERROR = "Couldn't load your list.";
 export const NOTHING_IMPORTED = "You haven't imported any photos yet.";
 export const NOTHING_LEFT = 'Nothing left to write.';
+// 102 T015 (FR-010): the empty period, and its way back to All time.
+export const emptyPeriodText = (label) => `No untold stories on ${label}.`;
+const countWords = (n) => Number(n).toLocaleString('en-US');
+export const showAllText = (n) => `Show all ${countWords(n)}`;
+export const showAllSpoken = (n) => `Show all ${countWords(n)} untold stories`;
 // Today's messages (StoryBacklogScreen, word for word; FR-028). That screen does not export them.
 export const OPEN_FAILED = 'Couldn’t open that memory. Try again.';
 export const PUT_BACK_FAILED = 'Couldn’t put that memory back. It is still under Skipped.';
@@ -269,7 +282,7 @@ function GroupCard({ node, ctx }) {
   );
 }
 
-function Message({ text, onRetry, onImport, testID }) {
+function Message({ text, onRetry, onImport, showAll, testID }) {
   const { panel } = useFrameColours();
   return (
     <View style={layout.state} testID={testID}>
@@ -290,11 +303,16 @@ function Message({ text, onRetry, onImport, testID }) {
           <Pill label="Import photos" variant="filled" onPress={onImport} />
         </View>
       ) : null}
+      {showAll ? (
+        <View testID="to-write-show-all">
+          <Pill label={showAllText(showAll.count)} accessibilityLabel={showAllSpoken(showAll.count)} variant="filled" onPress={showAll.onPress} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
-export function ToWriteList({ backlog, navigation, returnTo, onImport }) {
+export function ToWriteList({ backlog, navigation, returnTo, onImport, period, periodLabel, onShowAll }) {
   const { panel } = useFrameColours();
   const status = backlog ? backlog.status : 'loading';
   const data = status === 'ready' ? backlog.data : null;
@@ -388,15 +406,28 @@ export function ToWriteList({ backlog, navigation, returnTo, onImport }) {
   } else {
     // As today's screen decides it: nothing imported ever, or nothing left (Skipped may still show).
     const skipped = Array.isArray(data.skipped) ? data.skipped : [];
-    const nothingImported = !data.latestImportId && data.count === 0 && skipped.length === 0;
+    // 102 T015: the filter's flag (judged on unfiltered data) when given; else today's check.
+    const nothingImported = typeof data.nothingImported === 'boolean'
+      ? data.nothingImported
+      : !data.latestImportId && data.count === 0 && skipped.length === 0;
     const toWrite = tree.filter((node) => node.kind !== 'skipped');
     const ctx = { open, toggle, write, putBack, busy };
+    // 102 T015: an empty period with stories waiting elsewhere (never under All time).
+    const totalCount = Number.isFinite(data.totalCount) ? data.totalCount : 0;
+    const emptyPeriod = !!period && period.kind !== 'all' && toWrite.length === 0 && totalCount > 0;
     body = nothingImported ? (
       <Message testID="to-write-empty" text={NOTHING_IMPORTED} onImport={onImport} />
     ) : (
       <>
         {toWrite.length > 0 ? <Text testID="to-write-intro" style={[layout.intro, text]}>{INTRO}</Text> : null}
-        {toWrite.length === 0 ? <Message testID="to-write-empty" text={NOTHING_LEFT} /> : null}
+        {emptyPeriod ? (
+          <Message
+            testID="to-write-empty-period"
+            text={emptyPeriodText(periodLabel)}
+            showAll={onShowAll ? { count: totalCount, onPress: onShowAll } : null}
+          />
+        ) : null}
+        {toWrite.length === 0 && !emptyPeriod ? <Message testID="to-write-empty" text={NOTHING_LEFT} /> : null}
         {tree.map((node) => <GroupCard key={node.key} node={node} ctx={ctx} />)}
         <ToWriteCredits seals={sealsShown(tree, open)} />
       </>

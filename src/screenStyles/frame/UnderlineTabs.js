@@ -39,6 +39,7 @@ const ACTIVE_SLOP = { top: 6, bottom: 6, left: 6, right: 6 }; // 32 + 6 + 6 = 44
  * 102 T010: `quietBadge` (New Journal only) draws the underline tabs in the cover colour: the chosen
  * label and line in `tabBar.activeLabel`, the others in the grey `tabBar.label`, and the count badge
  * as a quiet cover tint (`tabBar.activeTint`) that has no fixed width, so a big count never clips.
+ * 102 T015: with `quietBadge` the count has a thousands separator ("1,248") on one line.
  * Absent, nothing changes.
  */
 export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = false, quietBadge = false }) {
@@ -71,8 +72,12 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = f
               </Text>
               {tab.count > 0 ? (
                 <View testID={`underline-tab-badge-${tab.id}`} style={[layout.badge, quietBadge ? layout.quietBadge : null, { backgroundColor: quietBadge ? tabBar.activeTint : panel.strong }]}>
-                  <Text testID={`underline-tab-badge-text-${tab.id}`} style={[layout.badgeText, { color: quietBadge ? tabBar.activeLabel : te.onFilledPill }]}>
-                    {String(tab.count)}
+                  <Text
+                    testID={`underline-tab-badge-text-${tab.id}`}
+                    style={[layout.badgeText, { color: quietBadge ? tabBar.activeLabel : te.onFilledPill }]}
+                    {...(quietBadge ? { numberOfLines: 1 } : null)}
+                  >
+                    {quietBadge ? tab.count.toLocaleString('en-US') : String(tab.count)}
                   </Text>
                 </View>
               ) : null}

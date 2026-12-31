@@ -1248,6 +1248,10 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
       );
     });
     await flush();
+    // 102 T015: Untold Stories follows the chosen period; this block's memories are dated 2026-09
+    // to 2026-11, so it runs under All time, where every one of them shows.
+    await act(async () => { tree.root.findByType(CalendarSheet).props.onPick({ kind: 'all' }); });
+    await flush();
     mounted.push(tree);
     return { tree, navigation };
   }

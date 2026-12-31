@@ -28,6 +28,13 @@
  * header button), `hideQuickCapture` and `hideBackground` are read by JournalScreen. They are set
  * here, once, inside the same memoised object. 102 T013 adds `datebarAbove` there too: the date
  * bar moves above the tabs, so Untold Stories shows it as well.
+ *
+ * 102 T015 (research R6a, FR-010): JournalScreen owns the period and reports it with
+ * `newLook.onPeriodChange` (a state setter, so `newLook` stays one object). This screen keeps
+ * that read-only mirror, narrows the backlog with `filterBacklogByPeriod` (after `withoutWritten`,
+ * inside `useStoryBacklog`), and provides the narrowed data (`UntoldBacklogContext`) and its
+ * waiting count, Skipped not counted (`UntoldCountContext`, the badge). Until the first period
+ * arrives the list waits (spinner) and there is no badge. It never changes the period.
  */
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
@@ -36,6 +43,7 @@ import { NewPage } from '../frame/NewPage';
 import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { useFrameColours } from '../frame/useFrameColours';
 import { ToWriteList } from '../shared/toWrite/ToWriteList';
+import { filterBacklogByPeriod } from '../shared/toWrite/filterBacklogByPeriod';
 import { useStoryBacklog } from '../shared/toWrite/useStoryBacklog';
 import NewJournalHeader from './NewJournalHeader';
 
@@ -49,10 +57,20 @@ export const UntoldCountContext = createContext(null);
 export const UntoldBacklogContext = createContext(null);
 
 /** Untold moments: the shared To write list, coming back to the Journal from writing. */
-export function UntoldList({ navigation }) {
+export function UntoldList({ navigation, period, periodLabel, onShowAll }) {
   const backlog = useContext(UntoldBacklogContext);
   const openImport = useCallback(() => navigation.navigate('Import'), [navigation]);
-  return <ToWriteList backlog={backlog} navigation={navigation} returnTo="Journal" onImport={openImport} />;
+  return (
+    <ToWriteList
+      backlog={backlog}
+      navigation={navigation}
+      returnTo="Journal"
+      onImport={openImport}
+      period={period}
+      periodLabel={periodLabel}
+      onShowAll={onShowAll}
+    />
+  );
 }
 
 /** The tab row JournalScreen draws under the header: `{ tab, onTabChange }`. */
@@ -69,11 +87,23 @@ export default function NewJournalScreen({ navigation, route }) {
   const [tab, setTab] = useState(TAB_TODAY);
   // T009: one read for the list and its badge.
   const backlog = useStoryBacklog(navigation);
-  const untoldCount = backlog.count;
+  // 102 T015: the read-only mirror of JournalScreen's period, and the backlog narrowed to it.
+  const [period, setPeriod] = useState(null);
+  const ready = backlog.status === 'ready' && !!backlog.data;
+  const filtered = useMemo(
+    () => (ready && period ? filterBacklogByPeriod(backlog.data, period) : null),
+    [ready, backlog.data, period],
+  );
+  const untoldCount = filtered && filtered.count > 0 ? filtered.count : null;
+  let untoldBacklog = backlog;
+  if (filtered) untoldBacklog = { ...backlog, data: filtered };
+  else if (ready) untoldBacklog = { ...backlog, status: 'loading', data: null };
 
   const newLook = useMemo(() => ({
     tab,
     onTabChange: setTab,
+    // 102 T015: the period, reported up by JournalScreen (a setter: stable).
+    onPeriodChange: setPeriod,
     Page: NewPage,
     Header: NewJournalHeader,
     Tabs: JournalTabs,
@@ -89,7 +119,7 @@ export default function NewJournalScreen({ navigation, route }) {
   }), [tab]);
 
   return (
-    <UntoldBacklogContext.Provider value={backlog}>
+    <UntoldBacklogContext.Provider value={untoldBacklog}>
       <UntoldCountContext.Provider value={untoldCount}>
         <JournalScreen navigation={navigation} route={route} newLook={newLook} />
       </UntoldCountContext.Provider>

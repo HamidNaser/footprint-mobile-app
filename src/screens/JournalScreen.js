@@ -319,6 +319,14 @@ const ALL_TIME_LABEL = 'All time';
 /** 102 T013 (R13): the New Journal's long day -- "Wednesday, Dec 16, 2026". */
 const LONG_DAY_FORMAT = { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' };
 
+/**
+ * 102 T015: the date bar's words for a day on the New Journal, shared with the Untold list's
+ * empty-period line ("No untold stories on Wednesday, Dec 16, 2026."), so the two always agree.
+ */
+function longDayWords(date) {
+  return new Date(date).toLocaleDateString(undefined, LONG_DAY_FORMAT);
+}
+
 /** Today's short day -- "Wed, Dec 16" -- which Classic keeps. */
 const SHORT_DAY_FORMAT = { weekday: 'short', month: 'short', day: 'numeric' };
 
@@ -421,8 +429,8 @@ const DateSelector = ({
   const styles = useStyles();
   const { palette } = useLook();
   const formattedDate = useMemo(() => {
-    const d = new Date(date);
-    return d.toLocaleDateString(undefined, premiumPeriod ? LONG_DAY_FORMAT : SHORT_DAY_FORMAT);
+    if (premiumPeriod) return longDayWords(date);
+    return new Date(date).toLocaleDateString(undefined, SHORT_DAY_FORMAT);
   }, [date, premiumPeriod]);
   const arrowNoun = premiumPeriod ? 'period' : periodKind;
   const arrowColour = (enabled) => {
@@ -1649,6 +1657,22 @@ export default function JournalScreen({ navigation, route, newLook }) {
   const periodName = useMemo(() => periodLabel(picked), [picked]);
 
   /**
+   * 102 T015 (research R6a): the period, as one object (`data-model.md` "Period"): the picked
+   * month, year or All time, else the open day. Reported up with `newLook.onPeriodChange` on every
+   * change and once on first open, so the New Journal can filter Untold Stories and its badge by
+   * it; this screen stays the only owner of the period. Classic has no `newLook`: nothing is told.
+   */
+  const currentPeriod = useMemo(
+    () => picked || { kind: 'day', date: selectedDateKey },
+    [picked, selectedDateKey],
+  );
+  useEffect(() => {
+    newLookRef.current?.onPeriodChange?.(currentPeriod);
+  }, [currentPeriod]);
+  /** 102 T015: the date bar's words for the period, for the Untold list's empty-period line. */
+  const currentPeriodWords = periodName || longDayWords(selectedDate);
+
+  /**
    * Sorted civil dates that have entries. Drives ◄ ► and the left/right swipe, which move to
    * the next/previous day that actually has entries rather than to the adjacent calendar day.
    *
@@ -1950,6 +1974,9 @@ export default function JournalScreen({ navigation, route, newLook }) {
   }, []);
 
   const closeCalendar = useCallback(() => setShowCalendarSheet(false), []);
+
+  /** 102 T015 (US2 scenario 5): "Show all N" on Untold Stories switches the date bar to All time. */
+  const showAllUntold = useCallback(() => handleCalendarPick({ kind: 'all' }), [handleCalendarPick]);
 
   /**
    * Handle gallery icon press on entry card - opens entry-specific gallery
@@ -3093,7 +3120,16 @@ export default function JournalScreen({ navigation, route, newLook }) {
           first show and hidden on Today; until it is given, the area is an empty slot. */}
       {isNew ? (
         <View testID="journal-untold-area" style={todayHidden ? newAreaStyles.shown : newAreaStyles.hidden}>
-          {newLook.Untold ? <newLook.Untold navigation={navigation} active={todayHidden} /> : null}
+          {/* 102 T015 (R6a): the period, its words, and "Show all", which only this screen can do. */}
+          {newLook.Untold ? (
+            <newLook.Untold
+              navigation={navigation}
+              active={todayHidden}
+              period={currentPeriod}
+              periodLabel={currentPeriodWords}
+              onShowAll={showAllUntold}
+            />
+          ) : null}
         </View>
       ) : null}
 

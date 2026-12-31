@@ -360,6 +360,7 @@ import NewJournalScreen from '../NewJournalScreen';
 import CaptureScreen from '../../../screens/capture/CaptureScreen';
 import { LookProvider } from '../../../theme/LookProvider';
 import { ToWriteList } from '../../shared/toWrite/ToWriteList';
+import { CalendarSheet } from '../../../components/journal/CalendarSheet';
 import { getStoryBacklog, skipStory, unskipStory } from '../../../api/StoryBacklogApi';
 import { JournalService } from '../../../services/JournalService';
 import CaptureDraftStore from '../../../services/CaptureDraftStore';
@@ -522,6 +523,10 @@ async function openJournal() {
   await flush();
   // The tab navigator's arrival focus (the hook skips it: the mount already read).
   await act(async () => { stack.journalNav.emit('focus'); });
+  await flush();
+  // 102 T015: Untold Stories and its badge follow the chosen period; these memories are dated
+  // 2026-10 to 2026-11, so the round trip is run under All time, where every one of them shows.
+  await act(async () => { stack.journal.root.findByType(CalendarSheet).props.onPick({ kind: 'all' }); });
   await flush();
   mounted.push(() => stack.journal);
   mounted.push(() => stack.capture);

@@ -71,7 +71,7 @@ describe.each(['white', 'dark'])('UnderlineTabs quiet badge style (102 T010, %s)
     const badge = flat(byId(tree, 'underline-tab-badge-b')[0].props.style);
     expect(badge.width).toBeUndefined();
     expect(badge.flexShrink).toBe(0);
-    expect(textOf(byId(tree, 'underline-tab-badge-b')[0])).toBe('1248');
+    expect(textOf(byId(tree, 'underline-tab-badge-b')[0])).toBe('1,248'); // 102 T015: thousands separator on the New path
     expect(byId(tree, 'underline-tab-badge-c')).toHaveLength(0);
   });
 

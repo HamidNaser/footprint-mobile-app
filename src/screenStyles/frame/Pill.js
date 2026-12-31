@@ -2,6 +2,8 @@
  * 084 T013: a small label pill (contract section 4). `variant`: `muted` (the soft pill),
  * `filled` (the chosen one: strong, white text) or `empty` (an open slot). Panel and Timeline/Events
  * sets. With `onPress` it is a button whose touch area is at least 44.
+ * 102 T015: an optional `accessibilityLabel` for a button that is spoken in more words than it
+ * shows ("Show all 1,248 untold stories"); absent, the button is exactly as before.
  */
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -27,7 +29,7 @@ function pillColours(colours, tone, variant) {
   return { fill: panel.mutedPill, text: panel.text };
 }
 
-export function Pill({ label, variant = 'muted', tone = 'panel', onPress }) {
+export function Pill({ label, variant = 'muted', tone = 'panel', onPress, accessibilityLabel }) {
   const colours = useFrameColours();
   const c = pillColours(colours, tone, variant);
   const style = [
@@ -40,7 +42,7 @@ export function Pill({ label, variant = 'muted', tone = 'panel', onPress }) {
   );
   if (onPress) {
     return (
-      <Pressable testID="frame-pill" accessibilityRole="button" onPress={onPress} hitSlop={HIT_SLOP} style={style}>
+      <Pressable testID="frame-pill" accessibilityRole="button" {...(accessibilityLabel ? { accessibilityLabel } : null)} onPress={onPress} hitSlop={HIT_SLOP} style={style}>
         {text}
       </Pressable>
     );

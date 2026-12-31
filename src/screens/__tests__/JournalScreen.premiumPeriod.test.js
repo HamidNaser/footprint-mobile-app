@@ -687,3 +687,200 @@ describe('102 T014: All time on My Journal (FR-010, US2 scenario 7)', () => {
     expect(yearHeadings(tree)).toHaveLength(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// T015: Untold Stories filtered and counted by the chosen period (route R6a)
+// ---------------------------------------------------------------------------
+
+const memory = (entryId, date, datePrecision = 'day', where = {}) => ({
+  entryId, date, datePrecision, photoCount: 1, placeName: 'Somewhere',
+  thumbnailUrls: [], countryCode: 'US', country: 'United States', region: 'Kansas', city: 'Lenexa', ...where,
+});
+const FRANCE = { countryCode: 'FR', country: 'France', region: null, city: 'Paris' };
+const NOWHERE = { countryCode: null, country: null, region: null, city: null };
+
+/** Six waiting memories over three years and today, and two skipped ones. */
+function backlogFixture() {
+  return {
+    count: 6,
+    skippedCount: 2,
+    latestImportId: 'imp-1',
+    pictures: [],
+    places: [
+      { placeId: 'p-ks', placeName: 'Lenexa', memories: [
+        memory('m-today', todayKey()),
+        memory('m-aug14', '2025-08-14'),
+        memory('m-2025', '2025-01-01', 'year'),
+        memory('m-2024', '2024-05-02'),
+      ] },
+      { placeId: 'p-fr', placeName: 'Paris', memories: [memory('m-aug20', '2025-08-20', 'day', FRANCE)] },
+      { placeId: 'p-x', placeName: '', memories: [memory('m-aug-rough', '2025-08-01', 'month', NOWHERE)] },
+    ],
+    skipped: [memory('s-aug03', '2025-08-03'), memory('s-2024', '2024-01-01', 'year')],
+  };
+}
+
+const badgeText = (tree) => {
+  const node = host(tree, 'underline-tab-badge-text-untold');
+  return node ? [].concat(node.props.children).join('') : null;
+};
+const untoldArea = (tree) => host(tree, 'journal-untold-area');
+
+/** Opens every group card in the Untold list, so every memory is listed. */
+async function openAllGroups(tree) {
+  for (let guard = 0; guard < 50; guard += 1) {
+    const next = untoldArea(tree).findAll((n) => typeof n.type === 'string'
+      && /^to-write-group-/.test(n.props.testID || '') && n.props.accessibilityState?.expanded === false)[0];
+    if (!next) return;
+    await act(async () => { next.props.onClick(); });
+  }
+}
+
+/** The top-level group cards, with their counts, and the memories listed inside each. */
+function untoldGroups(tree) {
+  const list = host(tree, 'to-write-list');
+  const cards = list.findAll((n) => typeof n.type === 'string' && /^to-write-card-/.test(n.props.testID || '')
+    && !/^to-write-card-memory/.test(n.props.testID) && n.props.testID.indexOf('entry') === -1);
+  // A top-level card is one with no group card above it.
+  const top = cards.filter((card) => !cards.some((other) => other !== card && contains(other, card)));
+  return top.map((card) => {
+    const header = card.findAll((n) => typeof n.type === 'string' && /^to-write-group-/.test(n.props.testID || ''))[0];
+    const count = Number(/, (\d[\d,]*)/.exec(header.props.accessibilityLabel)[1].replace(/,/g, ''));
+    const items = card.findAll((n) => typeof n.type === 'string' && /^to-write-row-/.test(n.props.testID || '')).length;
+    return { key: card.props.testID.replace('to-write-card-', ''), count, items };
+  });
+}
+
+async function renderNewWithBacklog(data = backlogFixture()) {
+  getStoryBacklog.mockImplementation(async () => data);
+  const tree = await renderNew();
+  await flush();
+  return tree;
+}
+
+describe('102 T015: Untold Stories by period (FR-010, US2 scenarios 4, 5; SC-003)', () => {
+  it('on first open the badge counts the first period (today): the period is reported once on opening', async () => {
+    const tree = await renderNewWithBacklog();
+    expect(barWords(tree)).toBe(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }));
+    expect(badgeText(tree)).toBe('1');
+  });
+
+  it('August 2025: only its untold stories, counted without the Skipped group', async () => {
+    const tree = await renderNewWithBacklog();
+    await pick(tree, { kind: 'month', year: 2025, month: 8 });
+    await tapTab(tree, 'untold');
+    expect(badgeText(tree)).toBe('3');
+    await openAllGroups(tree);
+    const listed = untoldArea(tree).findAll((n) => typeof n.type === 'string' && /^to-write-row-/.test(n.props.testID || ''))
+      .map((n) => n.props.testID.replace('to-write-row-', '')).sort();
+    expect(listed).toEqual(['m-aug-rough', 'm-aug14', 'm-aug20', 's-aug03']);
+  });
+
+  it('the badge follows the period on My Journal too, and the period never changes because of Untold', async () => {
+    const tree = await renderNewWithBacklog();
+    await pick(tree, { kind: 'year', year: 2025 });
+    expect(badgeText(tree)).toBe('4');
+    await tapTab(tree, 'untold');
+    expect(barWords(tree)).toBe('2025');
+    await pick(tree, { kind: 'all' });
+    expect(badgeText(tree)).toBe('6');
+  });
+
+  it.each([
+    ['a day', { kind: 'day', date: '2025-08-14' }, 1, 0],
+    ['a month', { kind: 'month', year: 2025, month: 8 }, 3, 1],
+    ['a year', { kind: 'year', year: 2024 }, 1, 1],
+    ['All time', { kind: 'all' }, 6, 2],
+  ])('SC-003 on %s: badge == non-Skipped group counts == non-Skipped items; Skipped count == its items', async (_name, period, waiting, skipped) => {
+    const tree = await renderNewWithBacklog();
+    await tapTab(tree, 'untold');
+    await pick(tree, period);
+    await openAllGroups(tree);
+    const groups = untoldGroups(tree);
+    const others = groups.filter((g) => g.key !== 'skipped');
+    const sumCounts = others.reduce((n, g) => n + g.count, 0);
+    const sumItems = others.reduce((n, g) => n + g.items, 0);
+    expect(badgeText(tree)).toBe(String(waiting));
+    expect(sumCounts).toBe(waiting);
+    expect(sumItems).toBe(waiting);
+    const skippedGroup = groups.find((g) => g.key === 'skipped');
+    if (skipped === 0) {
+      expect(skippedGroup).toBeUndefined();
+    } else {
+      expect(skippedGroup.count).toBe(skipped);
+      expect(skippedGroup.items).toBe(skipped);
+    }
+  });
+
+  it('an empty period: no badge, "No untold stories on March 2023." and "Show all 6", which switches to All time', async () => {
+    const tree = await renderNewWithBacklog();
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'month', year: 2023, month: 3 });
+    expect(badgeText(tree)).toBeNull();
+    expect(texts(untoldArea(tree))).toContain('No untold stories on March 2023.');
+    const button = untoldArea(tree).findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Show all 6 untold stories')[0];
+    expect(texts(button)).toEqual(['Show all 6']);
+    await act(async () => { button.props.onClick(); });
+    await flush();
+    expect(barWords(tree)).toBe('All time');
+    expect(badgeText(tree)).toBe('6');
+    expect(texts(untoldArea(tree))).not.toContain('No untold stories on March 2023.');
+  });
+
+  it('an empty day is named in the date bar\'s words', async () => {
+    const tree = await renderNewWithBacklog();
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'day', date: '2026-12-15' });
+    expect(texts(untoldArea(tree))).toContain(`No untold stories on ${barWords(tree)}.`);
+    expect(barWords(tree)).toBe('Tuesday, Dec 15, 2026');
+  });
+
+  it('a period with only skipped photos shows the message with the Skipped group below it', async () => {
+    const data = backlogFixture();
+    data.places = data.places.map((p) => ({ ...p, memories: p.memories.filter((m) => !m.date.startsWith('2024')) }));
+    const tree = await renderNewWithBacklog(data);
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'year', year: 2024 });
+    expect(badgeText(tree)).toBeNull();
+    expect(texts(untoldArea(tree))).toContain('No untold stories on 2024.');
+    expect(comesBefore(tree.root, host(tree, 'to-write-empty-period'), host(tree, 'to-write-card-skipped'))).toBe(true);
+  });
+
+  it('a large backlog shows "1,248" on the badge and in "Show all"', async () => {
+    const many = Array.from({ length: 1248 }, (_, i) => memory(`big-${i}`, '2020-06-01'));
+    const data = { ...backlogFixture(), count: 1248, places: [{ placeId: 'p-big', placeName: 'Lenexa', memories: many }], skipped: [] };
+    const tree = await renderNewWithBacklog(data);
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'all' });
+    expect(badgeText(tree)).toBe('1,248');
+    expect(host(tree, 'underline-tab-badge-text-untold').props.numberOfLines).toBe(1);
+    await pick(tree, { kind: 'month', year: 2023, month: 3 });
+    expect(untoldArea(tree).findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Show all 1,248 untold stories')).toHaveLength(1);
+  });
+
+  it('nothing waiting anywhere: "Nothing left to write." and no "Show all", also under All time', async () => {
+    const data = { ...backlogFixture(), count: 0, places: [], skipped: [] };
+    const tree = await renderNewWithBacklog(data);
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'month', year: 2023, month: 3 });
+    expect(texts(untoldArea(tree))).toContain('Nothing left to write.');
+    expect(texts(untoldArea(tree)).some((t) => /^Show all/.test(t))).toBe(false);
+    await pick(tree, { kind: 'all' });
+    expect(texts(untoldArea(tree))).toContain('Nothing left to write.');
+  });
+
+  it('a period with no matches after an import never says "You haven\'t imported any photos yet."', async () => {
+    const tree = await renderNewWithBacklog({ ...backlogFixture(), latestImportId: null });
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'month', year: 2023, month: 3 });
+    expect(texts(untoldArea(tree))).not.toContain("You haven't imported any photos yet.");
+    expect(texts(untoldArea(tree))).toContain('No untold stories on March 2023.');
+  });
+
+  it('nothing ever imported still says so, whatever the period', async () => {
+    const tree = await renderNewWithBacklog({ count: 0, skippedCount: 0, latestImportId: null, places: [], skipped: [], pictures: [] });
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'month', year: 2023, month: 3 });
+    expect(texts(untoldArea(tree))).toContain("You haven't imported any photos yet.");
+  });
+});

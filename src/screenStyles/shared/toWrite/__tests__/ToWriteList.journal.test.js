@@ -109,3 +109,132 @@ describe('look values the Journal spec states and 086 leaves open (090 FR-020, F
     expect(thumb).toEqual(expect.objectContaining({ width: 44, height: 40, borderRadius: 9 }));
   });
 });
+
+// ---------------------------------------------------------------------------
+// 102 T015 (FR-010; US2 scenarios 4, 5): the list filtered by the chosen period. The New Journal
+// hands over `filterBacklogByPeriod`'s output with `period`, `periodLabel` and `onShowAll`.
+// ---------------------------------------------------------------------------
+
+const skippedOne = { ...one, entryId: 's1', date: '2025-08-03' };
+const filtered = (overrides = {}) => ({
+  count: 0, skippedCount: 0, totalCount: 3, latestImportId: 'imp-1', nothingImported: false,
+  places: [], skipped: [], pictures: [], ...overrides,
+});
+const AUG = { kind: 'month', year: 2025, month: 8 };
+const showAllButtons = (root) => root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'frame-pill' && n.props.accessibilityRole === 'button'
+  && n.findAllByType(Text).some((t) => /^Show all/.test([].concat(t.props.children).join(''))));
+
+function before(root, a, b) {
+  let seenA = false;
+  let answer = null;
+  const walk = (node) => {
+    if (answer !== null || !node || typeof node !== 'object') return;
+    if (node === a) seenA = true;
+    if (node === b) { answer = seenA; return; }
+    (node.children || []).forEach(walk);
+  };
+  walk(root);
+  return answer;
+}
+
+describe('102 T015: an empty period (FR-010, US2 scenario 5)', () => {
+  it('says "No untold stories on August 2025." and offers "Show all N", which calls onShowAll', async () => {
+    const onShowAll = jest.fn();
+    const root = await draw({ backlog: makeBacklog({ data: filtered(), count: null }), period: AUG, periodLabel: 'August 2025', onShowAll });
+    expect(texts(root)).toContain('No untold stories on August 2025.');
+    expect(texts(root)).not.toContain(NOTHING_IMPORTED);
+    expect(texts(root)).not.toContain('Nothing left to write.');
+    expect(texts(root)).not.toContain('Tap a memory to write its story.');
+    const buttons = showAllButtons(root);
+    expect(buttons).toHaveLength(1);
+    expect(texts(buttons[0])).toEqual(['Show all 3']);
+    expect(buttons[0].props.accessibilityLabel).toBe('Show all 3 untold stories');
+    await act(async () => { buttons[0].props.onClick(); });
+    expect(onShowAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes a large N with a thousands separator, shown and spoken', async () => {
+    const root = await draw({ backlog: makeBacklog({ data: filtered({ totalCount: 1248 }) }), period: AUG, periodLabel: 'August 2025', onShowAll: jest.fn() });
+    const [button] = showAllButtons(root);
+    expect(texts(button)).toEqual(['Show all 1,248']);
+    expect(button.props.accessibilityLabel).toBe('Show all 1,248 untold stories');
+  });
+
+  it('names a day in the date bar\'s words', async () => {
+    const root = await draw({
+      backlog: makeBacklog({ data: filtered() }),
+      period: { kind: 'day', date: '2026-12-16' },
+      periodLabel: 'Wednesday, Dec 16, 2026',
+      onShowAll: jest.fn(),
+    });
+    expect(texts(root)).toContain('No untold stories on Wednesday, Dec 16, 2026.');
+  });
+
+  it('a period with only skipped photos shows the message with the Skipped group below it', async () => {
+    const root = await draw({
+      backlog: makeBacklog({ data: filtered({ skipped: [skippedOne], skippedCount: 1 }) }),
+      period: AUG, periodLabel: 'August 2025', onShowAll: jest.fn(),
+    });
+    expect(texts(root)).toContain('No untold stories on August 2025.');
+    const message = root.findByProps({ testID: 'to-write-empty-period' });
+    const skippedCard = root.findByProps({ testID: 'to-write-card-skipped' });
+    expect(before(root, message, skippedCard)).toBe(true);
+    expect(showAllButtons(root)).toHaveLength(1);
+  });
+
+  it('when no story is waiting anywhere: no "Show all", today\'s "Nothing left to write." and the period\'s Skipped below', async () => {
+    const root = await draw({
+      backlog: makeBacklog({ data: filtered({ totalCount: 0, skipped: [skippedOne], skippedCount: 1 }) }),
+      period: AUG, periodLabel: 'August 2025', onShowAll: jest.fn(),
+    });
+    expect(texts(root)).toContain('Nothing left to write.');
+    expect(texts(root)).not.toContain('No untold stories on August 2025.');
+    expect(showAllButtons(root)).toHaveLength(0);
+    expect(before(root, root.findByProps({ testID: 'to-write-empty' }), root.findByProps({ testID: 'to-write-card-skipped' }))).toBe(true);
+  });
+
+  it('under All time with nothing waiting: "Nothing left to write.", no "Show all"', async () => {
+    const root = await draw({
+      backlog: makeBacklog({ data: filtered({ totalCount: 0 }) }),
+      period: { kind: 'all' }, periodLabel: 'All time', onShowAll: jest.fn(),
+    });
+    expect(texts(root)).toContain('Nothing left to write.');
+    expect(showAllButtons(root)).toHaveLength(0);
+  });
+
+  it('a period with no matches after an import never says "nothing imported", even with no import id', async () => {
+    const root = await draw({
+      backlog: makeBacklog({ data: filtered({ latestImportId: null, totalCount: 2 }) }),
+      period: AUG, periodLabel: 'August 2025', onShowAll: jest.fn(), onImport: jest.fn(),
+    });
+    expect(texts(root)).not.toContain(NOTHING_IMPORTED);
+    expect(importButton(root)).toHaveLength(0);
+    expect(texts(root)).toContain('No untold stories on August 2025.');
+  });
+
+  it('"You haven\'t imported any photos yet." comes from the nothingImported flag and wins', async () => {
+    const root = await draw({
+      backlog: makeBacklog({ data: filtered({ latestImportId: null, totalCount: 0, nothingImported: true }) }),
+      period: AUG, periodLabel: 'August 2025', onShowAll: jest.fn(), onImport: jest.fn(),
+    });
+    expect(texts(root)).toContain(NOTHING_IMPORTED);
+    expect(texts(root)).not.toContain('No untold stories on August 2025.');
+    expect(showAllButtons(root)).toHaveLength(0);
+  });
+
+  it('the load error wins over the period', async () => {
+    const root = await draw({ backlog: makeBacklog({ status: 'error', data: null }), period: AUG, periodLabel: 'August 2025', onShowAll: jest.fn() });
+    expect(texts(root)).toContain("Couldn't load your list.");
+    expect(texts(root)).not.toContain('No untold stories on August 2025.');
+  });
+
+  it('a period with stories lists them, with no empty-period message', async () => {
+    const root = await draw({
+      backlog: makeBacklog({ data: filtered({ count: 1, places: [{ placeId: 'p1', placeName: 'Lenexa', memories: [one] }] }) }),
+      period: AUG, periodLabel: 'August 2025', onShowAll: jest.fn(),
+    });
+    expect(texts(root)).toContain('Tap a memory to write its story.');
+    expect(texts(root)).not.toContain('No untold stories on August 2025.');
+    expect(showAllButtons(root)).toHaveLength(0);
+  });
+});
