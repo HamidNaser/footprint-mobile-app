@@ -1653,7 +1653,8 @@ const PREMIUM_GAP = 10;
 const PREMIUM_PADDING = 12;
 // The sync marks that say something is wrong (waiting, conflict, phone-only); safely sent -- or on
 // its way -- shows none (FR-013).
-const PREMIUM_WARNING_STATUSES = new Set(['pending', 'conflict', 'local_only']);
+// 'failed' (not sent) kept a mark before 102 and keeps one (review fix).
+const PREMIUM_WARNING_STATUSES = new Set(['pending', 'conflict', 'local_only', 'failed']);
 // The chip is 30 tall; 7 above and below make 44 (FR-021).
 const PREMIUM_CHIP_HEIGHT = 30;
 const PREMIUM_CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 };

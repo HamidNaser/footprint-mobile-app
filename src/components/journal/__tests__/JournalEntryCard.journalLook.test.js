@@ -177,6 +177,13 @@ describe('102 T011: my own memories', () => {
     expect(icons(tree)).toContain(icon);
   });
 
+  // 102 review fix: a memory that failed to send kept a mark before this feature; it keeps one
+  // on the premium card (SyncStatusBadge's own icon for it, unchanged).
+  it('failed (not sent) keeps a warning mark', async () => {
+    const tree = await render({ entry: entryWith({ syncStatus: 'failed' }) });
+    expect(icons(tree)).toContain('cloud-outline');
+  });
+
   it('shows the audience chip with its label, and tapping it opens "Who can see it?"', async () => {
     const onChangeAudience = jest.fn();
     const entry = entryWith();
