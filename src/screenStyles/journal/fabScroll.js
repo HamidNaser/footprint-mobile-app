@@ -29,9 +29,13 @@ export function onFabVisible(cb) {
   return () => { listeners.delete(cb); };
 }
 
-/** The Journal opened or was returned to: shown, offset forgotten. */
-export function resetFab() {
-  lastY = 0;
+/**
+ * The Journal opened or was returned to: shown. `offset` is where the list is now (0 when it
+ * opens); the next move is measured from it, so scrolling up from a kept place never reads as a
+ * big move down.
+ */
+export function resetFab(offset = 0) {
+  lastY = offset;
   setVisible(true);
 }
 

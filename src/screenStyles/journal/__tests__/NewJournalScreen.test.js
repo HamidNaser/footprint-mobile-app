@@ -1123,6 +1123,13 @@ describe('with newLook: what selects Today (FR-003)', () => {
     expect(look.onTabChange).not.toHaveBeenCalled();
   });
 
+  it('103 T011: Classic feed has no onScroll and no throttle', async () => {
+    const { tree } = await render(undefined);
+    const list = tree.root.findAllByType(require('react-native').FlatList)[0];
+    expect(list.props.onScroll).toBeUndefined();
+    expect(list.props.scrollEventThrottle).toBeUndefined();
+  });
+
   it('Classic is untouched: the banner only refreshes and no tab is told anything', async () => {
     mockRealtime.hasNewEntries = true;
     mockRealtime.newEntryCount = 1;
@@ -1157,6 +1164,39 @@ describe('NewJournalScreen', () => {
     mounted.push(tree);
     return { tree, navigation };
   }
+
+  it('103 T011: newLook.onScroll feeds the + button, newLook.onFocus brings it back', async () => {
+    const fab = require('../fabScroll');
+    fab.resetFab();
+    const { tree } = await renderNew();
+    const look = tree.root.findByType(JournalScreen).props.newLook;
+    expect(typeof look.onScroll).toBe('function');
+    expect(typeof look.onFocus).toBe('function');
+    const ev = (y) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    look.onScroll(ev(300));
+    expect(fab.getFabVisible()).toBe(false);
+    look.onFocus();
+    expect(fab.getFabVisible()).toBe(true);
+    // Back at the offset the list kept (300): scrolling up shows, it does not read as a big move down.
+    look.onScroll(ev(280));
+    expect(fab.getFabVisible()).toBe(true);
+    look.onScroll(ev(400));
+    expect(fab.getFabVisible()).toBe(false);
+  });
+
+  it('103 T011: the feed gets onScroll with a 16 ms throttle, and coming back to the screen resets the + button', async () => {
+    const fab = require('../fabScroll');
+    const { tree } = await renderNew();
+    const list = tree.root.findAllByType(require('react-native').FlatList)[0];
+    expect(typeof list.props.onScroll).toBe('function');
+    expect(list.props.scrollEventThrottle).toBe(16);
+    await act(async () => {
+      list.props.onScroll({ nativeEvent: { contentOffset: { y: 300 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    });
+    expect(fab.getFabVisible()).toBe(false);
+    await act(async () => { require('@react-navigation/native').__focus(); });
+    expect(fab.getFabVisible()).toBe(true);
+  });
 
   it('draws JournalScreen with a newLook of the frame parts', async () => {
     const { tree } = await renderNew();

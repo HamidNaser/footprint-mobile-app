@@ -73,6 +73,17 @@ describe('fabScroll', () => {
     expect(getFabVisible()).toBe(false);
   });
 
+  it('resetFab(offset) keeps a retained offset, so the first scroll up from there shows it', () => {
+    scroll(900);
+    expect(getFabVisible()).toBe(false);
+    resetFab(900); // returned to the list at the offset it kept
+    expect(getFabVisible()).toBe(true);
+    scroll(880); // scrolling up: stays shown
+    expect(getFabVisible()).toBe(true);
+    scroll(960); // scrolling down from there hides
+    expect(getFabVisible()).toBe(false);
+  });
+
   it('tells listeners only on a change, and unsubscribe stops it', () => {
     const cb = jest.fn();
     const off = onFabVisible(cb);

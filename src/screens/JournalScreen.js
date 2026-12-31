@@ -2218,6 +2218,13 @@ export default function JournalScreen({ navigation, route, newLook }) {
    * on arriving at the Journal would be noise over somebody's memories. Where a failure *is*
    * said is `openEdit` below, which is an explicit action with something to lose.
    */
+  // 103 T011: New only -- on opening and on every return, the + button is shown again.
+  useFocusEffect(
+    useCallback(() => {
+      newLookRef.current?.onFocus?.();
+    }, []),
+  );
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
@@ -3095,6 +3102,9 @@ export default function JournalScreen({ navigation, route, newLook }) {
               stickyHeaderIndices={displayRows ? displayRows.stickyIndices : undefined}
               onViewableItemsChanged={onViewableItemsChanged}
               onScrollToIndexFailed={handleScrollToIndexFailed}
+              // 103 T011: New only -- the list's scroll drives the + button (Classic: no handler).
+              onScroll={newLook?.onScroll}
+              scrollEventThrottle={newLook?.onScroll ? 16 : undefined}
               contentContainerStyle={feedContentStyle}
               showsVerticalScrollIndicator={false}
               refreshControl={
