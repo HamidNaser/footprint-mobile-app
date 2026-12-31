@@ -352,3 +352,19 @@ describe('nothing here prevents the largest text size from working (FR-014, SC-0
     });
   });
 });
+
+describe('the All time view names itself (102 T017)', () => {
+  it('is a button spoken "All time", never selected', async () => {
+    const tree = await mount({ allowAll: true });
+    const tab = control(tree, 'calendar-view-all');
+    expect(tab.props.accessibilityRole).toBe('button');
+    expect(tab.props.accessibilityLabel).toBe('All time');
+    expect(tab.props.accessibilityState.selected).toBe(false);
+  });
+
+  it('the other three keep their "… view" names', async () => {
+    const tree = await mount({ allowAll: true });
+    expect(control(tree, 'calendar-view-date').props.accessibilityLabel).toBe('Date view');
+    expect(control(tree, 'calendar-view-year').props.accessibilityLabel).toBe('Year view');
+  });
+});

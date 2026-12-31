@@ -3219,6 +3219,9 @@ export default function JournalScreen({ navigation, route, newLook }) {
         picked={picked || { kind: 'day', date: selectedDateKey }}
         // 102 T016: on Untold Stories, the untold stories' index (`stepIndex`); else today's.
         index={stepIndex}
+        // 102 T017 (FR-008): New only -- the Journal's own colours and the "All time" tab.
+        colours={isNew ? newColours?.calendar : undefined}
+        allowAll={isNew}
         onPick={handleCalendarPick}
         onClose={closeCalendar}
       />

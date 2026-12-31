@@ -2094,3 +2094,49 @@ describe('CalendarSheet dateFooter (067 T033)', () => {
     expect(anyNode(tree, 'date-footer-mock')).toBeUndefined();
   });
 });
+
+describe('CalendarSheet colours and allowAll (102 T017, FR-008)', () => {
+  const JOURNAL_COLOURS = {
+    sheet: '#111111', text: '#222222', quiet: '#333333', line: '#444444',
+    soft: '#555555', accent: '#666666', onAccent: '#777777',
+  };
+  const flat = (style) => StyleSheet.flatten(style) || {};
+
+  it('without the props it offers three views and the parchment colours', async () => {
+    const tree = await mount(Sheet);
+    expect(exists(tree, 'calendar-view-all')).toBe(false);
+    expect(exists(tree, 'calendar-view-year')).toBe(true);
+    expect(flat(anyNode(tree, 'calendar-sheet').props.style).backgroundColor).toBe(COLOURS.paper);
+  });
+
+  it('with colours the sheet, text and borders are the Journal\'s, and the chosen item takes the accent', async () => {
+    const tree = await mount(Sheet, { colours: JOURNAL_COLOURS });
+    expect(flat(anyNode(tree, 'calendar-sheet').props.style).backgroundColor).toBe('#111111');
+    expect(styleOf(tree, 'calendar-view-date').backgroundColor).toBe('#555555');
+    expect(styleOf(tree, 'calendar-view-date').borderColor).toBe('#666666');
+    expect(styleOf(tree, 'calendar-view-month').borderColor).not.toBe('#666666');
+    expect(styleOf(tree, dayId('2026-11-05')).backgroundColor).toBe('#666666');
+    expect(styleOf(tree, dayId(TODAY)).borderColor).toBe('#666666');
+    expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-05')))).color).toBe('#777777');
+    expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-12')))).color).toBe('#222222');
+    expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-06')))).color).toBe('#444444');
+  });
+
+  it('allowAll adds a fourth view, All time, after Year', async () => {
+    const tree = await mount(Sheet, { allowAll: true });
+    expect(['date', 'month', 'year', 'all'].map((v) => exists(tree, `calendar-view-${v}`)))
+      .toEqual([true, true, true, true]);
+    expect(textOf(tree, 'calendar-view-all')).toBe('All time');
+  });
+
+  it('choosing All time picks {kind:\'all\'} and nothing else, leaving the view where it was', async () => {
+    const onPick = jest.fn();
+    const onClose = jest.fn();
+    const tree = await mount(Sheet, { allowAll: true, onPick, onClose });
+    tap(tree, 'calendar-view-all');
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith({ kind: 'all' });
+    expect(onClose).not.toHaveBeenCalled(); // the screen closes it on the pick, as for any pick
+    expect(styleOf(tree, 'calendar-view-date').borderColor).toBe(COLOURS.picked);
+  });
+});

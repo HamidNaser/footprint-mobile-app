@@ -980,3 +980,21 @@ describe('102 T016: the calendar and arrows on Untold Stories (FR-010, US2 scena
 function formatMonth(year, month) {
   return new Date(year, month - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
+
+describe('102 T017: the calendar gets the Journal\'s colours and All time on New only (FR-008)', () => {
+  it('New passes colours and allowAll', async () => {
+    const tree = await renderNew();
+    const props = tree.root.findByType(CalendarSheet).props;
+    expect(props.allowAll).toBe(true);
+    expect(props.colours).toEqual(expect.objectContaining({
+      sheet: expect.any(String), text: expect.any(String), accent: expect.any(String), onAccent: expect.any(String),
+    }));
+  });
+
+  it('Classic passes neither', async () => {
+    const tree = await renderClassic();
+    const props = tree.root.findByType(CalendarSheet).props;
+    expect(props.allowAll).toBeFalsy();
+    expect(props.colours).toBeUndefined();
+  });
+});
