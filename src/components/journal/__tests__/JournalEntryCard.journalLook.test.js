@@ -237,6 +237,51 @@ describe('102 T011: what the card does not draw', () => {
   });
 });
 
+// 102 T023: the 090 `frame={{ colors, border }}` had one caller left, the picker preview, which now
+// draws a `journalLook` card. The frame is retired; these cases replace `JournalEntryCard.frame.test.js`
+// one for one, on the `journalLook` path.
+describe('102 T023: the card surface (replaces the retired 090 frame cases)', () => {
+  it('draws the line, corners, shadow and spacing from journalLook', async () => {
+    const look = lookFor('white');
+    const tree = await render({}, 'white', look);
+    const s = StyleSheet.flatten(tree.toJSON().props.style);
+    expect(s.borderWidth).toBe(1);
+    expect(s.borderColor).toBe(look.colours.panel.line);
+    expect(s.borderRadius).toBe(14);
+    expect(s).toMatchObject(look.colours.shadow);
+    expect(s.marginBottom).toBe(10);
+  });
+
+  it('draws a solid surface from colours.panel.card, and no gradient', async () => {
+    const look = lookFor('white');
+    const tree = await render({}, 'white', look);
+    expect(tree.root.findAllByType(Gradient)).toHaveLength(0);
+    expect(StyleSheet.flatten(tree.toJSON().props.style).backgroundColor).toBe(look.colours.panel.card[0]);
+  });
+
+  it('leaves the contents unchanged', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: [{ type: 'text', content: 'Picnic at the lake' }] }) });
+    expect(JSON.stringify(tree.toJSON())).toContain('Picnic at the lake');
+  });
+
+  it('absent, is today: no border, corners, spacing or gradient', async () => {
+    const tree = await render({}, 'white', null);
+    const s = StyleSheet.flatten(tree.toJSON().props.style);
+    expect(s.borderWidth).toBeUndefined();
+    expect(s.borderRadius).toBeUndefined();
+    expect(s.marginBottom).toBeUndefined();
+    expect(tree.root.findAll((n) => n.props.testID === 'frame-gradient')).toHaveLength(0);
+  });
+
+  it('a retired frame given by a screen draws nothing: today\'s card', async () => {
+    const tree = await render({ frame: { colors: ['#111111', '#222222'], border: '#333333' } }, 'white', null);
+    const s = StyleSheet.flatten(tree.toJSON().props.style);
+    expect(s.borderWidth).toBeUndefined();
+    expect(s.borderRadius).toBeUndefined();
+    expect(tree.root.findAll((n) => n.props.testID === 'frame-gradient')).toHaveLength(0);
+  });
+});
+
 describe('102 T011: status lines are today\'s', () => {
   it('refused: "Not shared — tap to choose…", which opens the audience sheet', async () => {
     const tree = await render({ entry: entryWith({ shareState: ShareState.REFUSED }), onReshare: jest.fn() });

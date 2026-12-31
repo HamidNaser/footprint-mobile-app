@@ -1,15 +1,15 @@
 /**
  * 090 T011: New Journal's picker preview (74 x 104; 084 contract section on `Preview`).
  *
- * The Today tab drawn at four times the size and scaled down: the script "Journal", the two tabs
- * (Today chosen) and two real `JournalEntryCard`s in the frame's colours (`frame`, T002) with
- * invented local memories that carry text only (no pictures), with no sync badge and no reactions
- * row. It makes no request, sets no timer and reads no navigator, account, safe area or network
+ * My Journal drawn at four times the size and scaled down: the script "Journal", the two tabs
+ * ("My Journal" chosen, "Untold Stories"; 102 T023, FR-022) and one real `JournalEntryCard` on the
+ * premium `journalLook` path (102 T011) with an invented local memory that carries text only (no
+ * pictures), with no sync badge and no reactions row. It makes no request, sets no timer and reads no navigator, account, safe area or network
  * picture, so `NewJournalHeader` (whose `NewHeader` reads the navigator and the account) is not
  * used: the title is drawn from the same script font and colours. Home's, Events' and Family's
  * previews are the precedent.
  */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Text, View } from 'react-native';
 
 import { JournalEntryCard } from '../../components/journal/JournalEntryCard';
@@ -24,23 +24,22 @@ const FULL = { width: BOX.width * SCALE, height: BOX.height * SCALE };
 
 const noop = () => {};
 
+// 102 T023 (FR-022): the New Journal's own tab names (`NewJournalScreen`), with no count.
 const TABS = [
-  { id: 'today', label: 'Today' },
-  { id: 'untold', label: 'Untold moments' },
+  { id: 'today', label: 'My Journal' },
+  { id: 'untold', label: 'Untold Stories' },
 ];
 
 const USER = { id: 'pv-me', name: 'Maya Hart' };
 const NOW = Date.UTC(2027, 3, 17, 12, 0, 0);
 
-// Invented memories, saved on this phone, text only.
+// One invented memory, saved on this phone, text only, with its own civil date for the premium
+// card's header.
 const ENTRIES = [
   {
     localId: 'pv-1', id: 'pv-1', userId: USER.id, visibility: 'family', syncStatus: 'synced', createdAt: NOW,
+    date: '2027-04-17', datePrecision: 'day', time: '10:30',
     contentBlocks: [{ type: 'text', content: 'A slow Sunday walk by the river with the kids.' }],
-  },
-  {
-    localId: 'pv-2', id: 'pv-2', userId: USER.id, visibility: 'private', syncStatus: 'synced', createdAt: NOW - 3600000,
-    contentBlocks: [{ type: 'text', content: 'First snow of the year, and the garden went quiet.' }],
   },
 ];
 
@@ -63,13 +62,13 @@ const layout = {
 export default function NewJournalPreview() {
   const colours = useFrameColours();
   const scriptFont = useScriptFont();
-  const frame = { colors: colours.panel.card, border: colours.panel.line };
+  const journalLook = useMemo(() => ({ colours, kindColours: colours.kinds }), [colours]);
   return (
     <View style={layout.box} testID="new-journal-preview-box" pointerEvents="none">
       <View style={layout.full}>
         <NewPage preview testID="new-journal-preview">
           <Text numberOfLines={1} style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}>Journal</Text>
-          <UnderlineTabs tabs={TABS} activeId="today" onChange={noop} />
+          <UnderlineTabs tabs={TABS} activeId="today" onChange={noop} quietBadge />
           <View style={layout.body}>
             {ENTRIES.map((entry) => (
               <JournalEntryCard
@@ -77,7 +76,7 @@ export default function NewJournalPreview() {
                 entry={entry}
                 user={USER}
                 currentUserId={USER.id}
-                frame={frame}
+                journalLook={journalLook}
                 showSyncStatus={false}
                 showEngagement={false}
               />
