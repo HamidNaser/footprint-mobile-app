@@ -520,7 +520,7 @@ export const EngagementSection = memo(({
                     return reaction ? (
                       <Text 
                         key={key} 
-                        style={[styles.stackedEmoji, { marginLeft: index > 0 ? -4 : 0 }, footCount]}
+                        style={[styles.stackedEmoji, { marginLeft: index > 0 ? -4 : 0 }]}
                       >
                         {reaction.emoji}
                       </Text>
@@ -580,7 +580,7 @@ export const EngagementSection = memo(({
               : null)}
           >
             {userReaction ? (
-              <Text style={[styles.actionEmoji, footCount]}>
+              <Text style={styles.actionEmoji}>
                 {getReactionByKey(userReaction)?.emoji || '❤️'}
               </Text>
             ) : (
