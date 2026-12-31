@@ -1127,3 +1127,168 @@ describe('the badges handed to a media block (round-1 item 7)', () => {
     expect(blockBadgeArrays(tree)[0]).toBe(before[0]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 102 T019 -- the New Journal's card hands its look to the map
+// ---------------------------------------------------------------------------
+
+/**
+ * 102 T019 (FR-016, US3 scenarios 1-4): on the `journalLook` path the card passes `premium`,
+ * `kindColours` and `dark` (from the app's look) to the map, and nowhere else. A single pin then
+ * wears the colour of its piece's number marker; tapping a pin still highlights its pieces for
+ * 1.5 s and scrolls to the first; and the placeholder still holds exactly the map's height, which
+ * is shorter now the heading is gone.
+ */
+describe('the New Journal card hands its look to the map (102 T019)', () => {
+  const { screenStyleColours } = require('../../../theme/screenStyleColours');
+  const { LookProvider } = require('../../../theme/LookProvider');
+  const MemoryRouteMapModule = require('../../map/MemoryRouteMap');
+  const MemoryRouteMapComponent = MemoryRouteMapModule.default.type ?? MemoryRouteMapModule.default;
+
+  const lookFor = (look) => {
+    const colours = screenStyleColours(look, '#0066ad');
+    return { colours, kindColours: colours.kinds };
+  };
+  const WHITE_LOOK = lookFor('white');
+
+  const entry = entryWith([
+    text('on the 34 bus', { location: BUS }),
+    audio('a-platform', { location: PLATFORM }),
+  ]);
+
+  const mapProps = (tree) => tree.root.findAll((node) => node.type === MemoryRouteMapComponent)[0].props;
+
+  const renderIn = async (look, element) => {
+    let tree;
+    await act(async () => {
+      tree = renderer.create(<LookProvider initialLook={look}>{element}</LookProvider>);
+    });
+    trees.push(tree);
+    return tree;
+  };
+
+  it('passes premium and the kind colours, and not Dark, on White', async () => {
+    const tree = await render(entry, { journalLook: WHITE_LOOK });
+    const props = mapProps(tree);
+
+    expect(props.premium).toBe(true);
+    expect(props.kindColours).toBe(WHITE_LOOK.kindColours);
+    expect(props.dark).toBe(false);
+  });
+
+  it('passes Dark when the app is in Dark, and the map takes its dark style', async () => {
+    const look = lookFor('dark');
+    const tree = await renderIn(
+      'dark',
+      <JournalEntryCard entry={entry} user={user} currentUserId="u1" journalLook={look} />,
+    );
+
+    expect(mapProps(tree).dark).toBe(true);
+    expect(mapProps(tree).kindColours).toBe(look.kindColours);
+    expect(mapViews(tree)[0].props.userInterfaceStyle).toBe('dark');
+  });
+
+  it('passes none of them without a journalLook, so the map is today\'s', async () => {
+    const tree = await render(entry);
+    const props = mapProps(tree);
+
+    expect(props).not.toHaveProperty('premium');
+    expect(props).not.toHaveProperty('kindColours');
+    expect(props).not.toHaveProperty('dark');
+    expect(has(tree, 'memory-route-map-title')).toBe(true);
+  });
+
+  it('shows no heading or piece count above the map', async () => {
+    const tree = await render(entry, { journalLook: WHITE_LOOK });
+
+    expect(has(tree, 'memory-route-map-title')).toBe(false);
+    expect(has(tree, 'memory-route-map-subtitle')).toBe(false);
+    expect(mapViews(tree)).toHaveLength(1);
+  });
+
+  it('colours a single pin as its piece\'s number marker is coloured', async () => {
+    const tree = await render(entry, { journalLook: WHITE_LOOK });
+    const markerFill = (number) =>
+      StyleSheet.flatten(withTestId(tree, `piece-badge-${number}`)[0].props.style).backgroundColor;
+    const pinFill = (place) => {
+      const marker = tree.root
+        .findAll((node) => node.type === 'Marker')
+        .find((m) => m.props.coordinate.latitude === place.lat);
+      return StyleSheet.flatten(marker.findAll(byTestId('numbered-pin'))[0].props.style).backgroundColor;
+    };
+
+    expect(markerFill(1)).toBe(WHITE_LOOK.kindColours.text);
+    expect(pinFill(BUS)).toBe(markerFill(1));
+    expect(markerFill(2)).toBe(WHITE_LOOK.kindColours.audio);
+    expect(pinFill(PLATFORM)).toBe(markerFill(2));
+  });
+
+  it('holds open exactly the shorter height the premium map takes', async () => {
+    const mixed = entryWith([
+      text('on the 34 bus', { location: BUS }),
+      text('somewhere on the way'),
+    ]);
+    for (const subject of [entry, mixed]) {
+      const visible = await render(subject, { journalLook: WHITE_LOOK });
+      const hidden = await render(subject, { journalLook: WHITE_LOOK, isVisible: false });
+
+      expect(placeholderStyle(hidden).height).toBe(mountedSlotHeight(visible));
+      expect(placeholderStyle(hidden).marginTop).toBe(slotGap(visible));
+    }
+    const hidden = await render(entry, { journalLook: WHITE_LOOK, isVisible: false });
+    expect(placeholderStyle(hidden).height).toBe(MEMORY_ROUTE_MAP_HEIGHT);
+  });
+
+  describe('tapping a premium pin works as it does today', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const measure = async (tree) => {
+      await layout(withTestId(tree, 'memory-pieces')[0], 40);
+      await layout(withTestId(tree, 'memory-piece-1')[0], 0);
+      await layout(withTestId(tree, 'memory-piece-2')[0], 120);
+    };
+
+    it('highlights the piece for 1.5 s and scrolls to it', async () => {
+      const onRequestScrollTo = jest.fn();
+      const tree = await render(entry, { journalLook: WHITE_LOOK, onRequestScrollTo });
+      await measure(tree);
+
+      await pressPin(tree, '2');
+      expect(onRequestScrollTo.mock.calls).toEqual([[160]]);
+      expect(has(tree, 'piece-highlight-2')).toBe(true);
+
+      await act(async () => {
+        jest.advanceTimersByTime(1400);
+      });
+      expect(has(tree, 'piece-highlight-2')).toBe(true);
+
+      await act(async () => {
+        jest.advanceTimersByTime(100);
+      });
+      expect(has(tree, 'piece-highlight-2')).toBe(false);
+    });
+
+    it('highlights every piece of a group and scrolls to the first', async () => {
+      const onRequestScrollTo = jest.fn();
+      const together = entryWith([
+        text('on the 34 bus', { location: BUS }),
+        audio('a-beside', { location: BESIDE_THE_BUS }),
+      ]);
+      const tree = await render(together, { journalLook: WHITE_LOOK, onRequestScrollTo });
+      await measure(tree);
+
+      expect(pins(tree).map((pin) => pin.label)).toEqual(['2 items']);
+      await pressPin(tree, '2 items');
+
+      expect(has(tree, 'piece-highlight-1')).toBe(true);
+      expect(has(tree, 'piece-highlight-2')).toBe(true);
+      expect(onRequestScrollTo.mock.calls).toEqual([[40]]);
+    });
+  });
+});

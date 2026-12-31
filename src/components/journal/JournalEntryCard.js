@@ -994,7 +994,9 @@ const JournalEntryCardBody = ({
   }, [entry]);
 
   /** The height the map's slot takes, mounted or not, so the card never changes height. */
-  const slotHeight = memoryRouteMapSlotHeight({ withoutPlace });
+  // 102 T019: the premium map has no heading, so its slot is shorter; on web the sibling ignores
+  // `premium` (its heading stays) and its slot height ignores it too, so the two still agree.
+  const slotHeight = memoryRouteMapSlotHeight({ withoutPlace, premium: !!premium });
 
   /**
    * Where each numbered piece sits: the piece list's offset in the card, and each piece's
@@ -1506,6 +1508,11 @@ const JournalEntryCardBody = ({
               entry={entry}
               serverUpdatedAt={entry.serverUpdatedAt}
               onPinPress={handlePinPress}
+              // 102 T019 (FR-016): the New Journal's map -- premium pins in the markers' kind
+              // colours, no heading, the dark map style in Dark. Absent off this path.
+              {...(premium
+                ? { premium: true, kindColours: premium.kindColours, dark: theme === 'dark' }
+                : null)}
             />
           ) : (
             <View

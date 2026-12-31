@@ -36,10 +36,11 @@
 import React, { memo, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Platform, TouchableOpacity } from 'react-native';
 import MapView, { Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
-import NumberedPin from './NumberedPin';
+import NumberedPin, { pinColour } from './NumberedPin';
 import { toNumberedPieces } from '../../utils/memoryPieces';
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
+import { NIGHT_MAP_STYLE } from '../../theme/nightMapStyle';
 
 /**
  * The height of the map itself. Exported because `JournalEntryCard` mounts this component only
@@ -79,16 +80,14 @@ export const MEMORY_ROUTE_MAP_GAP = 12;
  * pieces with no place. Excludes `MEMORY_ROUTE_MAP_GAP`, which a caller repeats as its own
  * margin rather than folding in.
  *
- * @param {{withoutPlace?: boolean}} [options] `withoutPlace` when the map will also show the
- *   "k pieces without a place" line (FR-026) -- the slot is taller then, so a placeholder has
- *   to be conditional on the same thing.
+ * @param {{withoutPlace?: boolean, premium?: boolean}} [options] `withoutPlace` when the map will
+ *   also show the "k pieces without a place" line (FR-026) -- the slot is taller then, so a
+ *   placeholder has to be conditional on the same thing. 102 T019: `premium` when the map is
+ *   given `premium`, which has no heading and no count, so the frame starts the slot.
  */
-export function memoryRouteMapSlotHeight({ withoutPlace = false } = {}) {
+export function memoryRouteMapSlotHeight({ withoutPlace = false, premium = false } = {}) {
   return (
-    TITLE_LINE_HEIGHT +
-    SUBTITLE_GAP +
-    SUBTITLE_LINE_HEIGHT +
-    FRAME_GAP +
+    (premium ? 0 : TITLE_LINE_HEIGHT + SUBTITLE_GAP + SUBTITLE_LINE_HEIGHT + FRAME_GAP) +
     MEMORY_ROUTE_MAP_HEIGHT +
     (withoutPlace ? WITHOUT_PLACE_GAP + WITHOUT_PLACE_LINE_HEIGHT : 0)
   );
@@ -147,8 +146,15 @@ const pieceCount = (count) => `${count} ${count === 1 ? 'piece' : 'pieces'}`;
  *   capture time is treated as impossible (FR-029).
  * @param {(numbers: number[]) => void} [props.onPinPress] Given every number the pressed pin
  *   holds. The card highlights them all and brings the first into view (FR-025).
+ * @param {boolean} [props.premium] 102 T019 (FR-016): the New Journal's map -- no heading and no
+ *   piece count, premium pins. Absent, today's map exactly.
+ * @param {{photo?: string, text?: string, audio?: string, video?: string}} [props.kindColours]
+ *   102 T019: the New look's kind colours, which the card's number markers wear too, so a single
+ *   pin and its piece's marker match. A kind it lacks takes today's pin colour.
+ * @param {boolean} [props.dark] 102 T019: the app is in Dark -- iOS draws its dark map, Android's
+ *   Google map takes the night style.
  */
-function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress }) {
+function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColours, dark }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { groups, withoutPlaceCount } = useMemo(
@@ -201,20 +207,30 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress }) {
 
   if (groups.length === 0) return null;
 
+  // 102 T019 (research R9): the dark map. iOS draws its own; Android's Google map is given the
+  // night style as data. Only with `dark`; otherwise the map's own style, as today.
+  const darkMapProps =
+    Platform.OS === 'android' ? { customMapStyle: NIGHT_MAP_STYLE } : { userInterfaceStyle: 'dark' };
+
   const placedCount = groups.reduce((total, group) => total + group.numbers.length, 0);
   const route = groups.map((group) => ({ latitude: group.lat, longitude: group.lng }));
 
   return (
     <View testID="memory-route-map" style={styles.container}>
-      <Text testID="memory-route-map-title" style={styles.title}>
-        Where this happened
-      </Text>
-      <Text testID="memory-route-map-subtitle" style={styles.subtitle}>
-        {pieceCount(placedCount)}
-      </Text>
+      {!premium && (
+        <Text testID="memory-route-map-title" style={styles.title}>
+          Where this happened
+        </Text>
+      )}
+      {!premium && (
+        <Text testID="memory-route-map-subtitle" style={styles.subtitle}>
+          {pieceCount(placedCount)}
+        </Text>
+      )}
 
-      <View testID="memory-route-map-frame" style={styles.frame}>
+      <View testID="memory-route-map-frame" style={premium ? [styles.frame, styles.frameFirst] : styles.frame}>
         <MapView
+          {...(dark ? darkMapProps : null)}
           style={StyleSheet.absoluteFill}
           provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
           region={viewRegion}
@@ -247,6 +263,9 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress }) {
               lat={group.lat}
               lng={group.lng}
               onPress={onPinPress}
+              {...(premium
+                ? { variant: 'premium', colour: kindColours?.[group.kind] || pinColour(group.kind) }
+                : null)}
             />
           ))}
         </MapView>
@@ -308,6 +327,10 @@ const useStyles = makeStyles((p) => ({
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: p.primaryTint,
+  },
+  // 102 T019: with no heading above it the frame starts the slot.
+  frameFirst: {
+    marginTop: 0,
   },
   zoomButtons: {
     position: 'absolute',
