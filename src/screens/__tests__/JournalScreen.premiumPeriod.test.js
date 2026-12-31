@@ -310,6 +310,8 @@ import { CalendarListHeading } from '../../components/journal/CalendarListHeadin
 import { getStoryBacklog } from '../../api/StoryBacklogApi';
 import { storyBacklogSession } from '../../services/storyBacklogSession';
 import { DatabaseService } from '../../services/DatabaseService';
+import { Ionicons } from '@expo/vector-icons';
+import { screenStyleColours } from '../../theme/screenStyleColours';
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -496,10 +498,29 @@ describe('102 T013: the date bar above the tabs (FR-006, US2 scenario 1)', () =>
     const tree = await renderNew();
     await pick(tree, { kind: 'all' });
     expect(barWords(tree)).toBe('All time');
+    // The frame's colours for White with the mocked cover colour: the bar's muted and text colours.
+    const frame = screenStyleColours('white', '#0066ad');
+    const muted = frame.te?.quiet ?? frame.panel.text;
+    expect(muted).not.toBe(frame.panel.text);
     for (const id of ['date-bar-previous', 'date-bar-next']) {
       const arrow = host(tree, id);
       expect(arrow.props.accessibilityState.disabled).toBe(true);
+      // It refuses the tap (the touchable itself is disabled), and its chevron is greyed.
+      const touchable = tree.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function')[0];
+      expect(touchable.props.disabled).toBe(true);
+      expect(touchable.findAllByType(Ionicons)[0].props.color).toBe(muted);
     }
+  });
+
+  it('shows no count line on Untold Stories, and the count comes back on My Journal', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'month', year: 2025, month: 8 });
+    expect(texts(host(tree, 'date-bar-period'))).toEqual(['August 2025', '1 memory']);
+    await tapTab(tree, 'untold');
+    expect(texts(host(tree, 'date-bar-period'))).toEqual(['August 2025']);
+    expect(host(tree, 'date-bar-period').props.accessibilityLabel).toBe('August 2025');
+    await tapTab(tree, 'today');
+    expect(texts(host(tree, 'date-bar-period'))).toEqual(['August 2025', '1 memory']);
   });
 
   it('names the arrows "Previous period" and "Next period"', async () => {

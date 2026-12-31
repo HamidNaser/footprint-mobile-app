@@ -2821,7 +2821,9 @@ export default function JournalScreen({ navigation, route, newLook }) {
     <DateSelector
       date={selectedDate}
       label={periodName}
-      count={picked && listAnswered ? displayEntries.length : null}
+      // 102 T013 fix round 1: the count is My Journal's, so it is not said while Untold Stories
+      // shows the bar (it would disagree with the Untold badge). Classic and My Journal: today's.
+      count={picked && listAnswered && !(datebarAbove && todayHidden) ? displayEntries.length : null}
       periodKind={picked?.kind || 'day'}
       hasPrevious={hasPreviousDate}
       hasNext={hasNextDate}
