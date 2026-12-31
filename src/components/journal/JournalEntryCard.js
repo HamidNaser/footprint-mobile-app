@@ -258,7 +258,14 @@ const PieceBadge = ({ number, kind, style }) => {
  * note's text (`INLINE_BADGE.inText`) or first in the voice player's row (`INLINE_BADGE.inRow`).
  */
 const InlineBadge = ({ badge, placement }) => (
-  <View testID={`memory-inline-badge-${badge.number}`} style={placement}>
+  <View
+    testID={`memory-inline-badge-${badge.number}`}
+    style={placement}
+    // Decorative: the number matches a pin on the map. Hidden from screen readers so a stray digit
+    // is not read glued to the note's first word (or ahead of the voice player).
+    importantForAccessibility="no-hide-descendants"
+    accessibilityElementsHidden
+  >
     <PieceBadge number={badge.number} kind={badge.kind} style={INLINE_BADGE.inPlace} />
   </View>
 );
@@ -991,7 +998,7 @@ const JournalEntryCardBody = ({
     onReact?.(entry.id, reactionKey);
   }, [entry.id, onHeart, onReact]);
 
-  // 102 T020 (FR-017, US4): the premium footer -- today's summary and buttons in the cover's
+  // 102 T020 (FR-017, US4): the premium footer -- today's summary and buttons in the look's
   // colours, with the outlined Gallery icon only when the memory has photos or video. It opens
   // the same Gallery route the filled circle opens today.
   const openGallery = useCallback(() => onGalleryPress?.(entryRef.current), [onGalleryPress]);
@@ -1964,7 +1971,7 @@ const PREMIUM_WARNING_STATUSES = new Set(['pending', 'conflict', 'local_only', '
 const PREMIUM_CHIP_HEIGHT = 30;
 const PREMIUM_CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 };
 
-/** 102 T011: the premium card's inner layout (colours are the cover's, inline). */
+/** 102 T011: the premium card's inner layout (colours are the look's, inline). */
 const premiumStyles = StyleSheet.create({
   header: {
     paddingHorizontal: PREMIUM_PADDING,

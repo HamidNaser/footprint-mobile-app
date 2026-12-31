@@ -1,8 +1,7 @@
 /**
  * 084 T011: the header every New screen draws (contract section 4; common.md section 5).
  *
- * The screen's name at the top left in the blue script (34px, line 30; the blue is fixed and does
- * not follow the cover); at the right the calendar with a star ("Events", opens Events), the gold
+ * The screen's name at the top left in the blue script (34px, line 30; the colour is fixed per look); at the right the calendar with a star ("Events", opens Events), the gold
  * bell ("Notifications", no action, as today) and the person's own picture ("My Profile", opens
  * Profile). `onBack` puts a back arrow ("Back") before the title. `extraItems` is drawn before the
  * calendar; `below` under the row. 9px between items, 8px below. Each item is 32px with a hit

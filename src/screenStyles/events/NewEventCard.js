@@ -4,7 +4,7 @@
  *
  * A `TouchableOpacity` (dims to 0.85 on press, as today; no selected state) around the frame's
  * `Gradient` in the `te` card colours: 10px side margins, 7x9 padding, 7 below, 10 gap, 1.5px
- * `te.border`, 11 corners, `te.shadow` (0 1px 3px of the cover colour at 18%), items centred.
+ * `te.border`, 11 corners, `te.shadow` (0 1px 3px black, 6% Light / 30% Dark), items centred.
  * - left: 54px square picture, 8 corners: the event's cover, else its template's cover, else the
  *   template icon (as today's `EventCard`). With `preview` always the template icon, so the
  *   Settings thumbnail never loads a remote picture.

@@ -71,7 +71,7 @@ export default function OptionRow({
   );
 }
 
-// The restyled row's sizes; its colours follow the cover, so they are passed inline (R8).
+// The restyled row's sizes; its colours follow the look, so they are passed inline (R8).
 const framedLayout = {
   option: {
     flexDirection: 'row',

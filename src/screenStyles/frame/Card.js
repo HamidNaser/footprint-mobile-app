@@ -3,7 +3,7 @@
  *
  * `tone='panel'` (Home, Journal, Family, Friends): 1px line border, 8px corners, the 5% shadow,
  * vertical gradient from the card colours. `tone='te'` (Timeline, Events): 1.5px border, 11px
- * corners, the shadow of the cover colour (plus `elevation` so Android draws one). `open` uses the
+ * corners, the Timeline/Events shadow (plus `elevation` so Android draws one). `open` uses the
  * open gradient and the strong edge; `selected` the selected fill and the strong edge. With
  * `onPress` the card is a button of at least 44. On Dark every colour is a dark one.
  */

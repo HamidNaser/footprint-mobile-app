@@ -248,7 +248,7 @@ const ALL_VIEW_TAB_SLOP = { top: 7, bottom: 7 };
 
 /**
  * 102 T017: the Journal's own colours (`screenStyleColours(...).calendar`) read as the palette keys
- * this sheet's styles are built from. Surfaces, text and borders are the Journal's; the cover
+ * this sheet's styles are built from. Surfaces, text and borders are the Journal's; the look's
  * accent marks the chosen tab, the chosen day/month/year and today's ring.
  */
 function palettedWith(palette, colours) {

@@ -832,12 +832,12 @@ describe('entry cards', () => {
   });
 });
 
-// 102 T012 (FR-019): on Dark, with two cover colours, the cards get the Dark New colours and
+// 102 T012 (FR-019): on Dark, fixed per look, the cards get the Dark New colours and
 // draw the Dark panel card, with the memory date reading on it.
-describe('102 T012: entry cards on Dark, with two cover colours', () => {
+describe('102 T012: entry cards on Dark', () => {
   const { scan, unreadable, whiteLeft, renderLook, unmountAll } = require('../../../theme/testing/lookKit');
 
-  async function renderDark(cover) {
+  async function renderDark() {
     const colours = screenStyleColours('dark');
     const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
     let tree;
@@ -853,9 +853,9 @@ describe('102 T012: entry cards on Dark, with two cover colours', () => {
     return { tree, colours };
   }
 
-  it.each(['#0066ad', '#c2185b'])('cover %s', async (cover) => {
+  it('draws the Dark card', async () => {
     mockDayEntries = [{ ...photoOnly('p-1'), syncStatus: 'synced' }];
-    const { tree, colours } = await renderDark(cover);
+    const { tree, colours } = await renderDark();
     const card = tree.root.findAllByType(JournalEntryCard)[0];
     expect(card.props.journalLook).toEqual({ colours, kindColours: colours.kinds });
     // The card is a stand-in in this file, so the real one is drawn with the props the screen

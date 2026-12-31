@@ -8,7 +8,7 @@
  * `YEAR_LIST_SIDE_PADDING`), as FaceRow's "Whose story" heading (T009).
  *
  * Built from the palette in force with `makeStyles`, so it is one cached object per palette: call
- * it inside `PaletteOverride`. A new cover colour gives a new palette, so a new style.
+ * it inside `PaletteOverride`. A new palette (a new look) gives a new style.
  */
 import { makeStyles } from '../../theme/makeStyles';
 import { YEAR_LIST_SIDE_PADDING } from '../../components/timeline/YearCard';

@@ -376,7 +376,7 @@ const fillsOf = (root) => {
 };
 
 describe.each(['white', 'dark'])('New Friends colours (%s)', (look) => {
-  describe.each(['#0066ad', '#c0392b'])('cover %s', (cover) => {
+  describe('fixed colours', () => {
     let colours;
     beforeEach(() => { setUp(look); colours = screenStyleColours(look); });
     afterEach(() => { act(() => tree?.unmount()); tree = undefined; jest.restoreAllMocks(); });

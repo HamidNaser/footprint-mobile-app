@@ -41,7 +41,7 @@ const layout = {
 const ACTIVE_SLOP = { top: 6, bottom: 6, left: 6, right: 6 }; // 32 + 6 + 6 = 44
 
 /**
- * 102 T010: `quietBadge` (New Journal only) draws the underline tabs in the cover colour: the chosen
+ * 102 T010: `quietBadge` (New Journal only) draws the underline tabs in the look's accent: the chosen
  * label and line in `tabBar.activeLabel`, the others in the grey `tabBar.label`, and the count badge
  * as a soft pill (103 T014: `tabBar.badgeFill` behind the number in `tabBar.badgeInk`, 20 high, no fixed
  * width, so a big count never clips).

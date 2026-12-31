@@ -2871,8 +2871,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
   }
 
   // 102 T009 (FR-011, FR-012): New leaves out the quick capture bar and the background picture.
-  // The Journal look setting is still read (`accountLook`), so the cards keep its font, size,
-  // colour and cover colour; only the picture and its label are not drawn.
+  // The Journal look setting is still read (`accountLook`), so the cards keep its font, size
+  // and colour; only the picture and its label are not drawn.
   const hideQuickCapture = !!newLook?.hideQuickCapture;
   const BackgroundShell = newLook?.hideBackground ? View : JournalBackground;
   const backgroundShellProps = newLook?.hideBackground

@@ -110,7 +110,6 @@ const luminance = (hex) => {
 // and well below a light card.
 const LIGHT = 0.35;
 
-const COVERS = ['#0066ad', '#c0392b', '#ffff00'];
 
 let trees = [];
 const mount = (element) => {
@@ -121,7 +120,7 @@ const mount = (element) => {
 };
 
 describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
-  describe.each(COVERS)('cover %s', (cover) => {
+  describe('fixed colours', () => {
     let colours;
     let palette;
     beforeEach(() => {

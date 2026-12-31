@@ -749,6 +749,13 @@ describe('103 T007: one badge style and inline numbers', () => {
     expect(flat(byId(tree, 'piece-badge-1'))).toMatchObject({ width: 22, height: 22 });
   });
 
+  it.each([['a note', NOTE], ['a voice clip', VOICE]])('%s: the inline number is hidden from screen readers, so no digit is read glued to the words', async (_n, block) => {
+    const tree = await card([block]);
+    const holder = byId(tree, 'memory-inline-badge-1');
+    expect(holder.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(holder.props.accessibilityElementsHidden).toBe(true);
+  });
+
   it('a note\'s number is nudged down on the phone to sit centred on the first line', async () => {
     const tree = await card([NOTE]);
     const transform = flat(byId(tree, 'memory-inline-badge-1')).transform || [];

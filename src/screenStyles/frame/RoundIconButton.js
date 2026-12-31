@@ -4,7 +4,7 @@
  * A 32px circle with a 1px line border on the card colour, holding a plain line icon (stroke 1.8)
  * in strong (Dark: the text colour). A hit slop lifts the touch area to 44. `label` is the
  * accessible name, so a count belongs in it ("Requests, 2 waiting"). `badge` draws a count at the
- * top right. Colours depend on the cover, so they are inline style objects.
+ * top right. Colours depend on the look, so they are inline style objects.
  */
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
