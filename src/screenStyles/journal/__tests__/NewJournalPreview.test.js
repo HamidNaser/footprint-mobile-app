@@ -89,6 +89,21 @@ describe('NewJournalPreview', () => {
     expect(tree.root.findAllByType(Gradient).filter((g) => g.props.testID === 'frame-gradient')).toHaveLength(0);
   });
 
+  // 102 review fix (FR-004): the title is drawn in the text colour, as the real New Journal header
+  // (`NewJournalHeader` gives `NewHeader` `titleColour={colours.panel.text}`), on White and Dark.
+  it.each(['white', 'dark'])('draws the "Journal" title in the text colour on %s', async (look) => {
+    mockLook = look;
+    try {
+      await draw(<NewJournalPreview width={74} height={104} />);
+      const { screenStyleColours } = require('../../../theme/screenStyleColours');
+      const colours = screenStyleColours(look, '#0066ad');
+      const title = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Journal');
+      expect(flat(title.props.style).color).toBe(colours.panel.text);
+    } finally {
+      mockLook = 'white';
+    }
+  });
+
   it('shows no network picture', async () => {
     await draw(<NewJournalPreview width={74} height={104} />);
     expect(tree.root.findAll((n) => n.props?.source?.uri)).toEqual([]);

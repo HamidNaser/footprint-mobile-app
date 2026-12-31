@@ -6,7 +6,8 @@
  * premium `journalLook` path (102 T011) with an invented local memory that carries text only (no
  * pictures), with no sync badge and no reactions row. It makes no request, sets no timer and reads no navigator, account, safe area or network
  * picture, so `NewJournalHeader` (whose `NewHeader` reads the navigator and the account) is not
- * used: the title is drawn from the same script font and colours. Home's, Events' and Family's
+ * used: the title is drawn from the same script font, in the text colour (`panel.text`) the real
+ * header gives `NewHeader` as `titleColour` (FR-004). Home's, Events' and Family's
  * previews are the precedent.
  */
 import React, { useMemo } from 'react';
@@ -67,7 +68,7 @@ export default function NewJournalPreview() {
     <View style={layout.box} testID="new-journal-preview-box" pointerEvents="none">
       <View style={layout.full}>
         <NewPage preview testID="new-journal-preview">
-          <Text numberOfLines={1} style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}>Journal</Text>
+          <Text numberOfLines={1} style={[layout.title, { color: colours.panel.text, fontFamily: scriptFont }]}>Journal</Text>
           <UnderlineTabs tabs={TABS} activeId="today" onChange={noop} quietBadge />
           <View style={layout.body}>
             {ENTRIES.map((entry) => (
