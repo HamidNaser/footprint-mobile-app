@@ -547,9 +547,10 @@ const newAreaStyles = {
 /** 102 T008: the small plus on the New header's photo button (no colour here: it takes the text colour). */
 const photoPlusStyles = {
   plus: { position: 'absolute', right: -2, bottom: -2 },
-  /** 102 T009: stands in for the background's own full-size container when it is not drawn. */
-  fill: { flex: 1 },
 };
+
+/** 102 T009: stands in for the background's own full-size container when it is not drawn. */
+const backgroundFillStyle = { flex: 1 };
 
 /**
  * 090 final review (FR-019): on New the framed cards sit 10 in from each screen edge, as the
@@ -2761,7 +2762,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
   const hideQuickCapture = !!newLook?.hideQuickCapture;
   const BackgroundShell = newLook?.hideBackground ? View : JournalBackground;
   const backgroundShellProps = newLook?.hideBackground
-    ? { style: photoPlusStyles.fill }
+    ? { style: backgroundFillStyle }
     : { journalType: accountLook.journalType, backgroundId: accountLook.backgroundId };
   const Shell = isNew ? newLook.Page : SafeAreaView;
   const shellProps = isNew ? null : { style: styles.container, edges: ['top'] };
@@ -2895,6 +2896,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
       <SyncStatusBadge 
         variant="banner" 
         showLastSync={!quietSync}
+        hideSyncing={quietSync}
         showRetryButton
       />
 

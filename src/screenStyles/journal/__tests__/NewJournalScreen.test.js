@@ -14,6 +14,7 @@
 
 let mockEntries = [];
 let mockDayEntries = [];
+const mockNavigate = jest.fn();
 // 090 T005: what `getEntriesByJournalId` (the "newest written" read behind FR-012) returns, and
 // the realtime hook's state, so a case can save a memory while away or raise the new-entries banner.
 let mockWritten = [];
@@ -177,7 +178,7 @@ jest.mock('@react-navigation/native', () => {
   const React = require('react');
   const focused = new Map();
   return {
-    useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn() }),
+    useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }),
     useFocusEffect: (effect) => {
       React.useEffect(() => {
         focused.set(effect, effect());
@@ -650,7 +651,6 @@ describe('102 T009: with newLook.quietSync / hideQuickCapture / hideBackground',
 
   it.each([
     ['offline', { syncState: 'offline' }, 'Offline'],
-    ['syncing', { syncState: 'syncing' }, 'Syncing...'],
     ['sync error, with Retry', { syncState: 'error' }, 'Sync Error'],
     ['sync turned off', { syncState: 'disabled' }, 'Sync Disabled'],
     ['waiting', { pendingCount: 2 }, '2 pending'],
@@ -660,6 +660,47 @@ describe('102 T009: with newLook.quietSync / hideQuickCapture / hideBackground',
     const { tree } = await render(quiet());
     expect(bannerTexts(tree)).toContain(text);
     if (value.syncState === 'error' || value.failedCount) expect(bannerTexts(tree)).toContain('Retry');
+  });
+
+  it('hides the in-progress "Syncing..." line on New (FR-005), but still shows it without the flag', async () => {
+    useSync.mockReturnValue(syncValue({ syncState: 'syncing' }));
+    const quietTree = (await render(quiet())).tree;
+    expect(bannerTexts(quietTree)).not.toContain('Syncing...');
+    const plainTree = (await render(makeLook())).tree;
+    expect(bannerTexts(plainTree)).toContain('Syncing...');
+  });
+
+  it('still shows queued work while a sync runs on New', async () => {
+    useSync.mockReturnValue(syncValue({ syncState: 'syncing', pendingCount: 2 }));
+    const { tree } = await render(quiet());
+    // Work is still queued, so the line stays (it names the sync in progress and offers Retry).
+    expect(bannerTexts(tree)).toContain('Retry');
+  });
+
+  it('still shows the card\'s "Unfinished edit — continue" line', async () => {
+    const store = require('../../../services/CaptureDraftStore').default;
+    store.load.mockImplementation(async () => ({ entryLocalId: 'p-1' }));
+    try {
+      mockDayEntries = [photoOnly('p-1')];
+      const { tree } = await render(quiet());
+      // The card is a stand-in here; the screen drives its "Unfinished edit — continue" line by this prop.
+      const cards = tree.root.findAllByType(JournalEntryCard);
+      expect(cards.length).toBeGreaterThan(0);
+      expect(cards[0].props.hasUnfinishedEdit).toBe(true);
+    } finally {
+      store.load.mockImplementation(async () => null);
+    }
+  });
+
+  it('+ still opens capture with today\'s starting audience (none passed, so the capture screen\'s own)', () => {
+    const CaptureFab = require('../../../components/capture/CaptureFab').default;
+    mockNavigate.mockClear();
+    let fab;
+    act(() => { fab = create(<CaptureFab color="#000" />); });
+    mounted.push(fab);
+    const button = fab.root.findAll((n) => n.props.testID === 'capture-fab' && typeof n.props.onPress === 'function')[0];
+    act(() => { button.props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('Capture', { mode: 'new' });
   });
 
   it('still shows refused memories', async () => {
