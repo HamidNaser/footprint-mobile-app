@@ -24,11 +24,13 @@
  *    from the start.
  */
 
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { View, Text } from 'react-native';
 import { Marker } from 'react-native-maps';
 import { makeStyles } from '../../theme/makeStyles';
 import { palettes } from '../../theme/palettes';
+import { useLook } from '../../theme/LookProvider';
+import { contrastRatio } from '../../theme/journalLook';
 
 /**
  * The prototype's colour per kind of piece; its map legend reads "Note | Voice | Photo |
@@ -66,6 +68,46 @@ const UNKNOWN_COLOUR = unknownColour(palettes.white);
 export const pinColour = (kind) => PIN_COLOURS[kind] ?? UNKNOWN_COLOUR;
 
 /**
+ * 102 T018: "1, 2 and 5" -- the numbers as a person says them.
+ */
+function spokenList(numbers) {
+  if (numbers.length < 2) return String(numbers[0]);
+  return `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
+}
+
+/** 102 T018: what a screen reader says for a premium pin (contract: spoken labels). */
+export function premiumPinLabel(numbers) {
+  return numbers.length > 1
+    ? `${numbers.length} items: pieces ${spokenList(numbers)}`
+    : `Piece ${numbers[0]}`;
+}
+
+/**
+ * 102 T018: the words on a premium pin, in whichever of the two map-overlay inks reads better on
+ * its colour. The kind colours are lighter on Dark, where white would not read on them.
+ */
+function inkOn(palette, colour) {
+  try {
+    return contrastRatio(palette.onMediaGlass, colour) > contrastRatio(palette.onMedia, colour)
+      ? palette.onMediaGlass
+      : palette.onMedia;
+  } catch (e) {
+    return palette.onMedia;
+  }
+}
+
+/**
+ * 102 T018: the group pin's fixed heights, so its anchor can sit on the ring's centre although the
+ * "1 · 2 · 5" label hangs beneath it.
+ */
+const RING_SIZE = 52;
+const NUMBERS_GAP = 2;
+const NUMBERS_HEIGHT = 15;
+const GROUP_ANCHOR = { x: 0.5, y: RING_SIZE / 2 / (RING_SIZE + NUMBERS_GAP + NUMBERS_HEIGHT) };
+const SINGLE_ANCHOR = { x: 0.5, y: 1 };
+const CLASSIC_ANCHOR = { x: 0.5, y: 0.5 };
+
+/**
  * @param {object} props
  * @param {number[]} props.numbers The group's piece numbers, in order. One number is a single
  *   pin; more than one is a merged marker.
@@ -74,24 +116,91 @@ export const pinColour = (kind) => PIN_COLOURS[kind] ?? UNKNOWN_COLOUR;
  * @param {number} [props.lat] Latitude. Absent or null means no place, and no pin.
  * @param {number} [props.lng] Longitude, likewise.
  * @param {(numbers: number[]) => void} [props.onPress] Given every number the pin holds.
+ * @param {'premium'} [props.variant] 102 T018 (FR-016): the New Journal's pins. A single piece is
+ *   a pin shape with its number; a group is a double ring reading "N items" with its numbers
+ *   beneath. Absent, today's pin exactly.
+ * @param {string} [props.colour] 102 T018: the premium pin's fill -- the kind colour the piece's
+ *   number marker wears (`kindColours`). Absent, the kind colour every other pin uses.
  */
-function NumberedPin({ numbers = [], kind, lat, lng, onPress }) {
+function NumberedPin({ numbers = [], kind, lat, lng, onPress, variant, colour }) {
   const styles = useStyles();
+  const { palette } = useLook();
+  const premium = variant === 'premium';
+  const fill = premium ? colour || pinColour(kind) : null;
+  const ink = premium ? inkOn(palette, fill) : null;
+  // 102 T018 (research R9): a premium pin's labels vary in width ("12 items", "1 · 2 · 5"), so it
+  // keeps drawing until they have been laid out and only then freezes, as today's fixed-size pin
+  // is frozen from the start. What it says is the key: a changed label is measured again.
+  const signature = premium ? `${fill}|${ink}|${numbers.join(',')}` : null;
+  const [measuredFor, setMeasuredFor] = useState(null);
   if (lat == null || lng == null || numbers.length === 0) return null;
 
   const merged = numbers.length > 1;
+
+  if (!premium) {
+    return (
+      <Marker
+        coordinate={{ latitude: lat, longitude: lng }}
+        onPress={() => onPress?.(numbers)}
+        tracksViewChanges={false}
+        anchor={CLASSIC_ANCHOR}
+      >
+        <View testID="numbered-pin" style={[styles.pin, { backgroundColor: pinColour(kind) }]}>
+          <Text testID="numbered-pin-label" style={styles.label}>
+            {String(merged ? numbers.length : numbers[0])}
+          </Text>
+        </View>
+      </Marker>
+    );
+  }
+
+  const spoken = premiumPinLabel(numbers);
 
   return (
     <Marker
       coordinate={{ latitude: lat, longitude: lng }}
       onPress={() => onPress?.(numbers)}
-      tracksViewChanges={false}
-      anchor={{ x: 0.5, y: 0.5 }}
+      tracksViewChanges={measuredFor !== signature}
+      anchor={merged ? GROUP_ANCHOR : SINGLE_ANCHOR}
+      accessibilityLabel={spoken}
     >
-      <View testID="numbered-pin" style={[styles.pin, { backgroundColor: pinColour(kind) }]}>
-        <Text testID="numbered-pin-label" style={styles.label}>
-          {String(merged ? numbers.length : numbers[0])}
-        </Text>
+      <View
+        testID="numbered-pin-premium"
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={spoken}
+        style={styles.premium}
+        onLayout={() => setMeasuredFor(signature)}
+      >
+        {merged ? (
+          <>
+            <View testID="numbered-pin-ring" style={[styles.ring, { borderColor: fill }]}>
+              <View testID="numbered-pin" style={[styles.ringFill, { backgroundColor: fill }]}>
+                <Text testID="numbered-pin-label" style={[styles.groupLabel, { color: ink }]}>
+                  {`${numbers.length} items`}
+                </Text>
+              </View>
+            </View>
+            <View style={[styles.numbers, { backgroundColor: fill }]}>
+              <Text
+                testID="numbered-pin-numbers"
+                numberOfLines={1}
+                style={[styles.numbersLabel, { color: ink }]}
+              >
+                {numbers.join(' · ')}
+              </Text>
+            </View>
+          </>
+        ) : (
+          <View style={styles.single}>
+            <View testID="numbered-pin-tail" style={[styles.tail, { backgroundColor: fill }]} />
+            <View testID="numbered-pin" style={[styles.head, { backgroundColor: fill }]}>
+              <Text testID="numbered-pin-label" style={[styles.label, { color: ink }]}>
+                {String(numbers[0])}
+              </Text>
+            </View>
+          </View>
+        )}
       </View>
     </Marker>
   );
@@ -117,6 +226,69 @@ const useStyles = makeStyles((p) => ({
   label: {
     color: p.onMedia,
     fontSize: 12,
+    fontWeight: '700',
+  },
+  // 102 T018: the premium pins. Their colours are the piece's kind colour, set inline.
+  premium: {
+    alignItems: 'center',
+  },
+  single: {
+    width: 28,
+    height: 36,
+    alignItems: 'center',
+  },
+  head: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: p.onMedia,
+  },
+  tail: {
+    position: 'absolute',
+    bottom: 3,
+    width: 12,
+    height: 12,
+    borderRightWidth: 2,
+    borderBottomWidth: 2,
+    borderColor: p.onMedia,
+    transform: [{ rotate: '45deg' }],
+  },
+  ring: {
+    width: RING_SIZE,
+    height: RING_SIZE,
+    borderRadius: RING_SIZE / 2,
+    borderWidth: 2,
+    padding: 2,
+    backgroundColor: p.onMedia,
+  },
+  ringFill: {
+    flex: 1,
+    borderRadius: RING_SIZE / 2,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  groupLabel: {
+    color: p.onMedia,
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
+  },
+  numbers: {
+    height: NUMBERS_HEIGHT,
+    marginTop: NUMBERS_GAP,
+    paddingHorizontal: 6,
+    borderRadius: NUMBERS_HEIGHT / 2,
+    borderWidth: 1,
+    borderColor: p.onMedia,
+    justifyContent: 'center',
+  },
+  numbersLabel: {
+    color: p.onMedia,
+    fontSize: 10,
+    lineHeight: 13,
     fontWeight: '700',
   },
 }));
