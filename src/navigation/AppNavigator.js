@@ -5,7 +5,7 @@ import { DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@r
 import { BottomTabBar, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, Animated, Platform } from 'react-native';
 
 import { linkingConfig, useSavedEventLink } from './eventLink';
 
@@ -77,6 +77,7 @@ import { withScreenStyle } from '../screenStyles/withScreenStyle';
 import { useScreenStyle } from '../screenStyles/useScreenStyle';
 import { getNewScreen } from '../screenStyles/registry';
 import { useFrameColours } from '../screenStyles/frame/useFrameColours';
+import { getFabVisible, onFabVisible } from '../screenStyles/journal/fabScroll';
 import { NewTabBar } from '../screenStyles/frame/NewTabBar';
 
 // Auth context
@@ -115,9 +116,39 @@ function StyledCaptureFab({ screen }) {
   return <CaptureFab />;
 }
 
+/** 103 T012 (FR-014): the New Journal "+" slides down and fades while the list is scrolled down. */
+const FAB_HIDDEN_SHIFT = 96;
+const FAB_SLIDE_MS = 180;
+
 function NewJournalCaptureFab() {
   const colours = useFrameColours();
-  return <CaptureFab color={colours.panel.strong} />;
+  const [shown, setShown] = React.useState(getFabVisible);
+  const progress = React.useRef(new Animated.Value(getFabVisible() ? 1 : 0)).current;
+  React.useEffect(() => onFabVisible(setShown), []);
+  React.useEffect(() => {
+    Animated.timing(progress, {
+      toValue: shown ? 1 : 0,
+      duration: FAB_SLIDE_MS,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [shown, progress]);
+  return (
+    <Animated.View
+      testID="capture-fab-slide"
+      // The wrapper fills the scene so the button keeps its own place; it lets touches through
+      // except while the button is away, when nothing in it takes one.
+      pointerEvents={shown ? 'box-none' : 'none'}
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          opacity: progress,
+          transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [FAB_HIDDEN_SHIFT, 0] }) }],
+        },
+      ]}
+    >
+      <CaptureFab color={colours.panel.strong} />
+    </Animated.View>
+  );
 }
 
 /**

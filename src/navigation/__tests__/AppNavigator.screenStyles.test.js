@@ -268,6 +268,67 @@ describe('084: navigators hold New screens and their pages', () => {
       expect(fabColour('JournalScreen')).toBe(strong);
     });
 
+    describe('103 T012: New Journal + slides away while the list is scrolled down', () => {
+      const slide = () => wrapperFor('JournalScreen').findAll((n) => n.props.testID === 'capture-fab-slide' && typeof n.type !== 'string')[0];
+      const slideHost = () => wrapperFor('JournalScreen').findAll((n) => n.props.testID === 'capture-fab-slide' && typeof n.type === 'string')[0];
+      const flat = (n) => require('react-native').StyleSheet.flatten(n.props.style);
+      const fabScroll = () => require('../../screenStyles/journal/fabScroll');
+      const ev = (y) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+
+      beforeEach(() => { choose({ journal: 'new' }); });
+
+      it('is visible at the start: opacity 1, no shift, touches reach it', async () => {
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        expect(slide()).toBeDefined();
+        expect(slideHost().props.pointerEvents).not.toBe('none');
+        expect(flat(slideHost()).opacity).toBe(1);
+        expect(flat(slideHost()).transform).toEqual([{ translateY: 0 }]);
+      });
+
+      it('hides on a scroll down: pointerEvents none, then on a scroll up shows again', async () => {
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        await act(async () => { fabScroll().onJournalScroll(ev(300)); });
+        expect(slideHost().props.pointerEvents).toBe('none');
+        await act(async () => { fabScroll().onJournalScroll(ev(200)); });
+        expect(slideHost().props.pointerEvents).not.toBe('none');
+      });
+
+      it('animates for 180 ms to opacity 0 and translateY 96, native driver off on web only', async () => {
+        const rn = require('react-native');
+        const timing = jest.spyOn(rn.Animated, 'timing');
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        timing.mockClear();
+        await act(async () => { fabScroll().onJournalScroll(ev(300)); });
+        expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          toValue: 0, duration: 180, useNativeDriver: rn.Platform.OS !== 'web',
+        }));
+        timing.mockRestore();
+      });
+
+      it('tapping + still opens capture as today', async () => {
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        const [fab] = fabsIn(wrapperFor('JournalScreen'));
+        const CaptureScreen = require('../../screens/capture/CaptureScreen').default;
+        await act(async () => { fab.props.onPress(); });
+        expect(tree.root.findByType(CaptureScreen).props.route.params).toEqual({ mode: 'new' });
+      });
+
+      it('Classic + has no slide wrapper', async () => {
+        choose({});
+        await mount();
+        await goToTab('Journal');
+        expect(wrapperFor('JournalScreen').findAll((n) => n.props.testID === 'capture-fab-slide')).toHaveLength(0);
+      });
+    });
+
     it('one focus of a tab with a New screen asks the server for the choice once, not once more for its add button', async () => {
       choose({ journal: 'new' });
       await mount();
