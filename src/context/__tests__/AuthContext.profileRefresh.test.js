@@ -46,6 +46,11 @@ jest.mock('../../services/AccountWipe', () => ({ wipeLocalAccount: jest.fn(async
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../../api/ApiClient';
+// Not mocked here: feature 074 US5 moved the sign-in off this file's own AsyncStorage blob and
+// onto SecureTokenStore (FR-012), so the two assertions below that used to read the tokens back
+// out of `stored()` now read them from here instead -- the real module, backed by the global
+// `expo-secure-store` mock in jest.setup.js, exercising the real migrate()/setTokens() path.
+import { SecureTokenStore } from '../../storage/SecureTokenStore';
 import { AuthProvider, useAuth } from '../AuthContext';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -136,8 +141,10 @@ describe('AuthContext refreshes the person\'s own profile picture', () => {
     expect(ref.auth.user.email).toBe('ann@example.com'); // fields the server did not return are kept
     expect(stored().user.avatarUrl).toBe(NEW_AVATAR);
     expect(stored().profileFetchedAt).toBe(T0);
-    expect(stored().accessToken).toBe('access-1');
-    expect(stored().refreshToken).toBe('refresh-1');
+    // FR-012: the sign-in itself is never in this blob -- it moved to SecureTokenStore, which
+    // migrate() has already carried the seeded pair into by the time the launch finishes.
+    expect(await SecureTokenStore.getAccessToken()).toBe('access-1');
+    expect(await SecureTokenStore.getRefreshToken()).toBe('refresh-1');
   });
 
   it('does not ask while signed out', async () => {
@@ -201,7 +208,9 @@ describe('AuthContext refreshes the person\'s own profile picture', () => {
   it('an expired token: ApiClient refreshes it during the call, and both the new tokens and the new picture are kept', async () => {
     seed({ fetchedAt: T0 - 30 * HOUR });
     // ApiClient.get's own refresh-and-retry: the refreshed pair is announced (and persisted by
-    // AuthContext's token listener) before the profile answer arrives.
+    // ApiClient's own setTokens(), through SecureTokenStore -- FR-012, pinned separately in
+    // api/__tests__/ApiClient.secureStore.test.js) before the profile answer arrives. ApiClient
+    // is mocked here, so only the state side of AuthContext's bridge is exercised.
     ApiClient.get.mockImplementationOnce(async () => {
       await ApiClient.__emitTokens({ accessToken: 'access-2', refreshToken: 'refresh-2' });
       return { id: 'user-ann', avatarUrl: NEW_AVATAR };
@@ -213,8 +222,10 @@ describe('AuthContext refreshes the person\'s own profile picture', () => {
     expect(ref.auth.user.avatarUrl).toBe(NEW_AVATAR);
     expect(ref.auth.accessToken).toBe('access-2');
     expect(stored().user.avatarUrl).toBe(NEW_AVATAR);
-    expect(stored().accessToken).toBe('access-2'); // the profile write must not undo the refresh
-    expect(stored().refreshToken).toBe('refresh-2');
+    // FR-012: the profile write must not put a token value into this blob, undoing the refresh
+    // or otherwise -- this blob never carries one at all any more.
+    expect(stored().accessToken).toBeUndefined();
+    expect(stored().refreshToken).toBeUndefined();
   });
 
   it('a sign-out while the request is in flight: the answer is dropped', async () => {
@@ -274,7 +285,8 @@ describe('AuthContext refreshes the person\'s own profile picture', () => {
 
     expect(ref.auth.user).toEqual(ben);
     expect(stored().user).toEqual(ben);
-    expect(stored().accessToken).toBe('access-ben');
+    // FR-012: login's saveAuth put the new pair in SecureTokenStore, not in this blob.
+    expect(await SecureTokenStore.getAccessToken()).toBe('access-ben');
   });
 
   it('only one request at a time: activations while one is in flight do not start another', async () => {

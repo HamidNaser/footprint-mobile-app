@@ -66,7 +66,7 @@ describe('AccountWipe.wipeLocalAccount', () => {
     mockDb.cleared = false;
     logout = jest.fn(async () => { mockStore.delete('@footprint_auth'); });
     SETTINGS.forEach((k) => mockStore.set(k, 'x'));
-    ['access_token', 'refresh_token', 'token_expiry', 'family_tree_v2', 'something_new']
+    ['access_token', 'refresh_token', 'token_expiry', 'family_tree_v3', 'something_new']
       .forEach((k) => mockStore.set(`@footprint/${k}`, 'x'));
     mockStore.set('@footprint_auth', '{}');
     mockStore.set('@other_lib/key', 'keep');
@@ -88,6 +88,17 @@ describe('AccountWipe.wipeLocalAccount', () => {
     expect([...mockFiles].filter((f) => f.includes('capture-drafts'))).toEqual([]);
     expect([...mockFiles].filter((f) => f.endsWith('t.jpg'))).toEqual([]);
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears LocationAskState's ask-once flag and Settings switch (098 T003/T007)", async () => {
+    mockStore.set('@footprint/locationAsk.asked', 'true');
+    mockStore.set('@footprint/locationAsk.enabled', 'false');
+
+    const res = await wipeLocalAccount({ logout });
+
+    expect(res.complete).toBe(true);
+    expect(mockStore.has('@footprint/locationAsk.asked')).toBe(false);
+    expect(mockStore.has('@footprint/locationAsk.enabled')).toBe(false);
   });
 
   it('keeps the White or Dark look: it belongs to the phone, not the account (059-Q1)', async () => {

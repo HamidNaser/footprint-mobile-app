@@ -95,6 +95,7 @@ export function SyncStatusBadge({
   variant = 'badge', // 'badge' | 'banner' | 'inline' | 'dot'
   showLastSync = false,
   showRetryButton = false,
+  hideSyncing = false, // 102 T009: New leaves the in-progress "Syncing..." line out
   onPress,
   style,
 }) {
@@ -210,6 +211,9 @@ export function SyncStatusBadge({
     // Don't show banner when idle/synced -- but idle with work still queued is not
     // synced, and hiding it there is what made the backlog invisible.
     if (syncState === SyncState.IDLE && !showLastSync && !hasUnsentWork) {
+      return null;
+    }
+    if (hideSyncing && syncState === SyncState.SYNCING && !hasUnsentWork) {
       return null;
     }
 

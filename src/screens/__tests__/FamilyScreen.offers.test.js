@@ -23,7 +23,7 @@ jest.mock('@expo/vector-icons', () => {
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
-jest.mock('../../services/FamilyService', () => ({
+jest.mock('../../services/FamilyService', () => ({ getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
   getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(),
 }));
 jest.mock('../../services/FamilyOfferService', () => ({

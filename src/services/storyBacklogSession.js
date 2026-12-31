@@ -21,6 +21,12 @@ import { formatPeriodDate } from '../utils/periodDate';
 let list = null;
 /** Ids written or skipped since the list was loaded. */
 const done = new Set();
+/**
+ * Ids written on this phone (090 R5). Unlike `done`, `start()` keeps it: the server keeps listing a
+ * memory until the saved words sync, so each re-read would otherwise show it again. Cleared only by
+ * `reset()` (sign-out).
+ */
+const written = new Set();
 /** The load in flight, so two callers share one request. */
 let loading = null;
 
@@ -72,7 +78,14 @@ function find(entryId) {
 }
 
 function markWritten(entryId) {
-  if (entryId) done.add(entryId);
+  if (!entryId) return;
+  done.add(entryId);
+  written.add(entryId);
+}
+
+/** True for a memory written on this phone since sign-in, whatever the server still lists. */
+function isWritten(entryId) {
+  return written.has(entryId);
 }
 
 function markSkipped(entryId) {
@@ -100,7 +113,10 @@ function nextAfter(current) {
     (typeof current === 'object' && current?.date ? { entryId: currentId, date: current.date } : null);
 
   const candidates = list.filter(
-    (memory) => memory.entryId !== currentId && !done.has(memory.entryId),
+    // `written` too (090 final review): `start()` clears `done` on every re-read, and the server
+    // keeps listing a memory written here until its words sync.
+    (memory) =>
+      memory.entryId !== currentId && !done.has(memory.entryId) && !written.has(memory.entryId),
   );
   if (candidates.length === 0) return null;
   if (!anchor) return candidates[0];
@@ -111,6 +127,7 @@ function reset() {
   list = null;
   loading = null;
   done.clear();
+  written.clear();
 }
 
 /**
@@ -148,6 +165,7 @@ export const storyBacklogSession = {
   memories,
   find,
   markWritten,
+  isWritten,
   markSkipped,
   markGone,
   isDone,

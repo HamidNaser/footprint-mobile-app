@@ -372,6 +372,45 @@ export const migrations = [
       // Additive column, harmless to an older build; not dropped, as with v5 through v14.
     ],
   },
+  {
+    version: 16,
+    description: 'import_continue and import_continue_meta (080: an unfinished import, remembered per person)',
+    up: [
+      // Two new tables and nothing else: no existing row is read or changed. A fresh install gets
+      // them from CREATE_TABLES; a phone already on v15 gets them here, IF NOT EXISTS so that a
+      // run killed before the version was recorded can safely run again.
+      `CREATE TABLE IF NOT EXISTS import_continue (
+        user_id TEXT NOT NULL,
+        asset_id TEXT NOT NULL,
+        PRIMARY KEY (user_id, asset_id)
+      );`,
+      `CREATE TABLE IF NOT EXISTS import_continue_meta (
+        user_id TEXT PRIMARY KEY,
+        total INTEGER NOT NULL,
+        journal_id TEXT,
+        started_at INTEGER NOT NULL
+      );`,
+    ],
+    down: [
+      // The remembered list is only a convenience and is rebuilt when an import starts.
+      'DROP TABLE IF EXISTS import_continue_meta;',
+      'DROP TABLE IF EXISTS import_continue;',
+    ],
+  },
+  {
+    version: 17,
+    description:
+      "journal_entries.location_captured_at (098 FR-016, storage half): the UTC instant the device's GPS reported the entry's own position",
+    up: [
+      // Nullable with no DEFAULT, for the same reason v15's time_of_day backfill does NOT apply
+      // here: every row written before this column existed has no recorded instant, and 'now'
+      // (or the row's own created_at) would be a guess wearing the shape of a fact.
+      'ALTER TABLE journal_entries ADD COLUMN location_captured_at TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v16.
+    ],
+  },
 ];
 
 /**

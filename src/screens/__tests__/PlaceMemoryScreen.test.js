@@ -59,7 +59,15 @@ jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me' }, accessToken: 'tok' }),
 }));
 
-jest.mock('../../hooks/useAskablePeople', () => ({ useAskablePeople: jest.fn() }));
+// 071 T013: the real 058 sheet is stood in by a recorder -- what matters here is what the screen
+// hands it (visible, lockedIds), what it does with its answer, and that nothing is saved on its own.
+let mockSheetProps = null;
+jest.mock('../../components/capture/SaveAudienceSheet', () => ({
+  __esModule: true,
+  AUDIENCE_OPTIONS: [{ value: 'immediate_family', label: 'Close family' }],
+  peopleCount: (n) => (n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`),
+  default: (props) => { mockSheetProps = props; return null; },
+}));
 
 jest.mock('../../services/SettingsService', () => ({
   __esModule: true,
@@ -92,7 +100,6 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import PlaceMemoryScreen from '../PlaceMemoryScreen';
 import { pickMedia } from '../../components/media/MediaPicker';
-import { useAskablePeople } from '../../hooks/useAskablePeople';
 import SettingsService from '../../services/SettingsService';
 import JournalApi from '../../api/JournalApi';
 import MediaApi from '../../api/MediaApi';
@@ -161,13 +168,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  useAskablePeople.mockReturnValue({
-    people: { hasMemoriesHere: [], familyAndFriends: [{ id: 'p1', name: 'Dana' }] },
-    isEmpty: false,
-    isLoading: false,
-    error: null,
-    retry: jest.fn(),
-  });
+  mockSheetProps = null;
   SettingsService.getOrCreateDefaultJournal.mockResolvedValue('journal-1');
   JournalApi.createEntry.mockResolvedValue({ type: 'created', data: { id: 'e1' }, serverId: 'e1' });
   MediaApi.uploadMedia.mockImplementation(async ({ localUri, type }) => ({
@@ -205,13 +206,6 @@ describe('PlaceMemoryScreen: who can see it', () => {
     ['private', 'family', 'friends', 'family_friends'].forEach((choice) => {
       expect(find(tree, `place-memory-visibility-${choice}`)).toBeTruthy();
     });
-  });
-
-  it('offers picked individual people on top of the four', async () => {
-    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
-    await flush();
-    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
-    expect(find(tree, 'place-memory-person-p1')).toBeTruthy();
   });
 
   it('renders a non-removable locked-person slot when one is given', async () => {
@@ -252,77 +246,154 @@ describe('PlaceMemoryScreen: who can see it', () => {
   });
 });
 
-describe('PlaceMemoryScreen: chip <-> picked-person switchover', () => {
-  it('plain-add flow: a built-in, then a person, then a different built-in drops the person', async () => {
+const openAndFill = async (params) => {
+  const { tree } = await openPlaceMemory(params);
+  await flush();
+  await act(async () => { find(tree, 'place-memory-text-input').props.onChangeText('words'); });
+  return tree;
+};
+const save = async (tree) => {
+  await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+  await flush();
+};
+const choose = async (choice) => { await act(async () => { mockSheetProps.onChoose(choice); }); };
+const textsOf = (node) => node.findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
+
+describe('PlaceMemoryScreen: the row "A group or specific people" (071 T013)', () => {
+  it('shows the four chips and the row, and "Add people" is gone', async () => {
     const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
     await flush();
+    expect(textsOf(tree.root)).toContain('A group or specific people');
+    expect(textsOf(tree.root)).not.toContain('Add people');
+    expect(find(tree, 'place-memory-add-people-button')).toBeUndefined();
+  });
 
-    // Pick a built-in, then add an individual on top of it: the custom/picked list now rules
-    // (the screen's own documented rule -- picking even one individual switches the saved
-    // audience away from the built-in choice).
-    await act(async () => { pressable(tree, 'place-memory-visibility-family').props.onPress(); });
-    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
-    await act(async () => { pressable(tree, 'place-memory-person-p1').props.onPress(); });
-
-    // Re-picking a different built-in gives the hand-picked list up again (this screen's own
-    // `onPress`, carried over unchanged from "I was here too"): the person comes back off, and
-    // the newly-picked built-in is what is actually saved.
-    await act(async () => { pressable(tree, 'place-memory-visibility-friends').props.onPress(); });
-
-    await act(async () => {
-      find(tree, 'place-memory-text-input').props.onChangeText('after switchover');
-    });
-    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+  it('opens the sheet from the row; the sheet is closed until then', async () => {
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
     await flush();
+    expect(mockSheetProps.visible).toBe(false);
+    await act(async () => { pressable(tree, 'place-memory-audience-row').props.onPress(); });
+    expect(mockSheetProps.visible).toBe(true);
+  });
 
+  it('chosen people show on the row and are saved as exactly those people', async () => {
+    const tree = await openAndFill({ place: PLACE, year: 2019 });
+    await act(async () => { pressable(tree, 'place-memory-audience-row').props.onPress(); });
+    await choose({ visibility: 'custom', sharedWith: ['p1', 'p2'] });
+    expect(mockSheetProps.visible).toBe(false);
+    expect(textsOf(find(tree, 'place-memory-audience-row'))).toContain('2 people');
+    await save(tree);
+    const body = JournalApi.createEntry.mock.calls[0][0];
+    expect(body.visibility).toBe('custom');
+    expect(body.sharedWith).toEqual(['p1', 'p2']);
+  });
+
+  it('nothing is shared until Save: dismissing the sheet changes nothing and calls no API', async () => {
+    const tree = await openAndFill({ place: PLACE, year: 2019 });
+    await act(async () => { pressable(tree, 'place-memory-audience-row').props.onPress(); });
+    await act(async () => { mockSheetProps.onDismiss(); });
+    expect(mockSheetProps.visible).toBe(false);
+    expect(JournalApi.createEntry).not.toHaveBeenCalled();
+    await save(tree);
+    const body = JournalApi.createEntry.mock.calls[0][0];
+    expect(body.visibility).toBe('private');
+    expect(body.sharedWith).toBeUndefined();
+  });
+
+  it('a choice made in the sheet can be changed back to a chip before Save', async () => {
+    const tree = await openAndFill({ place: PLACE, year: 2019 });
+    await choose({ visibility: 'custom', sharedWith: ['p1'] });
+    await act(async () => { pressable(tree, 'place-memory-visibility-friends').props.onPress(); });
+    expect(textsOf(find(tree, 'place-memory-audience-row'))).not.toContain('1 person');
+    await save(tree);
     const body = JournalApi.createEntry.mock.calls[0][0];
     expect(body.visibility).toBe('friends');
     expect(body.sharedWith).toBeUndefined();
   });
 
-  it('lockedPerson flow: picking a person on top of the locked one, then nothing resets it (no built-in is tappable)', async () => {
-    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019, lockedPerson: ASKER });
-    await flush();
-
-    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
-    await act(async () => { pressable(tree, 'place-memory-person-p1').props.onPress(); });
-    await act(async () => {
-      find(tree, 'place-memory-text-input').props.onChangeText('answering, plus Dana');
-    });
-    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
-    await flush();
-
+  it('a word chosen in the sheet is saved as that word', async () => {
+    const tree = await openAndFill({ place: PLACE, year: 2019 });
+    await choose('family');
+    await save(tree);
     const body = JournalApi.createEntry.mock.calls[0][0];
-    expect(body.visibility).toBe('custom');
-    expect(body.sharedWith).toEqual(expect.arrayContaining(['asker-1', 'p1']));
+    expect(body.visibility).toBe('family');
+    expect(body.sharedWith).toBeUndefined();
+  });
+
+  it('Close family from the sheet is sent as the named kind', async () => {
+    const tree = await openAndFill({ place: PLACE, year: 2019 });
+    await choose({ audienceKind: 'immediate_family' });
+    expect(textsOf(find(tree, 'place-memory-audience-row'))).toContain('Close family');
+    await save(tree);
+    expect(JournalApi.createEntry.mock.calls[0][0].pendingAudienceKind).toBe('immediate_family');
   });
 });
 
-describe('PlaceMemoryScreen: family/friends fail closed (FR-003)', () => {
-  it('shows a loading indicator while the list is still loading, never an empty-looking picker', async () => {
-    useAskablePeople.mockReturnValue({
-      people: null, isEmpty: false, isLoading: true, error: null, retry: jest.fn(),
-    });
+describe('PlaceMemoryScreen: the sheet opens ticked with what the chips show', () => {
+  it('the current word: Only me by default, then the chip tapped', async () => {
     const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
     await flush();
-    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
-    expect(find(tree, 'place-memory-people-loading')).toBeTruthy();
-    expect(find(tree, 'place-memory-person-p1')).toBeUndefined();
+    expect(mockSheetProps.preSelected).toBe('private');
+    await act(async () => { pressable(tree, 'place-memory-visibility-friends').props.onPress(); });
+    expect(mockSheetProps.preSelected).toBe('friends');
   });
 
-  it('a failed read shows Couldn\'t load... with Try again, never an empty-looking picker', async () => {
-    const retry = jest.fn();
-    useAskablePeople.mockReturnValue({
-      people: null, isEmpty: false, isLoading: false, error: { message: 'offline' }, retry,
-    });
-    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
-    await flush();
-    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
-    expect(find(tree, 'place-memory-people-error')).toBeTruthy();
-    expect(find(tree, 'place-memory-person-p1')).toBeUndefined();
+  it('Close family once the sheet chose it', async () => {
+    await openAndFill({ place: PLACE, year: 2019 });
+    await choose({ audienceKind: 'immediate_family' });
+    expect(mockSheetProps.preSelected).toBe('immediate_family');
+  });
 
-    await act(async () => { pressable(tree, 'place-memory-people-retry').props.onPress(); });
-    expect(retry).toHaveBeenCalledTimes(1);
+  it('nothing for chosen people', async () => {
+    await openAndFill({ place: PLACE, year: 2019 });
+    await choose({ visibility: 'custom', sharedWith: ['p1'] });
+    expect(mockSheetProps.preSelected).toBeNull();
+  });
+
+  it('nothing with a locked asker (the audience is a people list)', async () => {
+    await openPlaceMemory({ place: PLACE, year: 2019, lockedPerson: ASKER });
+    await flush();
+    expect(mockSheetProps.preSelected).toBeNull();
+  });
+});
+
+describe('PlaceMemoryScreen: Answer mode keeps the asker locked in (FR-016)', () => {
+  it('passes the locked person to the sheet', async () => {
+    await openPlaceMemory({ place: PLACE, year: 2019, lockedPerson: ASKER });
+    await flush();
+    expect(mockSheetProps.lockedIds).toEqual(['asker-1']);
+  });
+
+  it('with no locked person, the sheet gets no locked ids', async () => {
+    await openPlaceMemory({ place: PLACE, year: 2019 });
+    await flush();
+    expect(mockSheetProps.lockedIds).toEqual([]);
+  });
+
+  it('people chosen come back merged with the asker and are saved with the asker', async () => {
+    const tree = await openAndFill({ place: PLACE, year: 2019, lockedPerson: ASKER });
+    await choose({ visibility: 'custom', sharedWith: ['p1', 'asker-1'] });
+    await save(tree);
+    const body = JournalApi.createEntry.mock.calls[0][0];
+    expect(body.visibility).toBe('custom');
+    expect([...body.sharedWith].sort()).toEqual(['asker-1', 'p1']);
+  });
+
+  it('even if the sheet hands up people without the asker, the asker is still saved', async () => {
+    const tree = await openAndFill({ place: PLACE, year: 2019, lockedPerson: ASKER });
+    await choose({ visibility: 'custom', sharedWith: ['p1'] });
+    await save(tree);
+    expect([...JournalApi.createEntry.mock.calls[0][0].sharedWith].sort()).toEqual(['asker-1', 'p1']);
+  });
+
+  it('a word chosen in the sheet never drops the asker, and the screen says why it was not used', async () => {
+    const tree = await openAndFill({ place: PLACE, year: 2019, lockedPerson: ASKER });
+    await choose('family_friends');
+    expect(find(tree, 'place-memory-audience-note')).toBeTruthy();
+    await save(tree);
+    const body = JournalApi.createEntry.mock.calls[0][0];
+    expect(body.visibility).toBe('custom');
+    expect(body.sharedWith).toEqual(['asker-1']);
   });
 });
 

@@ -1,6 +1,10 @@
 // Polyfill crypto.getRandomValues() — required by uuid on Hermes/SDK 54.
 import 'react-native-get-random-values';
 
+// Phone browser build only (no-op on iOS/Android): full-height page. Called first.
+import { applyWebRootStyles } from './src/web/webRootStyles';
+applyWebRootStyles();
+
 import React from 'react';
 import { registerRootComponent } from 'expo';
 import { Text, ScrollView } from 'react-native';

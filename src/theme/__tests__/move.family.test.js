@@ -67,6 +67,7 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
+import { householdColour, householdTint } from '../householdColours';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { toBranchData, toListData } from '../../services/FamilyService';
 import { exampleFamily, adapted } from '../../services/testFixtures/familyFixtures';
@@ -131,6 +132,13 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     const values = new Set(Object.values(palettes.white).map(norm));
     // A role plus an alpha (`${p.primary}15`) is a role.
     values.add('#4361ee15');
+    // 078 FR-008: Family's household colours and tints are worked out from the White primary by
+    // householdColour/householdTint (the same six steps, repeating) -- palette values by derivation.
+    for (let i = 0; i < 6; i += 1) {
+      const colour = householdColour(palettes.white.primary, i, palettes.white.surface);
+      values.add(norm(colour));
+      values.add(norm(householdTint(colour, palettes.white.surface)));
+    }
     const strays = [...white.backgrounds, ...white.texts.map((t) => t.colour), ...white.icons.map((i) => i.colour)]
       .filter(Boolean)
       // A person's avatar tint (hsl, made from their name) is theirs and stays (FR-011).

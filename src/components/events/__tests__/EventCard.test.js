@@ -8,6 +8,7 @@ import React from 'react';
 import { create, act } from 'react-test-renderer';
 import { Text } from 'react-native';
 import EventCard from '../EventCard';
+import { formatEventShort } from '../../../data/eventsData';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -93,6 +94,19 @@ describe('EventCard marks for the host', () => {
 
   it('shows no badge on an ordinary hosted event', async () => {
     expect(markTexts(await render(makeEvent({ tab: 'my' })))).toEqual([]);
+  });
+});
+
+// ---- 100 T006: the card shows the day only, no time (FR-004, US2-AS2) ----
+describe('the card shows the day only, no time (FR-004, US2-AS2)', () => {
+  const TIME_PATTERN = /\d{1,2}:\d{2}\s*(AM|PM)/i;
+
+  it('shows the day via formatEventShort and no text matches a clock time', async () => {
+    const event = makeEvent({ date: '2099-03-21' });
+    const tree = await render(event);
+    const shown = texts(tree);
+    expect(shown).toContain(formatEventShort(event.date));
+    expect(shown.some((t) => TIME_PATTERN.test(t))).toBe(false);
   });
 });
 

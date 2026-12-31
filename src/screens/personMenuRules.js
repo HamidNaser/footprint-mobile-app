@@ -20,6 +20,9 @@
  *   `'female'`, or absent/null for unknown.
  * @param {boolean} args.isCentre - true when `person` is the one heading the family on screen.
  * @param {boolean} args.isSignedIn - true when `person` is the viewer themselves.
+ * @param {boolean} [args.canEdit] - 072 T015: the viewer typed this box themselves (adds the `editBox` row).
+ * @param {boolean} [args.canSuggest] - 072 T027: the box was typed by someone else (adds the `suggestBox` row, never `editBox`).
+ * @param {boolean} [args.joined] - 072 T024: the person is the result of a join the viewer owns a box of (adds the `joinedInto` row).
  * @param {{id: string}|null} [args.link] - 039 T056: the viewer's confirmed family link to `person`, once known;
  *   Change my word and Remove from family are offered only with it (never for a person the viewer is not linked to).
  * @param {('ok'|'notFound'|'cannotCheck')|{status: string, canViewProfile?: boolean,
@@ -27,7 +30,7 @@
  *   result, or `null`/`undefined` while it is still loading.
  * @returns {{kind: 'viewProfile'|'viewDetails'|'showFamily'|'changeWord'|'removeFamily'|'block', enabled: boolean, reason: (string|null)}[]}
  */
-export function menuFor({ person, isCentre, isSignedIn, access, link }) {
+export function menuFor({ person, isCentre, isSignedIn, access, link, canEdit = false, canSuggest = false, joined = false }) {
   // FR-001/research R4: the signed-in person's own card gets no ⋮ at all -- a menu with
   // nothing to offer about yourself.
   if (isSignedIn) return [];
@@ -42,6 +45,21 @@ export function menuFor({ person, isCentre, isSignedIn, access, link }) {
     rows.push(viewProfileRow(first, access));
   } else {
     rows.push({ kind: 'viewDetails', enabled: true, reason: null });
+  }
+
+  // 072 T015 (US7.5): the viewer's own hand-added box can be edited; never offered on anyone else's.
+  if (canEdit) {
+    rows.push({ kind: 'editBox', enabled: true, reason: null });
+  }
+
+  // 072 T027 (US7.1): someone else's hand-added box can only be corrected by a suggestion the adder answers.
+  if (canSuggest && !canEdit) {
+    rows.push({ kind: 'suggestBox', enabled: true, reason: null });
+  }
+
+  // 072 T024 (US4.6): a joined person's page keeps the way back to "Joined into one person".
+  if (joined) {
+    rows.push({ kind: 'joinedInto', enabled: true, reason: null });
   }
 
   // FR-004: "Show First's family" for anyone other than the centre -- never drawn, not even

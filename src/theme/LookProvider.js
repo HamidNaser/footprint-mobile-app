@@ -84,6 +84,20 @@ export function LookProvider({ initialLook, children }) {
   return <LookContext.Provider value={value}>{children}</LookContext.Provider>;
 }
 
+/**
+ * 094: gives one subtree its own palette under the same look. Below it `useLook()` returns the
+ * parent's `look` and `setLook` with `palette`. Context reaches `Modal` content and leaves
+ * siblings unchanged. Pass a stable palette object (`makeStyles` caches per palette object).
+ */
+export function PaletteOverride({ palette, children }) {
+  const parent = useContext(LookContext);
+  const value = useMemo(
+    () => ({ look: parent.look, palette, setLook: parent.setLook }),
+    [parent.look, parent.setLook, palette],
+  );
+  return <LookContext.Provider value={value}>{children}</LookContext.Provider>;
+}
+
 export function useLook() {
   return useContext(LookContext);
 }

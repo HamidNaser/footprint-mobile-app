@@ -184,6 +184,43 @@ describe('a date/time/place edit queued while offline (spec.md Edge Cases)', () 
   });
 });
 
+describe('location.capturedAt surviving the push from the queue to the batch sync call (098 T006/T010)', () => {
+  // `_pushLocalChangesInner` sends a create's and an update's queued `data` straight through
+  // to `JournalApi.batchSync` (`creates: creates.map(op => op.data)`, `updates: updates.map(op
+  // => ({ entry: op.data, ... }))`) -- it never rebuilds `location` itself. The actual wire
+  // shaping (`capturedAt` alongside `lat`/`lng`/`name`) happens one layer down, inside
+  // `JournalApi._formatEntryForApi` (`JournalApi.capturedAt.test.js`), which this file mocks
+  // out entirely. What belongs here is the guarantee that SyncEngine itself does not drop the
+  // field somewhere between the queue and that call -- exactly the same shape as the
+  // `timeOfDay`/`clearLocation` pass-through tests above, for the newer field.
+  it('is on both a queued create and a queued update by the time batchSync is called', async () => {
+    await SyncQueue.enqueue({
+      type: SyncOperationType.CREATE_ENTRY,
+      entityId: 'C1',
+      data: {
+        local_id: 'C1',
+        location: { lat: 1, lng: 2, capturedAt: '2026-12-20T10:00:00.000Z' },
+      },
+    });
+    await SyncQueue.enqueue({
+      type: SyncOperationType.UPDATE_ENTRY,
+      entityId: 'U4',
+      serverId: 'S-U4',
+      data: {
+        local_id: 'U4',
+        location: { lat: 3, lng: 4, capturedAt: '2026-12-21T08:00:00.000Z' },
+      },
+    });
+
+    await SyncEngine.sync();
+
+    expect(mockServer.batchSync).toHaveBeenCalledTimes(1);
+    const [sentBody] = mockServer.batchSync.mock.calls[0];
+    expect(sentBody.creates[0].location.capturedAt).toBe('2026-12-20T10:00:00.000Z');
+    expect(sentBody.updates[0].entry.location.capturedAt).toBe('2026-12-21T08:00:00.000Z');
+  });
+});
+
 describe("clearLocation surviving the single-operation fallback (research R1, R2's pieces don't apply here -- this is the carry-through)", () => {
   it('is still sent when the batch reply is lost and the update falls back to one at a time', async () => {
     mockRows.set('U1', row('U1', { location: null }));

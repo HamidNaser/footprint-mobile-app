@@ -28,7 +28,7 @@ jest.mock('@expo/vector-icons', () => {
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn(), clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
-jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(async () => ({})) }));
+jest.mock('../../services/FamilyService', () => ({ getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(), getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(async () => ({})) }));
 jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn() }));
 
 import React from 'react';
@@ -42,6 +42,7 @@ import { getFamilyAccess, getFamilyOf, getEveryone } from '../../services/Family
 import { block, getSent } from '../../services/RequestsService';
 import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
+import { openHouseholds } from './fixtures/openHouseholds';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -115,6 +116,7 @@ async function mount(view) {
   let root;
   await act(async () => { root = renderer.create(<FamilyScreen navigation={navigation} />); });
   await flush();
+  if (!view) await openHouseholds(root);
   if (view) {
     const toggle = root.root.findAll((n) => n.type === Text && n.props.children === view)[0];
     await act(async () => { parentTouchable(toggle).props.onPress(); });
@@ -182,7 +184,8 @@ describe('FamilyScreen menu: a ⋮ beside every person but the signed-in one (FR
 
   it('does not change what tapping a card or name does', async () => {
     const root = await mount();
-    const karimCard = parentTouchable(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim')[0]);
+    // 078: a head is a row now, showing the whole short name (was "Karim" over "Nasser").
+    const karimCard = parentTouchable(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim Nasser')[0]);
     act(() => { karimCard.props.onPress(); });
     expect(navigation.navigate).toHaveBeenCalledWith('FamilySummary', expect.objectContaining({ memberId: 'n-karim' }));
   });
@@ -403,7 +406,7 @@ async function tapShowFamilyFor(root, name) {
 }
 
 function stillShowsOwnFamily(root) {
-  expect(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim').length)
+  expect(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim Nasser').length)
     .toBeGreaterThan(0);
 }
 

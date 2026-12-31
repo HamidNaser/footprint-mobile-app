@@ -29,6 +29,7 @@
  * No new dependency: expo-crypto and expo-file-system are both already here.
  */
 
+import { Platform } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -43,6 +44,11 @@ export const HASH_PREFIX_BYTES = 256 * 1024;
  * caller need not read a whole file to see the start of it.
  */
 async function readPrefix(uri, length) {
+  if (Platform.OS === 'web') {
+    // 076: a picked photo is a blob address in a browser; read its start with fetch.
+    const blob = await fetchBlob(uri);
+    return new Uint8Array(await blob.slice(0, length).arrayBuffer());
+  }
   const base64 = await FileSystem.readAsStringAsync(uri, {
     encoding: FileSystem.EncodingType.Base64,
     position: 0,
@@ -55,7 +61,16 @@ async function readPrefix(uri, length) {
   return bytes;
 }
 
+async function fetchBlob(uri) {
+  const response = await fetch(uri);
+  if (!response.ok && response.status !== 0) {
+    throw new Error(`Cannot hash a file that is not there: ${uri}`);
+  }
+  return response.blob();
+}
+
 async function getSize(uri) {
+  if (Platform.OS === 'web') return (await fetchBlob(uri)).size;
   const info = await FileSystem.getInfoAsync(uri);
   if (!info.exists) throw new Error(`Cannot hash a file that is not there: ${uri}`);
   return info.size;

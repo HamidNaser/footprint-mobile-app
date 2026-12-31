@@ -65,6 +65,15 @@ export function familyReasoningText(relationship, via) {
 /** The switch above the lists: Suggestions | Maybe later. */
 export const SUGGESTIONS_TAB_TEXT = 'Suggestions';
 
+/**
+ * 086 T021 (FR-023): a switch word with its list's count, "Suggestions 2" / "Maybe later 1". A count
+ * of 0 or one not known shows the word alone (FR-002: no badge for 0 or unknown).
+ */
+export function switchLabelWithCount(label, count) {
+  const word = typeof label === 'string' ? label : '';
+  return Number.isInteger(count) && count > 0 ? `${word} ${count}` : word;
+}
+
 /** Under the switch, on each list. */
 export const SUGGESTIONS_INTRO_TEXT = 'People who may be your family or friends. Only you see this.';
 export const MAYBE_LATER_INTRO_TEXT = 'People you said "Not now" to.';

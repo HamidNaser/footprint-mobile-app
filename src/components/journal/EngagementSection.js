@@ -8,7 +8,7 @@
  * - Reply input (expanded)
  */
 
-import React, { memo, useState, useCallback, useEffect } from 'react';
+import React, { memo, useState, useCallback, useEffect, useRef } from 'react';
 import { useBusyWhile } from '../../services/busyRegistry';
 import Avatar from '../Avatar';
 import {
@@ -27,6 +27,20 @@ import { CommentsApi } from '../../api/CommentsApi';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
+
+// 086 final review (FR-044): names for the icon buttons of the New Home card's row. Given only
+// with `likeSummary` / `onSubmitComment`, so the Journal's row is drawn exactly as before.
+const HEART_LABEL = 'Heart';
+const REMOVE_HEART_LABEL = 'Remove heart';
+const COMMENTS_LABEL = 'Comments';
+const SEND_LABEL = 'Send';
+const EDIT_COMMENT_LABEL = 'Edit comment';
+const DELETE_COMMENT_LABEL = 'Delete comment';
+// A 14px comment icon reaches 44 with 15 on each side; the 28px send button with 8.
+const COMMENT_ICON_SLOP = { top: 15, bottom: 15, left: 15, right: 15 };
+const SEND_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
+// 102 T020 (FR-017, FR-021): the premium Journal footer's Gallery icon.
+const OPEN_GALLERY_LABEL = 'Open gallery';
 
 /**
  * Format relative time for comments
@@ -88,7 +102,7 @@ const ResponseItem = memo(({ response, onReply }) => {
  * response box: a shared, read-only memory shows comments and their counts (unchanged), but
  * never a control that would write to a memory the viewer has no write access to.
  */
-const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnly, onEdited, onDeleted, onReply }) => {
+const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnly, onEdited, onDeleted, onReply, roomy = false }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const [mode, setMode] = useState('view'); // 'view' | 'editing' | 'confirmingDelete'
@@ -184,6 +198,7 @@ const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnl
                 testID={`comment-edit-${comment.id}`}
                 style={styles.commentIconButton}
                 onPress={startEdit}
+                {...(roomy ? { accessibilityRole: 'button', accessibilityLabel: EDIT_COMMENT_LABEL, hitSlop: COMMENT_ICON_SLOP } : null)}
               >
                 <Ionicons name="create-outline" size={14} color={palette.textSecondary} />
               </TouchableOpacity>
@@ -193,6 +208,7 @@ const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnl
                 testID={`comment-delete-${comment.id}`}
                 style={styles.commentIconButton}
                 onPress={askDelete}
+                {...(roomy ? { accessibilityRole: 'button', accessibilityLabel: DELETE_COMMENT_LABEL, hitSlop: COMMENT_ICON_SLOP } : null)}
               >
                 <Ionicons name="trash-outline" size={14} color={palette.textSecondary} />
               </TouchableOpacity>
@@ -265,11 +281,39 @@ export const EngagementSection = memo(({
   // suppresses the fetch, hides the comments, the response box and every per-comment control,
   // and shows a note instead.
   isOffline = false,
+  // 086 T005. Optional `{ likes: number, likedByMe: boolean }`. When present the collapsed row shows
+  // "1 reaction" / "N reactions" and the heart is filled while `likedByMe`, overriding `reactions` /
+  // `userReaction` for those two things. The heart still calls `onReact('heart')` to add and
+  // `onReact(null)` to remove (so a tap on a filled heart asks for removal).
+  likeSummary,
+  // 086 T005. Optional `(text) => Promise<comment>`. When present it replaces `onAddResponse`: the
+  // returned comment is appended to what is shown, and the box is cleared only once it resolves;
+  // if it rejects the typed words stay.
+  onSubmitComment,
+  // 086 final review (Important 1). Optional `(commentId) => void`, called once a comment is
+  // deleted, so the parent that owns the count (`commentsCount`) can lower it.
+  onCommentDeleted,
+  // 086 final review (FR-039). Optional `{ text }`: the New Home card's panel colours, for the
+  // New row drawn with `likeSummary`. Without it that row uses today's palette greys.
+  panelColours,
+  // 102 T020 (FR-017, FR-021; US4). Optional `{ text, quiet, onOpenGallery? }`, given only by the
+  // New Journal's premium card: today's collapsed row in the cover's colours (`text` for the
+  // counts, `quiet` for the icons), named buttons that reach 44, and -- with `onOpenGallery` -- an
+  // outlined Gallery icon first on the right, kept for read-only memories too. The expanded part
+  // is today's. Without it, the row is drawn exactly as before.
+  journalFooter,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
   const primaryInk = inkFor(palette, primaryColor);
+  // 102 T020: the premium footer's colours; today's greys without it.
+  const footCount = journalFooter ? { color: journalFooter.text } : null;
+  const footIcon = journalFooter ? journalFooter.quiet : palette.textSecondary;
+  const footArrow = journalFooter ? journalFooter.quiet : palette.textFaint;
+  const footButton = journalFooter ? styles.newActionButton : styles.actionButton;
+  // 086 final review (FR-039): the New row's text and icon colour.
+  const rowText = panelColours?.text || palette.textSecondary;
   // Internal expansion state if not controlled
   const [internalExpanded, setInternalExpanded] = useState(false);
   const isExpanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
@@ -288,6 +332,8 @@ export const EngagementSection = memo(({
   const [replyAutoFocus, setReplyAutoFocus] = useState(false);
 
   const usingEntryComments = !!entryId && !isOffline;
+  // 086 T005: comments saved through `onSubmitComment`, shown after the others.
+  const [postedComments, setPostedComments] = useState([]);
 
   useEffect(() => {
     if (!entryId || isOffline || !isExpanded) return undefined;
@@ -300,27 +346,44 @@ export const EngagementSection = memo(({
     };
   }, [entryId, isOffline, isExpanded]);
 
+  // 086 final review (Important 1): a comment saved through `onSubmitComment` lives in
+  // `postedComments` until a fetch brings it, and is drawn as the reader's own row, so an edit
+  // or a delete changes both lists. `null` (not fetched yet) stays `null`.
   const handleCommentEdited = useCallback((commentId, text) => {
-    setFetchedComments((prev) => (prev || []).map((c) => (c.id === commentId ? { ...c, text } : c)));
+    const edit = (list) => list.map((c) => (c?.id === commentId ? { ...c, text } : c));
+    setFetchedComments((prev) => (prev === null ? prev : edit(prev)));
+    setPostedComments((prev) => edit(prev));
   }, []);
 
+  const onCommentDeletedRef = useRef(onCommentDeleted);
+  onCommentDeletedRef.current = onCommentDeleted;
   const handleCommentDeleted = useCallback((commentId) => {
-    setFetchedComments((prev) => (prev || []).filter((c) => c.id !== commentId));
+    const remove = (list) => list.filter((c) => c?.id !== commentId);
+    setFetchedComments((prev) => (prev === null ? prev : remove(prev)));
+    setPostedComments((prev) => remove(prev));
+    onCommentDeletedRef.current?.(commentId);
   }, []);
 
   const handleReplyRequested = useCallback(() => {
     setReplyAutoFocus(true);
   }, []);
 
-  const displayedComments = usingEntryComments ? (fetchedComments || []) : (responses || []);
+  const baseComments = usingEntryComments ? (fetchedComments || []) : (responses || []);
+  const newPosted = postedComments.filter((c) => !c?.id || !baseComments.some((b) => b.id === c.id));
+  const displayedComments = newPosted.length ? [...baseComments, ...newPosted] : baseComments;
+  // Only four are shown; once a comment was saved through `onSubmitComment` show the newest four so
+  // the person's own words are visible (FR-008). Without one, the first four, as before.
+  const visibleComments = newPosted.length ? displayedComments.slice(-4) : displayedComments.slice(0, 4);
 
   // Calculate totals - only count arrays (new format reactions)
-  const totalReactions = reactions
+  const totalReactions = likeSummary
+    ? (likeSummary.likes || 0)
+    : reactions
     ? Object.values(reactions).reduce((sum, users) => sum + (Array.isArray(users) ? users.length : 0), 0)
     : 0;
   const totalResponses = usingEntryComments && fetchedComments !== null
-    ? fetchedComments.length
-    : (commentsCount || (responses?.length || 0));
+    ? fetchedComments.length + newPosted.length
+    : (commentsCount || (responses?.length || 0)) + (onSubmitComment && commentsCount ? 0 : newPosted.length);
 
   const handleToggle = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -336,14 +399,15 @@ export const EngagementSection = memo(({
     setShowReactionPicker(false);
   }, [onReact]);
 
+  const heartedByMe = likeSummary ? !!likeSummary.likedByMe : userReaction === 'heart';
   const handleQuickReact = useCallback(() => {
     // Quick tap toggles heart reaction
-    if (userReaction === 'heart') {
+    if (heartedByMe) {
       onReact?.(null); // Remove reaction
     } else {
       onReact?.('heart');
     }
-  }, [userReaction, onReact]);
+  }, [heartedByMe, onReact]);
 
   const handleShowPicker = useCallback((event) => {
     // Position picker near the touch point
@@ -351,19 +415,92 @@ export const EngagementSection = memo(({
     setShowReactionPicker(true);
   }, []);
 
-  const handleSubmitResponse = useCallback(() => {
-    if (responseText.trim()) {
-      onAddResponse?.(responseText.trim());
-      setResponseText('');
+  const submittingRef = useRef(false);
+  const handleSubmitResponse = useCallback(async () => {
+    const text = responseText.trim();
+    if (!text) return;
+    if (onSubmitComment) {
+      if (submittingRef.current) return; // a second tap while saving would post it twice
+      submittingRef.current = true;
+      try {
+        const saved = await onSubmitComment(text);
+        if (saved) setPostedComments((prev) => [...prev, saved]);
+        setResponseText('');
+      } catch (e) {
+        // Keep the typed words; nothing is lost.
+      } finally {
+        submittingRef.current = false;
+      }
+      return;
     }
-  }, [responseText, onAddResponse]);
+    onAddResponse?.(text);
+    setResponseText('');
+  }, [responseText, onAddResponse, onSubmitComment]);
 
   // Nothing to show if no engagement
   const hasEngagement = totalReactions > 0 || totalResponses > 0;
   
   return (
     <View style={styles.container}>
-      {/* Collapsed view - counts + quick actions */}
+      {/* 086 final review (FR-039, FR-044): with `likeSummary`, the New Home row -- heart and
+          comment icons first, then "N reactions" at 11, named buttons that reach 44. */}
+      {likeSummary ? (
+        <View style={styles.collapsedView}>
+          {!readOnly && (
+            <>
+              <TouchableOpacity
+                style={styles.newActionButton}
+                onPress={handleQuickReact}
+                onLongPress={handleShowPicker}
+                delayLongPress={300}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={likeSummary.likedByMe ? REMOVE_HEART_LABEL : HEART_LABEL}
+              >
+                <Ionicons
+                  name={likeSummary.likedByMe ? 'heart' : 'heart-outline'}
+                  size={20}
+                  color={likeSummary.likedByMe ? primaryColor : rowText}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.newActionButton}
+                onPress={handleToggle}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={COMMENTS_LABEL}
+              >
+                <Ionicons name="chatbubble-outline" size={20} color={rowText} />
+              </TouchableOpacity>
+            </>
+          )}
+          <TouchableOpacity
+            style={styles.newCountsRow}
+            onPress={handleToggle}
+            activeOpacity={0.7}
+          >
+            {totalReactions > 0 && (
+              <Text style={[styles.newCountText, { color: rowText }]}>
+                {`${totalReactions} ${totalReactions === 1 ? 'reaction' : 'reactions'}`}
+              </Text>
+            )}
+            {totalResponses > 0 && (
+              <View style={styles.newCountItem}>
+                <Ionicons name="chatbubble-outline" size={12} color={rowText} />
+                <Text style={[styles.newCountText, styles.newCountNumber, { color: rowText }]}>{totalResponses}</Text>
+              </View>
+            )}
+            {hasEngagement && (
+              <Ionicons
+                name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={rowText}
+                style={styles.expandIcon}
+              />
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : (
       <View style={styles.collapsedView}>
         {/* Left side - reaction/comment counts */}
         <TouchableOpacity 
@@ -390,14 +527,16 @@ export const EngagementSection = memo(({
                     ) : null;
                   })}
               </View>
-              <Text style={styles.countText}>{totalReactions}</Text>
+              <Text style={[styles.countText, footCount]}>
+                {totalReactions}
+              </Text>
             </View>
           )}
           
           {totalResponses > 0 && (
             <View style={styles.countItem}>
-              <Ionicons name="chatbubble-outline" size={16} color={palette.textSecondary} />
-              <Text style={styles.countText}>{totalResponses}</Text>
+              <Ionicons name="chatbubble-outline" size={16} color={footIcon} />
+              <Text style={[styles.countText, footCount]}>{totalResponses}</Text>
             </View>
           )}
           
@@ -405,43 +544,65 @@ export const EngagementSection = memo(({
             <Ionicons 
               name={isExpanded ? "chevron-up" : "chevron-down"} 
               size={16} 
-              color={palette.textFaint} 
+              color={footArrow} 
               style={styles.expandIcon}
             />
           )}
         </TouchableOpacity>
 
-        {/* Right side - quick actions */}
-        {!readOnly && (
+        {/* Right side - quick actions. 102 T020: on the premium footer, the outlined Gallery
+            icon comes first (also on a read-only memory, which can still be looked at). */}
+        {(!readOnly || typeof journalFooter?.onOpenGallery === 'function') && (
         <View style={styles.actionsRow}>
+          {typeof journalFooter?.onOpenGallery === 'function' && (
+            <TouchableOpacity
+              testID="memory-open-gallery"
+              style={footButton}
+              onPress={journalFooter.onOpenGallery}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={OPEN_GALLERY_LABEL}
+            >
+              <Ionicons name="images-outline" size={20} color={footIcon} />
+            </TouchableOpacity>
+          )}
+          {!readOnly && (
+          <>
           {/* React button */}
           <TouchableOpacity
-            style={styles.actionButton}
+            style={footButton}
             onPress={handleQuickReact}
             onLongPress={handleShowPicker}
             delayLongPress={300}
             activeOpacity={0.7}
+            {...(journalFooter
+              ? { accessibilityRole: 'button', accessibilityLabel: heartedByMe ? REMOVE_HEART_LABEL : HEART_LABEL }
+              : null)}
           >
             {userReaction ? (
               <Text style={styles.actionEmoji}>
                 {getReactionByKey(userReaction)?.emoji || '❤️'}
               </Text>
             ) : (
-              <Ionicons name="heart-outline" size={20} color={palette.textSecondary} />
+              <Ionicons name="heart-outline" size={20} color={footIcon} />
             )}
           </TouchableOpacity>
 
           {/* Comment button */}
           <TouchableOpacity
-            style={styles.actionButton}
+            style={footButton}
             onPress={handleToggle}
             activeOpacity={0.7}
+            {...(journalFooter ? { accessibilityRole: 'button', accessibilityLabel: COMMENTS_LABEL } : null)}
           >
-            <Ionicons name="chatbubble-outline" size={20} color={palette.textSecondary} />
+            <Ionicons name="chatbubble-outline" size={20} color={footIcon} />
           </TouchableOpacity>
+          </>
+          )}
         </View>
         )}
       </View>
+      )}
 
       {/* Expanded view */}
       {isExpanded && (
@@ -466,7 +627,7 @@ export const EngagementSection = memo(({
               {displayedComments.length > 0 && (
                 <View style={styles.responsesSection}>
                   <Text style={styles.sectionLabel}>Responses</Text>
-                  {displayedComments.slice(0, 4).map((comment, index) => (
+                  {visibleComments.map((comment, index) => (
                     usingEntryComments ? (
                       <CommentRow
                         key={comment.id || index}
@@ -478,6 +639,7 @@ export const EngagementSection = memo(({
                         onEdited={handleCommentEdited}
                         onDeleted={handleCommentDeleted}
                         onReply={handleReplyRequested}
+                        {...(onSubmitComment ? { roomy: true } : null)}
                       />
                     ) : (
                       <ResponseItem
@@ -518,6 +680,7 @@ export const EngagementSection = memo(({
                   <TouchableOpacity
                     style={[styles.sendButton, { backgroundColor: primaryColor }]}
                     onPress={handleSubmitResponse}
+                    {...(onSubmitComment ? { accessibilityRole: 'button', accessibilityLabel: SEND_LABEL, hitSlop: SEND_SLOP } : null)}
                   >
                     <Ionicons name="send" size={16} color={palette.onPrimary} />
                   </TouchableOpacity>
@@ -595,6 +758,36 @@ const useStyles = makeStyles((p) => ({
   actionButton: {
     padding: 8,
     marginLeft: 8,
+  },
+
+  // 086 final review (FR-039, FR-044): the New Home row.
+  newActionButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  newCountsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    minHeight: 44,
+    marginLeft: 4,
+  },
+
+  newCountItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 10,
+  },
+
+  newCountText: {
+    fontSize: 11,
+  },
+
+  newCountNumber: {
+    marginLeft: 3,
   },
 
   actionEmoji: {

@@ -38,7 +38,7 @@ const pass = (name) => {
   C.displayName = name;
   return C;
 };
-jest.mock('../src/context/AuthContext', () => ({ AuthProvider: pass('AuthProvider') }));
+jest.mock('../src/context/AuthContext', () => ({ AuthProvider: pass('AuthProvider'), useAuth: () => ({ user: null }) }));
 jest.mock('../src/context/SyncContext', () => ({ SyncProvider: pass('SyncProvider') }));
 jest.mock('../src/context/RealtimeContext', () => ({ RealtimeProvider: pass('RealtimeProvider') }));
 

@@ -94,7 +94,11 @@ describe('LoginScreen: Continue with Google on Android (success path)', () => {
   it('says the deletion was cancelled when the Google sign-in cancelled a pending deletion (FR-009)', async () => {
     const loginWithGoogle = jest.fn(async () => ({ deletionCancelled: true }));
     await renderLogin({ login: jest.fn(), register: jest.fn(), loginWithGoogle }, success);
-    expect(Alert.alert).toHaveBeenCalledWith(CANCELLED, expect.any(String));
+    // 074 T055a fix round 2: showAlert now also passes { cancelable: false } on native (lower-
+    // severity item a) -- same notice, same function, one more argument.
+    expect(Alert.alert).toHaveBeenCalledWith(
+      CANCELLED, expect.any(String), undefined, { cancelable: false },
+    );
   });
 });
 

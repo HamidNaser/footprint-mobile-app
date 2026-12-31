@@ -41,6 +41,34 @@ This creates an emotional bridge between family members across time, preserving 
 originally described -- was deleted (053 T018, FR-012). `INTERVIEW_QUESTIONS` moved out to
 `src/utils/interviewQuestions.js` first (053 T016); the rest had no real counterpart to move to.
 
+### Real location capture feeding this screen (098, FR-001 to FR-010, FR-016)
+
+The place data this screen reads (the "I Was Here" badges, the year panels, every place a memory
+is pinned to) has, since **098 (`Trip locations: phone`)**, a real source on the phone, where
+before it depended on a place being picked by hand or left blank:
+
+- **Ask once, ever.** Opening a new entry asks the phone's own permission box once, with "Save
+  where you are with each entry. Many features, like your trips and your Timeline, work best
+  with it. You choose who sees it." -- never a card or pop-up of the app's own, and never a
+  second ask after any answer (`src/services/LocationAskState.js`).
+- **A Settings row**, "Save where you are with each entry" (Location Privacy section of
+  Settings), on by default, turns capture and the asking on or off without ever removing a place
+  already saved.
+- **`capturedAt`.** Every captured place -- text, voice, video and photo entries alike -- carries
+  the date and time the position was *taken*, not when the entry was saved; the phone itself no
+  longer looks up a place name (the server works it out on a later read) (`src/services/
+  CaptureLocation.js`, FR-016).
+- **A guessed place, author-only.** When the server works out a place for an entry that has none,
+  the author alone sees it on the entry's Place row ("Near Chicago, IL · guess") with confirm,
+  change and remove icons, a line saying where the guess came from, and a line saying only they see it; nobody else ever sees a guess
+  (`src/components/journal/LocationGuessRow.js`, reachable only from `CaptureScreen`'s edit-mode
+  Place row -- see `JOURNAL.md`'s own note on why that screen, not the compose modal, is where it
+  actually lives).
+
+This screen's own code (`PlacesScreen.js` and the rest of the table above) is unchanged by 098;
+only the entries feeding it now carry real position data instead of none. See `JOURNAL.md`'s
+"Real device location" and "A guessed place" sections for the full detail.
+
 ### Navigation
 
 - `InterviewMode` screen added to AppNavigator with fullScreenModal presentation

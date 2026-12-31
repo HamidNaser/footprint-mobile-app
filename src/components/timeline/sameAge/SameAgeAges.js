@@ -46,7 +46,9 @@
  * </p>
  */
 
-import React, { forwardRef, useMemo } from 'react';
+import React, {
+  forwardRef, useCallback, useEffect, useMemo,
+} from 'react';
 import {
   ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
@@ -67,8 +69,11 @@ import {
   TIMELINE_SAME_AGE_LOAD_ERROR_TEXT,
   TIMELINE_SAME_AGE_NOTHING_YET_TEXT,
 } from '../timelineWording';
-import { SameAgeGapKind, SameAgeStatus } from './sameAgeModel';
+import { SameAgeGapKind, SameAgeStatus, isDropped } from './sameAgeModel';
 import { buildAgeRows } from './sameAgeRows';
+import { shownColumns } from '../sameYear/sameYearModel';
+import { useTimelineVariant } from '../TimelineVariant';
+import { rowTotal } from '../rowTotals';
 import { makeStyles } from '../../../theme/makeStyles';
 import { useLook } from '../../../theme/LookProvider';
 
@@ -87,7 +92,8 @@ function AgeCircle({ age, position = 0, testID }) {
 }
 
 /** What a card says to a screen reader: whose it is, which age, their own year, and its state. */
-function cardLabel(card, age) {
+// 094 T015: exported (only) so the New look's CompareRow reads cards exactly as today.
+export function cardLabel(card, age) {
   const parts = [card.label, `age ${age}`];
   if (card.yearText) parts.push(card.yearText);
   if (card.words) parts.push(card.words);
@@ -203,6 +209,9 @@ export const SameAgeRow = React.memo(function SameAgeRow({
  *   person alone".
  * @param {Function} [props.onScroll]
  * @param {Function} [props.onContentSizeChange]
+ * @param {boolean} [props.readerPending] 094 T015 (research R2): the reader is chosen and their own
+ *   birth year is still loading or failed -- no row shows a total under the New look. Classic
+ *   ignores it.
  *
  * 041 T017 (`contracts/kept-place.md`): forwards its own `ref` straight to the `FlatList` below,
  * the same thing `SameYearYears.js`'s own `forwardRef` does and for the same reason -- so
@@ -222,6 +231,7 @@ const SameAgeAges = forwardRef(function SameAgeAges({
   onOpenCard,
   onScroll,
   onContentSizeChange,
+  readerPending = false,
 }, ref) {
   const styles = useStyles();
   const { palette } = useLook();
@@ -230,6 +240,41 @@ const SameAgeAges = forwardRef(function SameAgeAges({
   const { rows, anyFailed, nothingYet } = useMemo(() => buildAgeRows({
     columns, chosen, overviewByColumn, birthYearFor, now, width,
   }), [columns, chosen, overviewByColumn, birthYearFor, now, width]);
+
+  // 094 T015: the New look draws each row through the variant; null (Classic) = today's tree.
+  // The total counts the shown (chosen, not dropped) people inside the window, and none while any
+  // of them is loading or failed, or while the reader's own birth year is (FR-011, FR-012, R2).
+  const variant = useTimelineVariant();
+  const statuses = useMemo(
+    () => shownColumns(columns, chosen, null)
+      .filter((entry) => entry.column < width && !isDropped(entry.person))
+      .map((entry) => (overviewByColumn && overviewByColumn[entry.column]?.status)
+        || SameAgeStatus.LOADING),
+    [columns, chosen, overviewByColumn, width],
+  );
+  // The line's key is the window's people, not who is chosen (same rule as Same year, FR-015).
+  const lineKey = useMemo(
+    () => (Array.isArray(columns) ? columns.slice(0, width) : [])
+      .map((who) => who?.personId ?? '')
+      .join('|'),
+    [columns, width],
+  );
+  const lineReady = readerStatus === SameAgeStatus.READY;
+  const syncLine = variant?.syncLine;
+  useEffect(() => {
+    if (lineReady && syncLine) syncLine('sameAge', lineKey);
+  }, [lineReady, syncLine, lineKey]);
+  const markOpened = variant?.markOpened;
+  const openAndMark = useCallback((age) => {
+    markOpened?.('sameAge', age);
+    onOpenAge?.(age);
+  }, [markOpened, onOpenAge]);
+  const openCardAndMark = useCallback((age, column) => {
+    markOpened?.('sameAge', age);
+    onOpenCard?.(age, column);
+  }, [markOpened, onOpenCard]);
+  const chosenAge = variant ? variant.lastOpened('sameAge') : null;
+  const VariantRow = variant?.CompareRow;
 
   const failure = (
     <View style={styles.message} testID="same-age-ages-error">
@@ -257,7 +302,22 @@ const SameAgeAges = forwardRef(function SameAgeAges({
         ref={ref}
         data={rows}
         keyExtractor={(row) => String(row.age)}
-        renderItem={({ item, index }) => (
+        extraData={chosenAge}
+        renderItem={({ item, index }) => (VariantRow ? (
+          <VariantRow
+            mode="sameAge"
+            period={item.age}
+            cards={item.cards}
+            total={rowTotal(item.cards, { statuses, readerPending })}
+            chosen={chosenAge === item.age}
+            labelFor={cardLabel}
+            onOpen={openAndMark}
+            onOpenCard={openCardAndMark}
+            onRetryPerson={onRetryPerson}
+            isFirst={index === 0}
+            isLast={index === rows.length - 1}
+          />
+        ) : (
           <SameAgeRow
             age={item.age}
             position={index}
@@ -266,7 +326,7 @@ const SameAgeAges = forwardRef(function SameAgeAges({
             onOpenCard={onOpenCard}
             onRetryPerson={onRetryPerson}
           />
-        )}
+        ))}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}

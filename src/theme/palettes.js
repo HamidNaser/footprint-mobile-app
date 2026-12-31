@@ -285,6 +285,14 @@ const TABLE = {
   placesSlate: ['#3a527a', '#3a527a'],
   // White #e8f0fe — backgroundColor:2 in places/placesTheme, PlacesScreen
   placesTint: ['#e8f0fe', '#22386e'],
+  // White #ffffff (same as surface) — 079: the soft tray holding an open city's places on the Places
+  // panel (places/PlaceCard PlaceTray). Final-review fix: once the lines are gone the tray is the only
+  // grouping cue, so in both looks it sits between the panel and the selected card in lightness
+  // (panel < tray <= card), as in the prototype. White: the lightest shape on the #f0f4ff panel
+  // (1.10:1; the old #f2f7ff was 1.02:1, invisible), the white selected card marked by its soft
+  // shadow. Dark #0f1d33 (the Timeline family, as timelineGateway): 1.09:1 off the page, the selected
+  // card (surface) 1.11:1 brighter, the picture paper (fillPaperOnPanel) 1.64:1, writing 6.9:1+.
+  placesTray: ['#ffffff', '#0f1d33'],
   // White #dbe4ff — backgroundColor:2 in requests/ChangeWordSheet, requests/RequestCard
   requestTint: ['#dbe4ff', '#36548f'],
   // White rgba(67,97,238,0.14) — backgroundColor:2 in timeline/MomentRow, timeline/TripRow
@@ -309,8 +317,6 @@ const TABLE = {
   recording: ['#ef4444', '#f87171'],
   // White #1877f2 — color:2 in LoginScreen
   facebookBlue: ['#1877f2', '#1877f2'],
-  // White #f7faff — backgroundColor:2 in PlacesScreen
-  backgroundPlaces: ['#f7faff', '#0a1424'],
   // White #e9edf3 — backgroundColor:2 in StoryBacklogScreen, UndatedPhotosScreen
   fillStory: ['#e9edf3', '#2a4163'],
   // White #8a2a2d — color:2 in capture/CaptureScreen
@@ -511,10 +517,6 @@ const TABLE = {
   lineFaint: ['#eeeeee', '#2a3b57'],
   // White #ece7df — backgroundColor:1 in PlacesScreen
   fillPaper: ['#ece7df', '#142a40'],
-  // White #8a7f6d — color:1 in PlacesScreen
-  textPaperOlive: ['#8a7f6d', '#8aa0bc'],
-  // White #bcd8ff — borderColor:1 in PlacesScreen
-  selectedEdge: ['#bcd8ff', '#3a5a9a'],
   // White #e6f0fd — backgroundColor:1 in PrivacyQuestions/LivesInScreen
   selectedTintSoft: ['#e6f0fd', '#1a2c55'],
   // White #ff950020 — backgroundColor:1 in ProfileScreen
@@ -609,6 +611,8 @@ const TABLE = {
   mediaDisabled: ['#666666', '#666666'],
   // White #e0e0e0 — a placeholder plate or track drawn ON a panel or card (failed or missing media tile, video poster, audio progress track); Dark is lifted so it shows against the panel
   fillPlateOnPanel: ['#e0e0e0', '#2a4163'],
+  // White #ece7df (same as fillPaper) — the paper behind a place card's picture, drawn ON the card (077); Dark is lifted as fillOnPanel, since fillPaper is 1.04:1 on the card
+  fillPaperOnPanel: ['#ece7df', '#2a4163'],
   // White rgba(255,255,255,0.85) — the strip of actions at the foot of a failed or missing media tile (a control, so it follows the look); `mediaGlassSoft` stays white over photos
   plateGlass: ['rgba(255,255,255,0.85)', 'rgba(22,38,63,0.85)'],
   // Dark #7a8ea8 — the placeholder of a TextInput that set no placeholderTextColor. On Dark the platform's

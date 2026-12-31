@@ -7,7 +7,7 @@
  * - Supports: text, photo grids, video thumbnails, audio players, location
  */
 
-import React, { memo, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { createContext, memo, useState, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import Avatar from '../Avatar';
 import {
   View,
@@ -30,7 +30,7 @@ import { NetworkMonitor } from '../../sync/NetworkMonitor';
 import { ShareState } from '../../database/schema';
 // One copy of the words, shared with `JournalEntryDetail` -- the screen a tap on this card
 // opens, which must not say "Family" over a memory this card has just called not shared.
-import { SHARE_LINES, NOT_SHARED_YET, peopleCountLabel } from './shareLabels';
+import { SHARE_LINES, NOT_SHARED_YET, PUBLIC_AUDIENCE, peopleCountLabel } from './shareLabels';
 import MemoryRouteMap, {
   MEMORY_ROUTE_MAP_GAP,
   memoryRouteMapSlotHeight,
@@ -49,6 +49,29 @@ import { pieceIsAddedLater } from '../../utils/addedLater';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
+// 073 T009 (FR-006, US2): the account's journal look -- font, size, colour -- applied to the
+// entry's text content only. `useAccountLook()` (T010 fix round 1, C2) seeds from `LookService`'s
+// already-resolved cache -- no network or storage touched here, and never `null`/`undefined`
+// before the first load (it reads as `DEFAULT_LOOK`, which renders exactly today's appearance) --
+// and re-renders this card if that cache later changes (a fetch `JournalScreen` triggers once per
+// mount resolving after this card already drew, or a future save). It does not itself trigger a
+// fetch: many cards mount this hook at once, one per entry on screen, and must not turn into one
+// Hub round trip each. `getJournalTextStyle` (T008) turns that look, the phone's own White/Dark
+// theme and its palette into the actual style; `isFontAvailable` (T011) is handed through as
+// `fontAvailable` so Handwriting/Elegant never draw literally-named-but-unregistered fonts before
+// `loadJournalFonts` (`App.js`) has finished loading them -- the style falls back to Default until
+// then, exactly as `getJournalTextStyle`'s own `fontAvailable` contract promises.
+import { useAccountLook } from '../../hooks/useAccountLook';
+import { getJournalTextStyle } from '../../theme/journalLook';
+// `useFontsReady` (final review, I2): Caveat and Playfair Display load at app start, fire and
+// forget, and `isFontAvailable` answers "not yet" until they land. Without a subscription this
+// card asked once, drew Default, and never asked again -- so a font that finished *after* this
+// card first drew stayed invisible for the rest of the session.
+import { isFontAvailable, useFontsReady } from '../../theme/fonts';
+// 086 T006: the New screens' frame colours, read only by a card drawn with `newLook`.
+import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
+// 102 T011: the premium card's header date, built from the memory's own civil date.
+import { formatMemoryDate } from './formatMemoryDate';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -165,6 +188,12 @@ function slotNumbersFor(badges, index, total) {
 }
 
 /**
+ * 102 T011: `{ kinds, ink }` for the premium number markers, provided only by a `journalLook`
+ * card. Null by default, so every other card's badges are today's.
+ */
+const PremiumMarkersContext = createContext(null);
+
+/**
  * The number a piece wears, in the colour its pin wears (FR-023).
  *
  * Absolutely positioned by default, over the top-left corner of a photograph or a video
@@ -175,12 +204,22 @@ function slotNumbersFor(badges, index, total) {
  */
 const PieceBadge = ({ number, kind, style }) => {
     const styles = useStyles();
+    // 102 T011 (FR-015): inside a `journalLook` card the badge wears the content type's own
+    // colour, with its number in the card's colour (the surface the kind colours are checked on).
+    // Outside one there is no provider and the badge is today's.
+    const premium = useContext(PremiumMarkersContext);
+    const kindColour = premium?.kinds?.[kind];
     return (
   <View
     testID={`piece-badge-${number}`}
-    style={[styles.pieceBadge, { backgroundColor: pinColour(kind) }, style]}
+    style={[
+      styles.pieceBadge,
+      { backgroundColor: kindColour || pinColour(kind) },
+      kindColour ? { borderColor: premium.ink } : null,
+      style,
+    ]}
   >
-    <Text style={styles.pieceBadgeText}>{String(number)}</Text>
+    <Text style={[styles.pieceBadgeText, kindColour ? { color: premium.ink } : null]}>{String(number)}</Text>
   </View>
 );
   };
@@ -322,7 +361,7 @@ const SyncStatusBadge = ({ status }) => {
 /**
  * Text block component
  */
-const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater }) => {
+const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater, textStyle }) => {
   const styles = useStyles();
   const [isExpanded, setIsExpanded] = useState(false);
   const MAX_LENGTH = 300;
@@ -338,7 +377,11 @@ const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, added
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
     >
-      <Text style={styles.textContent}>
+      {/* The account's look (FR-006), on the entry's words only -- `styles.textContent` stays the
+          base (today's size 15/22 and `p.textLabel`), and `textStyle` overrides exactly the three
+          fields `getJournalTextStyle` decides. Nothing else about this block -- its spacing, the
+          badge, "Read more" -- is touched (FR-012). */}
+      <Text style={[styles.textContent, textStyle]}>
         {displayText}
         {shouldTruncate && !isExpanded && '...'}
       </Text>
@@ -400,14 +443,17 @@ const PhotoImage = ({ media, style, onPress, failed }) =>
  * where the Hub will serve a 7 KB rendition -- and the person opening the photograph
  * properly gets the display copy, because the viewer picks its own source.
  */
-const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLayout, testID }) => {
+const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLayout, testID, newLook }) => {
   const styles = useStyles();
   const { onBlockLayout, onTileLayout } = useTileOffsets(onPieceLayout);
 
   if (!Array.isArray(photos) || photos.length === 0) return null;
 
-  const PHOTO_HEIGHT = 200;
+  // 086 T006 (FR-039): the New look's photo is about 110 high with 8px corners; without it,
+  // exactly today's 200 and the tile's own 12px corners.
+  const PHOTO_HEIGHT = newLook ? NEW_LOOK_PHOTO_HEIGHT : 200;
   const GRID_GAP = 4;
+  const tile = (height) => (newLook ? { height, borderRadius: NEW_LOOK_RADIUS } : { height });
 
   // Each tile is its own piece on the map, so each carries its own number (FR-023). `slotFor`
   // gives one tile the badge, the ring and the measurement; the four grids below are otherwise
@@ -432,7 +478,7 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
       <PhotoImage
         media={photos[0]}
         failed={photos[0]?.uploadFailed || photos[0]?.missingFile}
-        style={{ height: PHOTO_HEIGHT }}
+        style={tile(PHOTO_HEIGHT)}
         onPress={() => onPhotoPress?.(photos, 0)}
       />
     </PieceSlot>
@@ -449,7 +495,7 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
           <PhotoImage
             media={photo}
             failed={photo?.uploadFailed || photo?.missingFile}
-            style={{ height: PHOTO_HEIGHT }}
+            style={tile(PHOTO_HEIGHT)}
             onPress={() => onPhotoPress?.(photos, index)}
           />
         </PieceSlot>
@@ -463,7 +509,7 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
         <PhotoImage
           media={photos[0]}
           failed={photos[0]?.uploadFailed || photos[0]?.missingFile}
-          style={{ height: PHOTO_HEIGHT }}
+          style={tile(PHOTO_HEIGHT)}
           onPress={() => onPhotoPress?.(photos, 0)}
         />
       </PieceSlot>
@@ -477,7 +523,7 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
             <PhotoImage
               media={photo}
               failed={photo?.uploadFailed || photo?.missingFile}
-              style={{ height: (PHOTO_HEIGHT - GRID_GAP) / 2 }}
+              style={tile((PHOTO_HEIGHT - GRID_GAP) / 2)}
               onPress={() => onPhotoPress?.(photos, index + 1)}
             />
           </PieceSlot>
@@ -492,16 +538,18 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
         <PieceSlot
           key={photo.localId || photo.id || index}
           {...slotFor(index)}
-          style={styles.gridPhotoContainer}
+          style={newLook
+            ? [styles.gridPhotoContainer, { height: (PHOTO_HEIGHT - GRID_GAP) / 2 }]
+            : styles.gridPhotoContainer}
         >
           <PhotoImage
             media={photo}
             failed={photo?.uploadFailed || photo?.missingFile}
-            style={{ height: '100%' }}
+            style={tile('100%')}
             onPress={() => onPhotoPress?.(photos, index)}
           />
           {index === VISIBLE_MEDIA_TILES - 1 && photos.length > VISIBLE_MEDIA_TILES && (
-            <View style={styles.moreOverlay}>
+            <View style={newLook ? [styles.moreOverlay, styles.newLookCorners] : styles.moreOverlay}>
               <Text style={styles.moreText}>+{photos.length - VISIBLE_MEDIA_TILES}</Text>
             </View>
           )}
@@ -523,7 +571,7 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
 /**
  * Video block - displays video thumbnails
  */
-const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLayout, testID }) => {
+const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLayout, testID, newLook }) => {
   const styles = useStyles();
   const { onBlockLayout, onTileLayout } = useTileOffsets(onPieceLayout);
 
@@ -537,7 +585,7 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
           return (
             <PieceSlot
               key={video.localId || video.id || index}
-              style={styles.videoContainer}
+              style={newLook ? [styles.videoContainer, styles.newLookCorners] : styles.videoContainer}
               badge={badge}
               numbers={numbers}
               highlighted={numbers.some((number) => !!highlighted?.has(number))}
@@ -547,11 +595,13 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
                 media={video}
                 duration={video.duration}
                 width={videos.length === 1 ? CONTENT_WIDTH - 32 : (CONTENT_WIDTH - 36) / 2}
-                height={videos.length === 1 ? 200 : 100}
+                height={videos.length === 1
+                  ? (newLook ? NEW_LOOK_PHOTO_HEIGHT : 200)
+                  : (newLook ? NEW_LOOK_PHOTO_HEIGHT / 2 : 100)}
                 onPress={() => onVideoPress?.(videos, index)}
               />
               {index === VISIBLE_MEDIA_TILES - 1 && videos.length > VISIBLE_MEDIA_TILES && (
-                <View style={styles.moreOverlay}>
+                <View style={newLook ? [styles.moreOverlay, styles.newLookCorners] : styles.moreOverlay}>
                   <Text style={styles.moreText}>+{videos.length - VISIBLE_MEDIA_TILES}</Text>
                 </View>
               )}
@@ -614,7 +664,7 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
 /**
  * Format relative time
  */
-const formatRelativeTime = (timestamp) => {
+export const formatRelativeTime = (timestamp) => {
   const now = Date.now();
   const diff = now - timestamp;
   
@@ -634,18 +684,56 @@ const formatRelativeTime = (timestamp) => {
 /**
  * Visibility config for display
  */
+// 071 T007 (FR-001): the audience button's own icons -- only lock, people or globe -- kept apart
+// from the audience line's icons above, which stay as they are.
+const AUDIENCE_BUTTON_ICON = {
+  private: 'lock-closed',
+  custom: 'people-outline',
+  immediate_family: 'people-outline',
+  family: 'people-outline',
+  friends: 'people-outline',
+  family_friends: 'globe-outline',
+  public: 'globe',
+};
+// Shown when the audience cannot be determined: the button stays, claiming nothing.
+const AUDIENCE_BUTTON_UNKNOWN_ICON = 'ellipsis-horizontal-circle-outline';
+// 102 T020 follow-up (FR-014): the premium chip's neutral icon for an unknown audience -- cards on
+// the New Journal draw no three-dot glyph.
+const PREMIUM_AUDIENCE_UNKNOWN_ICON = 'help-circle-outline';
+
+/**
+ * 102 T020 follow-up: whether the phone shows times in 12-hour form, read from its own setting
+ * (`hourCycle`, or `hour12` where only that is reported). 12-hour when it cannot be told.
+ */
+export function phoneUses12Hour() {
+  try {
+    const options = Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions();
+    if (options.hourCycle === 'h23' || options.hourCycle === 'h24') return false;
+    if (options.hourCycle === 'h11' || options.hourCycle === 'h12') return true;
+    if (typeof options.hour12 === 'boolean') return options.hour12;
+  } catch (e) {
+    // No Intl, or an Intl that cannot say: fall through to the default.
+  }
+  return true;
+}
+
 const VISIBILITY_DISPLAY = {
   private: { icon: 'lock-closed', label: 'Only Me' },
   immediate_family: { icon: 'heart', label: 'Close family' },
   family: { icon: 'people', label: 'All family' },
   friends: { icon: 'person-add', label: 'Friends' },
   family_friends: { icon: 'globe-outline', label: 'Family & Friends' },
+  // Shown only (071 FR-020): never offered, so `reshareSelected` below ignores it.
+  public: PUBLIC_AUDIENCE,
 };
 
 /**
  * Main JournalEntryCard component - Threaded/Sequential Layout
+ *
+ * The body; `JournalEntryCard` (below) renders it, through `NewLookCard` when `newLook` is set so
+ * the frame colours are read only by a card that draws with them.
  */
-export const JournalEntryCard = memo(({
+const JournalEntryCardBody = ({
   entry,
   user,
   currentUserId,  // To determine if this is user's own entry
@@ -656,7 +744,13 @@ export const JournalEntryCard = memo(({
   // Alert it used to drive -- (entry) => void, called directly on a tap with no menu in
   // between (FR-001, FR-018, research R10).
   onEdit,
-  onReact,           // Callback when user reacts: (entryId, reactionKey) => void
+  // 071 T007: the audience icon's callback, (entry) => void; no icon without it.
+  onChangeAudience,
+  // 070 T054: an optional extra small icon button beside the author's own actions,
+  // { label, onPress, icon? }. Given only by a screen that wants it ("Take off this event" on an
+  // event's memories page); without it the card is drawn exactly as before.
+  extraAction,
+  onReact,          // Callback when user reacts: (entryId, reactionKey) => void
   onAddResponse,     // Callback when user adds response: (entryId, text) => void
   onViewResponses,   // Callback to view all responses
   onReshare,         // The audience chosen again for a refused share: (entry, choice) => void -- a word or { visibility: 'custom', sharedWith }
@@ -685,12 +779,94 @@ export const JournalEntryCard = memo(({
   // Whose memory this is on Home (028 FR-007): 'Me' | 'Family' | 'Friend', drawn as a small label
   // beside the author's name. Absent -> nothing is drawn, so every other screen is unchanged.
   relationLabel,
+  // 086 T006 (research R1): the New Home's heart and comment, (entry, reactionKey) => void and
+  // (entry, text) => Promise<comment>. They receive the WHOLE entry, never `entry.id`. Given,
+  // they replace `onReact` / `onAddResponse` for this card; absent, those paths are as before.
+  onHeart,
+  onComment,
+  // 086 final review (I1): (entry, commentId) => void, once a comment on this memory is deleted,
+  // so the screen can lower the count it owns. Absent, the engagement row is given nothing.
+  onCommentDeleted,
+  // 086 T006: `{ likes, likedByMe }` for the engagement row ("N reactions"); absent, as before.
+  likeSummary,
+  // 086 T006 (FR-009): the words shown where the card shows the time since saving; absent, the
+  // time since saving as before.
+  timeText,
+  // 086 T006 (FR-039): the New Home look. Styles only the card's inner parts from the frame's
+  // panel colours; the surface, line, corners and shadow come from the frame's `Card` the list
+  // wraps this card in, so the card draws none of its own. Absent, today's card exactly.
+  newLook = false,
+  // The frame colours, given by `NewLookCard` only (never by a screen).
+  frame,
+  // 102 T011 (FR-013, FR-014, FR-015, FR-019; research R2): the New Journal's premium card,
+  // `{ colours, kindColours }` -- `colours` is `screenStyleColours(look, cover)`. It gives the card
+  // the memory-date header, the owner/other rules, a solid surface with no gradient and the
+  // premium number markers. Given only by the New Journal; absent, today's card exactly.
+  journalLook,
   style,
 }) => {
   const styles = useStyles();
-  const { palette } = useLook();
-  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const newStyles = useNewLookStyles();
+  const { look: theme, palette } = useLook();
+  const panel = newLook && frame ? frame.panel : null;
+  // 102 T023: the 090 Journal frame `{ colors, border }` is retired (its last caller, the picker
+  // preview, draws a `journalLook` card); `frame` is now only `NewLookCard`'s colour set.
+  const premium = !newLook && journalLook && journalLook.colours ? journalLook : null;
+  // 102 T011: the premium card's surface (design section 5): solid panel card, a thin line, 14
+  // corners, 10 between cards and the minimal shadow the frame uses. No gradient.
+  const premiumStyle = useMemo(() => (premium ? {
+    backgroundColor: premium.colours.panel.card[0],
+    borderWidth: 1,
+    borderColor: premium.colours.panel.line,
+    borderRadius: PREMIUM_RADIUS,
+    marginBottom: PREMIUM_GAP,
+    ...premium.colours.shadow,
+  } : null), [premium]);
+  const premiumMarkers = useMemo(
+    () => (premium ? { kinds: premium.kindColours || null, ink: premium.colours.panel.card[0] } : null),
+    [premium],
+  );
+  const primaryColor = primaryColorProp === undefined
+    ? (panel ? panel.strong : palette.accent)
+    : primaryColorProp;
   const primaryInk = inkFor(palette, primaryColor);
+  // 073 T009 (FR-006, FR-012); T010 fix round 1 (C2): the account's look, reactive via
+  // `useAccountLook()` -- a card render never waits on the network or AsyncStorage, and this
+  // card updates itself once a fetch resolves after it has already drawn. `useMemo` so a
+  // re-render that changes neither the look, the theme nor the palette reuses the same style
+  // object, which keeps `TextBlock`'s own `memo` from re-rendering every text block in the card
+  // for an unrelated prop change elsewhere on it.
+  const accountLook = useAccountLook();
+  // Changes when a journal font finishes loading, and never otherwise. Not read -- it is in the
+  // dependency list so the style below is recomputed once `isFontAvailable`'s answer changes
+  // (final review, I2).
+  const fontsReady = useFontsReady();
+  const journalTextStyle = useMemo(
+    () => getJournalTextStyle(
+      accountLook,
+      theme,
+      palette,
+      panel
+        // 086 T006 (FR-039): base text 12 (line height in today's 15/22 proportion), still scaled
+        // by the account's text size and font, in the panel's text colour.
+        ? {
+          fontAvailable: isFontAvailable,
+          baseFontSize: NEW_LOOK_TEXT_SIZE,
+          baseLineHeight: (NEW_LOOK_TEXT_SIZE * 22) / 15,
+          themeColour: panel.text,
+          backgroundColour: panel.card[0],
+        }
+        : premium
+          // 102 T011: today's sizes, with the text colour read against the premium card.
+          ? {
+            fontAvailable: isFontAvailable,
+            themeColour: premium.colours.panel.text,
+            backgroundColour: premium.colours.panel.card[0],
+          }
+          : { fontAvailable: isFontAvailable },
+    ),
+    [accountLook, theme, palette, fontsReady, panel, premium],
+  );
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
   // decide whether Edit is offered and whether it is allowed (`isOwnMemory`, above).
   const isOwnEntry = isOwnMemory(entry, currentUserId);
@@ -710,13 +886,47 @@ export const JournalEntryCard = memo(({
     )?.[0] : null;
 
   // Handlers for engagement
+  // The New Home's onHeart needs the whole entry; keep it in a ref so the Journal path's callback
+  // identity stays [entry.id, onReact] and the memoised EngagementSection is not re-rendered.
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
   const handleReact = useCallback((reactionKey) => {
+    if (typeof onHeart === 'function') {
+      onHeart(entryRef.current, reactionKey);
+      return;
+    }
     onReact?.(entry.id, reactionKey);
-  }, [entry.id, onReact]);
+  }, [entry.id, onHeart, onReact]);
+
+  // 102 T020 (FR-017, US4): the premium footer -- today's summary and buttons in the cover's
+  // colours, with the outlined Gallery icon only when the memory has photos or video. It opens
+  // the same Gallery route the filled circle opens today.
+  const openGallery = useCallback(() => onGalleryPress?.(entryRef.current), [onGalleryPress]);
+  const premiumQuiet = premium ? (premium.colours.calendar?.quiet ?? premium.colours.panel.text) : null;
+  const journalFooter = useMemo(() => (premium ? {
+    text: premium.colours.panel.text,
+    quiet: premiumQuiet,
+    ...(hasMedia ? { onOpenGallery: openGallery } : null),
+  } : null), [premium, premiumQuiet, hasMedia, openGallery]);
 
   const handleAddResponse = useCallback((text) => {
     onAddResponse?.(entry.id, text);
   }, [entry.id, onAddResponse]);
+
+  // 086 T006: the comment box hands its words to `onComment(entry, text)` and shows the saved
+  // comment the promise resolves with. Undefined without `onComment`, so the Journal's box works
+  // through `onAddResponse` as before.
+  const submitComment = useMemo(
+    () => (typeof onComment === 'function' ? (text) => onComment(entry, text) : undefined),
+    [entry, onComment],
+  );
+
+  const handleCommentDeleted = useMemo(
+    () => (typeof onCommentDeleted === 'function'
+      ? (commentId) => onCommentDeleted(entryRef.current, commentId)
+      : undefined),
+    [onCommentDeleted],
+  );
 
   const handleViewResponses = useCallback(() => {
     onViewResponses?.(entry.id);
@@ -745,7 +955,7 @@ export const JournalEntryCard = memo(({
   // 065: a memory waiting to be sent to Close family ticks Close family.
   const reshareSelected = entry.pendingAudienceKind === 'immediate_family'
     ? 'immediate_family'
-    : VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
+    : entry.visibility !== 'public' && VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
 
   // ---------------------------------------------------------------------------------------
   // The numbers on the pieces, and the map under them (FR-022 to FR-025)
@@ -799,7 +1009,9 @@ export const JournalEntryCard = memo(({
   }, [entry]);
 
   /** The height the map's slot takes, mounted or not, so the card never changes height. */
-  const slotHeight = memoryRouteMapSlotHeight({ withoutPlace });
+  // 102 T019: the premium map has no heading, so its slot is shorter; on web the sibling ignores
+  // `premium` (its heading stays) and its slot height ignores it too, so the two still agree.
+  const slotHeight = memoryRouteMapSlotHeight({ withoutPlace, premium: !!premium });
 
   /**
    * Where each numbered piece sits: the piece list's offset in the card, and each piece's
@@ -886,6 +1098,7 @@ export const JournalEntryCard = memo(({
             highlighted={isLit(blockBadge)}
             onMeasure={onPieceLayout}
             addedLater={pieceIsAddedLater(block, entry)}
+            textStyle={journalTextStyle}
           />
         );
 
@@ -899,6 +1112,7 @@ export const JournalEntryCard = memo(({
             highlighted={highlighted}
             onPieceLayout={onPieceLayout}
             testID={`memory-piece-block-${index}`}
+            {...(newLook ? { newLook: true } : null)}
           />
         );
 
@@ -912,6 +1126,7 @@ export const JournalEntryCard = memo(({
             highlighted={highlighted}
             onPieceLayout={onPieceLayout}
             testID={`memory-piece-block-${index}`}
+            {...(newLook ? { newLook: true } : null)}
           />
         );
 
@@ -953,65 +1168,256 @@ export const JournalEntryCard = memo(({
       ? VISIBILITY_DISPLAY.immediate_family
       : VISIBILITY_DISPLAY[entry.visibility];
 
-  return (
-    <View style={[styles.card, style]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Avatar src={user?.avatarUrl} name={user?.name} style={styles.avatar} />
-        <View style={styles.headerInfo}>
-          <View style={styles.nameRow}>
-            <Text style={styles.userName}>{user?.name || 'Unknown'}</Text>
-            {!!relationLabel && (
-              <Text style={styles.relationLabel} testID="memory-relation-label">
-                {relationLabel}
+  // Unknown audience (the line shows nothing) gets a neutral icon, never a guess.
+  const audienceButtonIcon = !audience
+    ? AUDIENCE_BUTTON_UNKNOWN_ICON
+    : peopleLabel
+      ? AUDIENCE_BUTTON_ICON.custom
+      : AUDIENCE_BUTTON_ICON[entry.pendingAudienceKind === 'immediate_family' ? 'immediate_family' : entry.visibility]
+        || AUDIENCE_BUTTON_UNKNOWN_ICON;
+
+  // The author's own buttons beside the header (audience, extra action, pencil): one copy for
+  // both looks, only the icon colour differs.
+  const renderOwnActions = (iconColour) => (
+    <>
+      {/* The pencil, in place of the old "⋯" → "Memory options" menu (067 T035, FR-001,
+          FR-018, research R10: "read-only copies get neither"). The card decides whether to
+          draw anything here at all -- own and still writable, or nothing -- rather than
+          drawing a control that silently no-ops for anyone else, which is what the menu did
+          one layer up in `JournalScreen.handleMenuPress`.
+
+          `typeof onEdit === 'function'` as well, matching `JournalEntryDetail`'s own
+          `canEdit` (`isOwn && typeof onEdit === 'function'`): without it the pencil rendered
+          whenever the first two held, even on a screen that never wired up `onEdit` at all --
+          `HomeScreen`, `PersonJournalScreen`, `FamilySummaryScreen` all render this card over
+          the reader's own memories but never passed a handler, so the pencil appeared and
+          `onEdit?.(entry)` quietly did nothing on tap. */}
+      {/* 071 T007 (FR-001): the audience icon, beside the pencil, on the same gate. It reuses
+          the audience line's own icon (`audience.icon`) so the two always agree; the line's
+          text is untouched (FR-006). */}
+      {isOwnEntry && entry.readOnly !== true && typeof onChangeAudience === 'function' && (
+        <TouchableOpacity
+          testID={`memory-audience-${entry.localId || entry.id}`}
+          style={styles.menuButton}
+          accessibilityRole="button"
+          accessibilityLabel="Change who can see this memory"
+          onPress={() => onChangeAudience(entry)}
+        >
+          <Ionicons name={audienceButtonIcon} size={20} color={iconColour} />
+        </TouchableOpacity>
+      )}
+      {isOwnEntry && entry.readOnly !== true && extraAction && typeof extraAction.onPress === 'function' && (
+        <TouchableOpacity
+          testID={`memory-extra-action-${entry.localId || entry.id}`}
+          style={styles.menuButton}
+          accessibilityRole="button"
+          accessibilityLabel={extraAction.label}
+          onPress={() => extraAction.onPress(entry)}
+        >
+          <Ionicons name={extraAction.icon || 'remove-circle-outline'} size={20} color={iconColour} />
+        </TouchableOpacity>
+      )}
+      {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
+        <TouchableOpacity
+          testID={`memory-edit-${entry.localId || entry.id}`}
+          style={styles.menuButton}
+          onPress={() => onEdit?.(entry)}
+          {...(newLook ? NEW_LOOK_EDIT_A11Y : null)}
+        >
+          <Ionicons name="create-outline" size={20} color={iconColour} />
+        </TouchableOpacity>
+      )}
+    </>
+  );
+
+  const timeWords = timeText != null ? timeText : formatRelativeTime(entry.createdAt);
+
+  // 102 T011 (FR-013): the premium header. The memory's own date first; then, for my own
+  // memories, the audience chip and the pencil (no picture, no name, and a sync mark only when
+  // something is wrong); for other people's, their picture, name and relationship line above it.
+  const renderPremiumHeader = () => {
+    const c = premium.colours;
+    const quiet = c.calendar?.quiet ?? c.panel.text;
+    const dateText = formatMemoryDate(entry, { hour12: phoneUses12Hour() });
+    const warning = PREMIUM_WARNING_STATUSES.has(entry.syncStatus);
+    const canChange = isOwnEntry && entry.readOnly !== true;
+    const chipAudience = shareState
+      ? { icon: 'eye-off-outline', label: NOT_SHARED_YET }
+      : audience ? { icon: audienceButtonIcon, label: audience.label } : null;
+    const chipIcon = chipAudience && chipAudience.icon !== AUDIENCE_BUTTON_UNKNOWN_ICON
+      ? chipAudience.icon
+      : PREMIUM_AUDIENCE_UNKNOWN_ICON;
+    const dateRow = (
+      <View style={premiumStyles.dateRow}>
+        {isOwnEntry && <Ionicons name="calendar-outline" size={14} color={quiet} />}
+        <Text
+          testID="memory-date"
+          style={[premiumStyles.dateText, isOwnEntry && premiumStyles.dateTextAfterIcon, { color: c.panel.text }]}
+        >
+          {dateText || timeWords}
+        </Text>
+        {showSyncStatus && warning && <SyncStatusBadge status={entry.syncStatus} />}
+      </View>
+    );
+    if (!isOwnEntry) {
+      return (
+        <View style={premiumStyles.header}>
+          <View style={premiumStyles.person}>
+            <Avatar src={user?.avatarUrl} name={user?.name} style={styles.avatar} />
+            <View style={styles.headerInfo}>
+              <Text style={[premiumStyles.userName, { color: c.panel.text }]}>{user?.name || 'Unknown'}</Text>
+              {!!relationLabel && (
+                <Text style={[premiumStyles.relation, { color: quiet }]} testID="memory-relation-label">
+                  {relationLabel}
+                </Text>
+              )}
+            </View>
+          </View>
+          {dateRow}
+        </View>
+      );
+    }
+    return (
+      <View style={[premiumStyles.header, premiumStyles.ownHeader]}>
+        <View style={premiumStyles.dateCell}>{dateRow}</View>
+        {canChange && typeof onChangeAudience === 'function' && (
+          <TouchableOpacity
+            testID={`memory-audience-${entry.localId || entry.id}`}
+            style={[premiumStyles.chip, { borderColor: c.panel.line }]}
+            accessibilityRole="button"
+            accessibilityLabel="Change who can see this memory"
+            hitSlop={PREMIUM_CHIP_SLOP}
+            onPress={() => onChangeAudience(entry)}
+          >
+            <Ionicons name={chipIcon} size={13} color={quiet} />
+            {!!chipAudience?.label && (
+              <Text style={[premiumStyles.chipText, { color: c.panel.text }]} numberOfLines={1}>
+                {chipAudience.label}
               </Text>
             )}
-            {showSyncStatus && <SyncStatusBadge status={entry.syncStatus} />}
-          </View>
-          <View style={styles.timestampRow}>
-            <Text style={styles.timestamp}>{formatRelativeTime(entry.createdAt)}</Text>
-            {/* The audience, or -- when the server could not apply it -- "Not shared yet" in
-                its place, so the card never looks shared (FR-011, SC-010). */}
-            {shareState ? (
-              <View style={styles.headerVisibility}>
-                <Text style={styles.headerVisibilityDot}>·</Text>
-                <Ionicons name="eye-off-outline" size={12} color={palette.textMuted} />
-                <Text style={styles.headerVisibilityText}>{NOT_SHARED_YET}</Text>
-              </View>
-            ) : (
-              // Visibility indicator - only show on own entries
-              isOwnEntry && audience && (
-                <View style={styles.headerVisibility}>
-                  <Text style={styles.headerVisibilityDot}>·</Text>
-                  <Ionicons name={audience.icon} size={12} color={palette.textMuted} />
-                  <Text style={styles.headerVisibilityText}>{audience.label}</Text>
-                </View>
-              )
-            )}
-          </View>
-        </View>
-        {/* The pencil, in place of the old "⋯" → "Memory options" menu (067 T035, FR-001,
-            FR-018, research R10: "read-only copies get neither"). The card decides whether to
-            draw anything here at all -- own and still writable, or nothing -- rather than
-            drawing a control that silently no-ops for anyone else, which is what the menu did
-            one layer up in `JournalScreen.handleMenuPress`.
-
-            `typeof onEdit === 'function'` as well, matching `JournalEntryDetail`'s own
-            `canEdit` (`isOwn && typeof onEdit === 'function'`): without it the pencil rendered
-            whenever the first two held, even on a screen that never wired up `onEdit` at all --
-            `HomeScreen`, `PersonJournalScreen`, `FamilySummaryScreen` all render this card over
-            the reader's own memories but never passed a handler, so the pencil appeared and
-            `onEdit?.(entry)` quietly did nothing on tap. */}
-        {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
+          </TouchableOpacity>
+        )}
+        {canChange && extraAction && typeof extraAction.onPress === 'function' && (
+          <TouchableOpacity
+            testID={`memory-extra-action-${entry.localId || entry.id}`}
+            style={premiumStyles.iconButton}
+            accessibilityRole="button"
+            accessibilityLabel={extraAction.label}
+            onPress={() => extraAction.onPress(entry)}
+          >
+            <Ionicons name={extraAction.icon || 'remove-circle-outline'} size={20} color={quiet} />
+          </TouchableOpacity>
+        )}
+        {canChange && typeof onEdit === 'function' && (
           <TouchableOpacity
             testID={`memory-edit-${entry.localId || entry.id}`}
-            style={styles.menuButton}
+            style={premiumStyles.iconButton}
+            accessibilityRole="button"
+            accessibilityLabel="Edit memory"
             onPress={() => onEdit?.(entry)}
           >
-            <Ionicons name="create-outline" size={20} color={palette.textMuted} />
+            <Ionicons name="create-outline" size={20} color={quiet} />
           </TouchableOpacity>
         )}
       </View>
+    );
+  };
+
+  // 086 T006: the header, today's or the New look's (FR-039).
+  const header = premium ? renderPremiumHeader() : newLook ? (
+    <View style={newStyles.header}>
+      <Avatar
+        src={user?.avatarUrl}
+        name={user?.name}
+        size={NEW_LOOK_PICTURE}
+        style={[newStyles.avatar, { borderColor: panel?.line }]}
+      />
+      <View style={newStyles.headerInfo}>
+        <View style={styles.nameRow}>
+          <Text style={[newStyles.userName, { color: panel?.text }]}>{user?.name || 'Unknown'}</Text>
+          {showSyncStatus && <SyncStatusBadge status={entry.syncStatus} />}
+        </View>
+        {/* FR-009: "Relation · time or date · audience", 11 at 75%. The audience follows
+            today's rules: "Not shared yet" whoever's it is, otherwise own memories only. */}
+        <View testID="memory-second-line" style={newStyles.secondLine}>
+          {!!relationLabel && (
+            <>
+              <Text style={[newStyles.secondText, { color: panel?.text }]} testID="memory-relation-label">
+                {relationLabel}
+              </Text>
+              <Text style={[newStyles.secondDot, { color: panel?.text }]}>·</Text>
+            </>
+          )}
+          <Text style={[newStyles.secondText, { color: panel?.text }]}>{timeWords}</Text>
+          {shareState ? (
+            <View style={styles.headerVisibility}>
+              <Text style={[newStyles.secondDot, { color: panel?.text }]}>·</Text>
+              <Ionicons name="eye-off-outline" size={11} color={panel?.text} />
+              <Text style={[newStyles.secondAudience, { color: panel?.text }]}>{NOT_SHARED_YET}</Text>
+            </View>
+          ) : (
+            isOwnEntry && audience && (
+              <View style={styles.headerVisibility}>
+                <Text style={[newStyles.secondDot, { color: panel?.text }]}>·</Text>
+                <Ionicons name={audience.icon} size={11} color={panel?.text} />
+                <Text style={[newStyles.secondAudience, { color: panel?.text }]}>{audience.label}</Text>
+              </View>
+            )
+          )}
+        </View>
+      </View>
+      {renderOwnActions(panel?.text)}
+    </View>
+  ) : (
+    <View style={styles.header}>
+      <Avatar src={user?.avatarUrl} name={user?.name} style={styles.avatar} />
+      <View style={styles.headerInfo}>
+        <View style={styles.nameRow}>
+          <Text style={styles.userName}>{user?.name || 'Unknown'}</Text>
+          {!!relationLabel && (
+            <Text style={styles.relationLabel} testID="memory-relation-label">
+              {relationLabel}
+            </Text>
+          )}
+          {showSyncStatus && <SyncStatusBadge status={entry.syncStatus} />}
+        </View>
+        <View style={styles.timestampRow}>
+          <Text style={styles.timestamp}>{timeWords}</Text>
+          {/* The audience, or -- when the server could not apply it -- "Not shared yet" in
+              its place, so the card never looks shared (FR-011, SC-010). */}
+          {shareState ? (
+            <View style={styles.headerVisibility}>
+              <Text style={styles.headerVisibilityDot}>·</Text>
+              <Ionicons name="eye-off-outline" size={12} color={palette.textMuted} />
+              <Text style={styles.headerVisibilityText}>{NOT_SHARED_YET}</Text>
+            </View>
+          ) : (
+            // Visibility indicator - only show on own entries
+            isOwnEntry && audience && (
+              <View style={styles.headerVisibility}>
+                <Text style={styles.headerVisibilityDot}>·</Text>
+                <Ionicons name={audience.icon} size={12} color={palette.textMuted} />
+                <Text style={styles.headerVisibilityText}>{audience.label}</Text>
+              </View>
+            )
+          )}
+        </View>
+      </View>
+      {renderOwnActions(palette.textMuted)}
+    </View>
+  );
+
+  // 102 T011: the premium card's sections sit 12 in from its edge (design section 5).
+  const inset = premium ? premiumStyles.inset : null;
+
+  const card = (
+    <View
+      style={
+        newLook ? style : premium ? [premiumStyle, style] : [styles.card, style]
+      }
+    >
+      {/* Header */}
+      {header}
 
       {/* The share line, under the header: the refusal is never silent, and it is shown here
           and nowhere else -- not on the sync badge (FR-011, research R15). The
@@ -1032,7 +1438,7 @@ export const JournalEntryCard = memo(({
           memory, which is the same account the Journal renders with. */}
       {isOwnEntry && shareState === ShareState.REFUSED && (
         <TouchableOpacity
-          style={styles.shareLine}
+          style={newLook ? [styles.shareLine, newStyles.inset] : [styles.shareLine, inset]}
           onPress={() => setShowAudienceSheet(true)}
           accessibilityRole="button"
           accessibilityLabel={SHARE_LINES[ShareState.REFUSED]}
@@ -1048,7 +1454,7 @@ export const JournalEntryCard = memo(({
           going to send this one by itself, and offering the sheet here would invite a second
           audience for a memory whose first one has not been answered. */}
       {shareState === ShareState.WAITING && (
-        <View style={styles.shareLine}>
+        <View style={newLook ? [styles.shareLine, newStyles.inset] : [styles.shareLine, inset]}>
           <Ionicons name="time-outline" size={14} color={palette.textMuted} />
           <Text style={styles.shareLineText}>{SHARE_LINES[ShareState.WAITING]}</Text>
         </View>
@@ -1068,7 +1474,7 @@ export const JournalEntryCard = memo(({
           carries nothing of the memory's content either way. */}
       {hasUnfinishedEdit && (
         <TouchableOpacity
-          style={styles.shareLine}
+          style={newLook ? [styles.shareLine, newStyles.inset] : [styles.shareLine, inset]}
           onPress={() => onContinueEdit?.(entry)}
           accessibilityRole="button"
           accessibilityLabel={UNFINISHED_EDIT_LINE}
@@ -1093,7 +1499,11 @@ export const JournalEntryCard = memo(({
       )}
 
       {/* Content Blocks - Rendered in sequence (threaded) */}
-      <View testID="memory-pieces" style={styles.contentContainer} onLayout={onContentLayout}>
+      <View
+        testID="memory-pieces"
+        style={newLook ? newStyles.inset : [styles.contentContainer, inset]}
+        onLayout={onContentLayout}
+      >
         {entry.contentBlocks?.map((block, index) => renderContentBlock(block, index))}
       </View>
 
@@ -1109,12 +1519,17 @@ export const JournalEntryCard = memo(({
           requirement rather than an optimisation: the height is `MemoryRouteMap`'s own export,
           so the two cannot drift and a card does not jump as it scrolls into view. */}
       {hasPlaces && (
-        <View style={styles.mapSlot}>
+        <View style={newLook ? newStyles.inset : [styles.mapSlot, inset]}>
           {isVisible ? (
             <MemoryRouteMap
               entry={entry}
               serverUpdatedAt={entry.serverUpdatedAt}
               onPinPress={handlePinPress}
+              // 102 T019 (FR-016): the New Journal's map -- premium pins in the markers' kind
+              // colours, no heading, the dark map style in Dark. Absent off this path.
+              {...(premium
+                ? { premium: true, kindColours: premium.kindColours, dark: theme === 'dark' }
+                : null)}
             />
           ) : (
             <View
@@ -1127,7 +1542,7 @@ export const JournalEntryCard = memo(({
 
       {/* Engagement Section - Reactions & Responses */}
       {showEngagement && (
-        <View style={styles.engagementContainer}>
+        <View style={newLook ? newStyles.inset : [styles.engagementContainer, inset]}>
           <EngagementSection
             reactions={entry.reactions}
             responses={entry.responses}
@@ -1153,13 +1568,37 @@ export const JournalEntryCard = memo(({
             entryId={entry.serverId || entry.id}
             isOwnMemory={isOwnEntry}
             isOffline={isOffline}
+            // 086 T006: given only when the screen gives them, so the Journal's row is unchanged.
+            {...(likeSummary !== undefined ? { likeSummary } : null)}
+            {...(submitComment ? { onSubmitComment: submitComment } : null)}
+            {...(handleCommentDeleted ? { onCommentDeleted: handleCommentDeleted } : null)}
+            {...(panel ? { panelColours: panel } : null)}
+            {...(journalFooter ? { journalFooter } : null)}
           />
         </View>
       )}
 
-      {/* Footer with Gallery Button */}
-      {hasMedia && (
-        <View style={styles.footer}>
+      {/* 102 T020: on the premium card the Gallery is an outlined icon in the engagement row; a
+          card drawn without that row still offers it, on its own, at the bottom right. */}
+      {premium && !showEngagement && hasMedia && (
+        <View style={[styles.footer, inset]}>
+          <View style={styles.statsRow} />
+          <TouchableOpacity
+            testID="memory-open-gallery"
+            style={premiumStyles.iconButton}
+            onPress={openGallery}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={OPEN_GALLERY_LABEL}
+          >
+            <Ionicons name="images-outline" size={20} color={premiumQuiet} />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Footer with Gallery Button (not on the premium card, 102 T020) */}
+      {hasMedia && !premium && (
+        <View style={newLook ? [styles.footer, newStyles.footer] : [styles.footer, inset]}>
           <View style={styles.statsRow} />
           
           {/* Gallery Button - Bottom Right */}
@@ -1167,6 +1606,7 @@ export const JournalEntryCard = memo(({
             style={[styles.galleryButton, { backgroundColor: primaryColor }]}
             onPress={() => onGalleryPress?.(entry)}
             activeOpacity={0.8}
+            {...(newLook ? NEW_LOOK_GALLERY_A11Y : null)}
           >
             <Ionicons name="images-outline" size={18} color={palette.onMedia} />
           </TouchableOpacity>
@@ -1174,10 +1614,166 @@ export const JournalEntryCard = memo(({
       )}
     </View>
   );
-});
+
+  return premiumMarkers ? (
+    <PremiumMarkersContext.Provider value={premiumMarkers}>{card}</PremiumMarkersContext.Provider>
+  ) : card;
+};
+
+/** 086 T006: a New-look card, with the frame's colours read here and nowhere else. */
+const NewLookCard = (props) => {
+  const frame = useFrameColours();
+  return <JournalEntryCardBody {...props} frame={frame} />;
+};
+
+export const JournalEntryCard = memo((props) => (
+  props.newLook ? <NewLookCard {...props} /> : <JournalEntryCardBody {...props} />
+));
 
 const PHOTO_HEIGHT = 200;
 const GRID_GAP = 4;
+
+// 086 T006 (FR-039, discovery "Exact look": Memory card): the New look's sizes.
+const NEW_LOOK_PICTURE = 26;
+const NEW_LOOK_TEXT_SIZE = 12;
+const NEW_LOOK_PHOTO_HEIGHT = 110;
+// 086 final review (FR-044): the New look's 36px pencil and gallery button get a name and reach
+// 44 with 4 on each side. Today's card is drawn without them.
+const NEW_LOOK_SLOP = { top: 4, bottom: 4, left: 4, right: 4 };
+const NEW_LOOK_EDIT_A11Y = { accessibilityRole: 'button', accessibilityLabel: 'Edit memory', hitSlop: NEW_LOOK_SLOP };
+const NEW_LOOK_GALLERY_A11Y = { accessibilityRole: 'button', accessibilityLabel: 'Photos and videos', hitSlop: NEW_LOOK_SLOP };
+const NEW_LOOK_RADIUS = 8;
+// 102 T020: the premium card's Gallery icon, the same words as EngagementSection's (which test
+// files mock, so the constant is not imported from it).
+const OPEN_GALLERY_LABEL = 'Open gallery';
+
+// 102 T011 (design section 5): the premium Journal card's sizes.
+const PREMIUM_RADIUS = 14;
+const PREMIUM_GAP = 10;
+const PREMIUM_PADDING = 12;
+// The sync marks that say something is wrong (waiting, conflict, phone-only); safely sent -- or on
+// its way -- shows none (FR-013).
+// 'failed' (not sent) kept a mark before 102 and keeps one (review fix).
+const PREMIUM_WARNING_STATUSES = new Set(['pending', 'conflict', 'local_only', 'failed']);
+// The chip is 30 tall; 7 above and below make 44 (FR-021).
+const PREMIUM_CHIP_HEIGHT = 30;
+const PREMIUM_CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 };
+
+/** 102 T011: the premium card's inner layout (colours are the cover's, inline). */
+const premiumStyles = StyleSheet.create({
+  header: {
+    paddingHorizontal: PREMIUM_PADDING,
+    paddingTop: PREMIUM_PADDING,
+    paddingBottom: 8,
+  },
+  ownHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  person: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  userName: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  relation: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  dateCell: {
+    flex: 1,
+    marginRight: 6,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  dateText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  dateTextAfterIcon: {
+    marginLeft: 6,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: PREMIUM_CHIP_HEIGHT,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderRadius: PREMIUM_CHIP_HEIGHT / 2,
+    flexShrink: 1,
+  },
+  chipText: {
+    fontSize: 12,
+    flexShrink: 1,
+  },
+  iconButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inset: {
+    paddingHorizontal: PREMIUM_PADDING,
+  },
+});
+const NEW_LOOK_PADDING = 10;
+
+/**
+ * The New look's inner parts only (no colours: those are the frame's, inline). No surface,
+ * border, corners or shadow: the frame's `Card` around this card draws them.
+ */
+const useNewLookStyles = makeStyles(() => ({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: NEW_LOOK_PADDING,
+    paddingTop: NEW_LOOK_PADDING,
+    paddingBottom: 8,
+  },
+  avatar: {
+    borderWidth: 1.5,
+  },
+  headerInfo: {
+    flex: 1,
+    marginLeft: 9,
+  },
+  userName: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  secondLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    marginTop: 1,
+    opacity: 0.75,
+  },
+  secondText: {
+    fontSize: 11,
+  },
+  secondDot: {
+    fontSize: 11,
+    marginHorizontal: 4,
+  },
+  secondAudience: {
+    fontSize: 11,
+    marginLeft: 3,
+  },
+  inset: {
+    paddingHorizontal: NEW_LOOK_PADDING,
+  },
+  footer: {
+    paddingHorizontal: NEW_LOOK_PADDING,
+    paddingBottom: NEW_LOOK_PADDING,
+  },
+}));
 
 const useStyles = makeStyles((p) => ({
   card: {
@@ -1393,6 +1989,10 @@ const useStyles = makeStyles((p) => ({
     fontSize: 13,
     textAlign: 'center',
     paddingHorizontal: 8,
+  },
+  // 086 T006: the New look's 8px corners on a video tile and on the "+N" cover.
+  newLookCorners: {
+    borderRadius: NEW_LOOK_RADIUS,
   },
   moreText: {
     color: p.onPrimary,

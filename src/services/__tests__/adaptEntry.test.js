@@ -101,3 +101,19 @@ describe('adaptEntry', () => {
     });
   });
 });
+
+describe('adaptEntry likeSummary', () => {
+  const base = { id: 'e1', journalId: 'j1', userId: 'u1', contentBlocks: [] };
+
+  it('keeps the server like count and whether the viewer liked it', () => {
+    const entry = adaptEntry({ ...base, reactions: { likes: 3, likedByMe: true } });
+
+    expect(entry.likeSummary).toEqual({ likes: 3, likedByMe: true });
+    expect(entry.reactions).toEqual({});
+  });
+
+  it('is zero and false when the server sends no reactions', () => {
+    expect(adaptEntry(base).likeSummary).toEqual({ likes: 0, likedByMe: false });
+    expect(adaptEntry({ ...base, reactions: {} }).likeSummary).toEqual({ likes: 0, likedByMe: false });
+  });
+});

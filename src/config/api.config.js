@@ -128,7 +128,12 @@ export const JOURNAL_ENDPOINTS = {
   CREATE_ENTRY: '/journals/entries',
   UPDATE_ENTRY: '/journals/entries/:id',
   DELETE_ENTRY: '/journals/entries/:id',
-  
+
+  // 098 T026 (FR-008, FR-009, contracts/phone-contract.md): confirm/remove the server's own
+  // location guess. "Change" uses no new endpoint at all -- it goes through UPDATE_ENTRY above.
+  CONFIRM_LOCATION_GUESS: '/journals/entries/:id/location-guess/confirm',
+  REMOVE_LOCATION_GUESS: '/journals/entries/:id/location-guess',
+
   // Reactions
   LIKE_ENTRY: '/journals/entries/:id/like',
   UNLIKE_ENTRY: '/journals/entries/:id/like',
@@ -141,6 +146,11 @@ export const JOURNAL_ENDPOINTS = {
   // Batch operations for sync
   BATCH_SYNC: '/journals/sync',
   GET_CHANGES: '/journals/changes',  // Get changes since last sync
+};
+
+/** Feature 086: one person's memory summary (count and latest), for the New Home's people. */
+export const AUTHOR_SUMMARY_ENDPOINTS = {
+  SUMMARY: '/journals/author-summary',
 };
 
 /**
@@ -223,6 +233,36 @@ export const SETTINGS_ENDPOINTS = {
   UPDATE_LOCATION: '/settings/location',
   GET_SUGGESTIONS: '/settings/suggestions',
   UPDATE_SUGGESTIONS: '/settings/suggestions',
+  // Feature 073: the account's journal look (journalType/backgroundId/font/textSize/
+  // textColour). `GET_APPEARANCE` is T007's read; `UPDATE_APPEARANCE_LOOK` is T013's save --
+  // the NEW five-field route (contracts/api.md), not the old `PUT /settings/appearance`, which
+  // writes only journalType and backgroundId and deliberately leaves the other three alone.
+  GET_APPEARANCE: '/settings/appearance',
+  UPDATE_APPEARANCE_LOOK: '/settings/appearance/look',
+  // Feature 082: the Places screen style (`placesStyle` rides on GET_APPEARANCE).
+  UPDATE_APPEARANCE_SCREEN_STYLES: '/settings/appearance/screen-styles',
+};
+
+/**
+ * Feature 073 T010 (FR-008, US2, research R5): the two list routes the web itself reads for a
+ * person's own uploaded and made-journal backgrounds -- a saved `backgroundId` that is not a
+ * built-in (`<type>-<n>`) is looked up here. Both are
+ * `Footprint.Hub.Api.Controllers.V1.JournalBackgroundsController` /
+ * `JournalDesignsController`, `[Authorize(AuthenticationSchemes = HubUserAuth.Scheme)]` --
+ * the same scheme `GET /settings/appearance` above uses, which this app already calls
+ * successfully (T007), so the phone's own bearer token is confirmed to reach these too.
+ * Built-in backgrounds never call either route: they are plain picture URLs from the web
+ * site's own static address (`getWebBaseUrl()`), not from the Hub at all.
+ */
+export const JOURNAL_BACKGROUND_ENDPOINTS = {
+  // The caller's own uploaded backgrounds (private; no shared gallery).
+  LIST: '/journal-backgrounds',
+};
+
+export const JOURNAL_DESIGN_ENDPOINTS = {
+  // The caller's kept ("made") journals -- a `backgroundUrl` is a short-lived presigned link,
+  // present only once `backgroundStatus` is `ready`.
+  LIST_KEPT: '/journal-designs',
 };
 
 /**
@@ -238,6 +278,16 @@ export const PEOPLE_ENDPOINTS = {
   PHOTOS: '/people/:id/photos',
   MEDIA_FACES: '/media/:mediaId/faces',
   FACE: '/faces/:faceId',
+};
+
+/**
+ * Feature 068: the closed-journal board's photo-share routes (contracts/api.md) -- "what would
+ * sharing these people's photos with this audience look like right now?" and "do it". Phone-side
+ * equivalent of the web's `PHOTO_SHARE_ENDPOINTS` (same feature, same backend contract).
+ */
+export const PHOTO_SHARE_ENDPOINTS = {
+  PREVIEW: '/photo-shares/preview',
+  SHARE: '/photo-shares',
 };
 
 /**

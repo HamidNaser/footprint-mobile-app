@@ -16,6 +16,7 @@ import SameAgeNotices, {
   ReaderNotice, canChooseFace, chosenForRail, droppedFaceMask,
 } from '../SameAgeNotices';
 import { SameAgeReaderState } from '../sameAgeModel';
+import { TimelineVariantProvider } from '../../TimelineVariant';
 
 const NADIA = { personId: 'p1', isSelf: true, name: 'Nadia', birthYear: 1992 };
 const SAMI = { personId: 'p2', isSelf: false, name: 'Sami', birthYear: 1963, relationship: 'father' };
@@ -161,5 +162,67 @@ describe('droppedFaceMask (041 T014 fix round 1 -- FR-013: "faded" unconditional
   it('tolerates empty columns and a missing list, never throwing', () => {
     expect(droppedFaceMask([null, undefined])).toEqual([false, false]);
     expect(droppedFaceMask(undefined)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 094 T017 (FR-016): with a variant, each notice's container uses `variant.noticeStyle` (the New
+// slot); words and the "Add your birth year" action are unchanged; no variant is today's tree.
+// ---------------------------------------------------------------------------------------------
+
+describe('094 T017: variant.noticeStyle', () => {
+  const SLOT = { backgroundColor: 'slot-fill', borderRadius: 8 };
+  const flat = (style) => Object.assign({}, ...[].concat(style).flat(3).filter(Boolean));
+
+  async function renderWith(parts, props) {
+    let tree;
+    await act(async () => {
+      tree = create(
+        <TimelineVariantProvider parts={parts}><SameAgeNotices {...props} /></TimelineVariantProvider>,
+      );
+    });
+    return tree;
+  }
+
+  const ALL = {
+    columns: [NADIA, SAMI, YUSUF_DROPPED],
+    readerState: SameAgeReaderState.NEEDS_BIRTH_YEAR,
+    onAddBirthYear: jest.fn(),
+  };
+
+  it("a dropped relative's notice and the reader notice both use the slot style", async () => {
+    const tree = await renderWith({ noticeStyle: SLOT }, ALL);
+    const dropped = tree.root.findByProps({ testID: 'same-age-notice-2' });
+    const reader = tree.root.findByProps({ testID: 'same-age-reader-notice' });
+    expect(flat(dropped.props.style)).toMatchObject(SLOT);
+    expect(flat(reader.props.style)).toMatchObject(SLOT);
+  });
+
+  it('keeps the words and the "Add your birth year" action', async () => {
+    const onAddBirthYear = jest.fn();
+    const tree = await renderWith({ noticeStyle: SLOT }, { ...ALL, onAddBirthYear });
+    expect(textsIn(tree.root)).toEqual(expect.arrayContaining([
+      "grandfather · Yusuf isn't shown: no birth year saved",
+      'Same age needs your birth year',
+      'Add your birth year',
+    ]));
+    await act(async () => { tree.root.findByProps({ testID: 'same-age-add-birth-year' }).props.onPress(); });
+    expect(onAddBirthYear).toHaveBeenCalledTimes(1);
+  });
+
+  it('the failed-load notice uses the slot too, and still offers nothing', async () => {
+    const tree = await renderWith({ noticeStyle: SLOT }, { readerState: SameAgeReaderState.FAILED });
+    expect(flat(tree.root.findByProps({ testID: 'same-age-reader-notice' }).props.style)).toMatchObject(SLOT);
+    expect(tree.root.findAllByProps({ testID: 'same-age-add-birth-year' }).length).toBe(0);
+  });
+
+  it("a variant without noticeStyle, and no variant, draw today's tree", async () => {
+    const without = await renderWith({}, ALL);
+    const none = await render(ALL);
+    for (const tree of [without, none]) {
+      const style = flat(tree.root.findByProps({ testID: 'same-age-reader-notice' }).props.style);
+      expect(style).not.toHaveProperty('backgroundColor');
+      expect(style).not.toHaveProperty('borderRadius');
+    }
   });
 });

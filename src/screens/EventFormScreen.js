@@ -29,6 +29,7 @@ import { EventsApi } from '../api';
 import { EVENT_TEMPLATES, getTemplate, templateColours } from '../data/eventsData';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+import { toDateKey, parseDateKey } from '../utils/journalDate';
 
 export const buildInitialForm = (event) => {
   if (event) {
@@ -36,7 +37,7 @@ export const buildInitialForm = (event) => {
       templateId: event.templateId || 'party',
       title: event.title || '',
       subtitle: event.subtitle || '',
-      date: event.date ? new Date(event.date) : new Date(),
+      date: event.date ? parseDateKey(toDateKey(event.date)) : new Date(),
       location: {
         name: event.location?.name || '',
         address: event.location?.address || '',
@@ -222,7 +223,7 @@ export default function EventFormScreen() {
             />
           </Field>
 
-          <Field label="Date & time">
+          <Field label="Date">
             <DateTimeField
               value={form.date}
               onChange={(date) => update({ date })}

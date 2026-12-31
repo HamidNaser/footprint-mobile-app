@@ -138,3 +138,152 @@ describe('pressing a pin', () => {
     expect(() => press(tree)).not.toThrow();
   });
 });
+
+/**
+ * 102 T018 (FR-016, US3 scenarios 1-2; research R9): `variant: 'premium'`, given only by the New
+ * Journal's map. A single piece is a pin shape in its kind colour with its number; a group is a
+ * double-ringed circle reading "N items" with a "1 · 2 · 5" label of its numbers beneath. The
+ * colour is handed in (`colour`), from the same `kindColours` the card's number markers wear.
+ */
+describe('the premium pin (102 T018)', () => {
+  const KIND = '#397d58';
+  const premium = (props) => render({ variant: 'premium', colour: KIND, ...props });
+  const allWith = (tree, testID) =>
+    tree.root.findAll((node) => node.props.testID === testID, { deep: false });
+  const styleOf = (tree, testID) => StyleSheet.flatten(allWith(tree, testID)[0].props.style);
+  const spoken = (tree) => marker(tree).props.accessibilityLabel;
+  const layoutPin = (tree) => {
+    const root = allWith(tree, 'numbered-pin-premium')[0];
+    act(() => root.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 40, height: 60 } } }));
+  };
+
+  describe('a single piece', () => {
+    it('is a pin shape -- a head and a point -- in the colour it is given, with its number', () => {
+      const tree = premium({ numbers: [3] });
+
+      expect(label(tree)).toBe('3');
+      expect(bubbleStyle(tree).backgroundColor).toBe(KIND);
+      expect(styleOf(tree, 'numbered-pin-tail').backgroundColor).toBe(KIND);
+      expect(allWith(tree, 'numbered-pin-ring')).toHaveLength(0);
+      expect(allWith(tree, 'numbered-pin-numbers')).toHaveLength(0);
+    });
+
+    it('stands on its point: the bottom of the pin is on the coordinate', () => {
+      expect(marker(premium({ numbers: [3] })).props.anchor).toEqual({ x: 0.5, y: 1 });
+    });
+
+    it('is spoken as "Piece N"', () => {
+      expect(spoken(premium({ numbers: [3] }))).toBe('Piece 3');
+    });
+
+    it('falls back to the kind colour every other pin uses when no colour is given', () => {
+      const tree = render({ variant: 'premium', kind: 'audio', numbers: [1] });
+
+      expect(bubbleStyle(tree).backgroundColor).toBe(PIN_COLOURS.audio);
+    });
+  });
+
+  describe('a group', () => {
+    it('is a double-ringed circle reading "N items" in the colour it is given', () => {
+      const tree = premium({ numbers: [1, 2, 5] });
+
+      expect(label(tree)).toBe('3 items');
+      expect(bubbleStyle(tree).backgroundColor).toBe(KIND);
+      const ring = styleOf(tree, 'numbered-pin-ring');
+      expect(ring.borderColor).toBe(KIND);
+      expect(ring.borderWidth).toBeGreaterThan(0);
+      expect(allWith(tree, 'numbered-pin-tail')).toHaveLength(0);
+    });
+
+    it('carries a "1 · 2 · 5" label of its piece numbers beneath it', () => {
+      expect(allWith(premium({ numbers: [1, 2, 5] }), 'numbered-pin-numbers')[0].props.children).toBe(
+        '1 · 2 · 5',
+      );
+    });
+
+    it('is spoken as "N items: pieces 1, 2 and 5"', () => {
+      expect(spoken(premium({ numbers: [1, 2, 5] }))).toBe('3 items: pieces 1, 2 and 5');
+      expect(spoken(premium({ numbers: [4, 6] }))).toBe('2 items: pieces 4 and 6');
+    });
+
+    it('hands back every number it holds when pressed', () => {
+      const onPress = jest.fn();
+      const tree = premium({ numbers: [1, 2, 5], onPress });
+      act(() => marker(tree).props.onPress());
+
+      expect(onPress).toHaveBeenCalledWith([1, 2, 5]);
+    });
+
+    it('is still one marker', () => {
+      expect(premium({ numbers: [1, 2, 5] }).root.findAllByType('Marker')).toHaveLength(1);
+    });
+  });
+
+  // 102 T024 (FR-021): a marker is tapped by its drawn box, which a hit slop cannot widen, so the
+  // 28-wide pin sits in a clear 44 x 44 box -- still standing on its point (the box's bottom).
+  it('a single pin is tapped across 44 x 44, standing on its point (102 T024)', () => {
+    const tree = premium({ numbers: [3] });
+    const box = styleOf(tree, 'numbered-pin-touch');
+    expect(box.minWidth).toBeGreaterThanOrEqual(44);
+    expect(box.minHeight).toBeGreaterThanOrEqual(44);
+    expect(box.justifyContent).toBe('flex-end');
+    expect(box.backgroundColor).toBeUndefined();
+    expect(marker(tree).props.anchor).toEqual({ x: 0.5, y: 1 });
+  });
+
+  it('a group pin is already 52 wide, which reaches 44 (102 T024)', () => {
+    const ring = styleOf(premium({ numbers: [1, 2, 5] }), 'numbered-pin-ring');
+    expect(ring.width).toBeGreaterThanOrEqual(44);
+    expect(ring.height).toBeGreaterThanOrEqual(44);
+  });
+
+  it('sets a colour on every piece of writing it draws', () => {
+    const tree = premium({ numbers: [1, 2, 5] });
+    const writing = tree.root.findAllByType(require('react-native').Text);
+
+    expect(writing.length).toBeGreaterThan(0);
+    writing.forEach((node) => expect(StyleSheet.flatten(node.props.style).color).toBeTruthy());
+  });
+
+  describe('is measured before it freezes', () => {
+    it('keeps drawing until its labels have been laid out, then stops repainting', () => {
+      const tree = premium({ numbers: [1, 2, 5] });
+      expect(marker(tree).props.tracksViewChanges).toBe(true);
+
+      layoutPin(tree);
+
+      expect(marker(tree).props.tracksViewChanges).toBe(false);
+    });
+
+    it('draws again when what it says changes, until the new label is laid out', () => {
+      const tree = premium({ numbers: [1, 2] });
+      layoutPin(tree);
+      act(() => {
+        tree.update(
+          <NumberedPin variant="premium" colour={KIND} numbers={[1, 2, 5]} kind="text" lat={51.5} lng={-0.14} />,
+        );
+      });
+      expect(marker(tree).props.tracksViewChanges).toBe(true);
+
+      layoutPin(tree);
+      expect(marker(tree).props.tracksViewChanges).toBe(false);
+    });
+  });
+
+  it('draws nothing without a place, as every pin does', () => {
+    expect(premium({ lat: null }).root.findAllByType('Marker')).toHaveLength(0);
+  });
+
+  it('leaves a pin with no variant exactly as it was: no point, no ring, no spoken label', () => {
+    const single = render({ numbers: [3], colour: KIND });
+    const group = render({ numbers: [1, 2, 5] });
+
+    expect(bubbleStyle(single).backgroundColor).toBe(PIN_COLOURS.text);
+    expect(marker(single).props.anchor).toEqual({ x: 0.5, y: 0.5 });
+    expect(marker(single).props.accessibilityLabel).toBeUndefined();
+    expect(allWith(single, 'numbered-pin-tail')).toHaveLength(0);
+    expect(allWith(group, 'numbered-pin-ring')).toHaveLength(0);
+    expect(allWith(group, 'numbered-pin-numbers')).toHaveLength(0);
+    expect(label(group)).toBe('3');
+  });
+});

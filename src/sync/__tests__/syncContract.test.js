@@ -312,8 +312,9 @@ function primitiveDivergences(value, shape, path) {
       return typeof value === 'number' && Number.isFinite(value) ? [] : mismatch();
 
     case 'date-time':
-      // An instant. A string the Hub can parse, or epoch milliseconds.
-      if (typeof value === 'number') return [];
+      // An instant. The Hub binds this straight to `DateTimeOffset?` with no epoch
+      // converter, so only a parseable ISO-8601 string is acceptable here — a JSON number
+      // throws a JsonException server-side and fails the whole request.
       return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? [] : mismatch();
 
     case 'civil-date(CivilDateJsonConverter)':

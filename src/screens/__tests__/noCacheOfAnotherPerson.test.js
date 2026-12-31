@@ -9,7 +9,7 @@
  * **What is deliberately NOT asserted here, and why.** T013's own reviewer already confirmed
  * that `useFamilyTree` -- which still runs on the `FamilyOf` screen instance, because
  * `FamilyScreen` calls it unconditionally regardless of which route rendered it -- writes the
- * VIEWER's OWN family to `@footprint/family_tree_v2` even while the screen is displaying someone
+ * VIEWER's OWN family to `@footprint/family_tree_v3` even while the screen is displaying someone
  * else's re-centred data (`src/hooks/useFamilyTree.js`, `src/screens/FamilyScreen.js`'s own
  * header comment). That is pre-existing, correct behaviour: the cache is keyed on the signed-in
  * person and is read back as *their* family the next time `FamilyHome` mounts, never as whoever
@@ -206,7 +206,7 @@ describe('No cache of another person (038 T028, FR-007)', () => {
       // happened on this same screen instance. If this assertion failed, the four above would
       // be proving nothing (AsyncStorage never touched at all, by any code path).
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-        '@footprint/family_tree_v2',
+        '@footprint/family_tree_v3',
         expect.stringContaining('Hamid Haddad'),
       );
     },

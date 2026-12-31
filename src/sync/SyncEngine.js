@@ -919,8 +919,27 @@ class SyncEngineClass {
         await DatabaseService.updateEntry(op.entityId, { contentBlocks: plan.saved });
       }
       // content_blocks (the snapshot) wins over contentBlocks in the API formatter, so drop it.
-      const { content_blocks, ...data } = op.data || {};
-      sendable.push({ ...op, data: { ...data, contentBlocks: plan.wire } });
+      //
+      // 071: who may see the memory comes from the row too, never the snapshot. The Hub's batch
+      // update is last-write-wins, and a change confirmed on the server since this was queued
+      // (`JournalService.changeAudience`) is on the row only -- the snapshot's older audience
+      // would put back people the person just removed. Likewise a create waiting in the queue
+      // carries the audience as it stands now. The snake_case copies are dropped so they cannot
+      // win over the row's in the formatter (`_namedAudienceOf`, `_audienceChangedOf`).
+      const {
+        content_blocks, shared_with, pending_audience_kind, audience_changed, ...data
+      } = op.data || {};
+      sendable.push({
+        ...op,
+        data: {
+          ...data,
+          contentBlocks: plan.wire,
+          visibility: entry.visibility,
+          sharedWith: entry.sharedWith ?? null,
+          pendingAudienceKind: entry.pendingAudienceKind ?? null,
+          audienceChanged: entry.audienceChanged === true,
+        },
+      });
     }
     return sendable;
   }

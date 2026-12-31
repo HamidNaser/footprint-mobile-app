@@ -9,6 +9,7 @@
 
 import { API_CONFIG } from '../config/api.config';
 import { notifyWaitingChanged } from './waitingChanged';
+import { notifyFamilyChanged } from './familyChanged';
 
 const USERS = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/users/me`;
 
@@ -52,6 +53,16 @@ async function changing(write) {
   }
 }
 
+/**
+ * 072: `changing` for a write that changes who is in the family tree. Once the server has taken it the mounted
+ * tree reads again (US1.4); a failed write -- and a 404, nothing happened -- tells the tree nothing.
+ */
+async function changingFamily(write) {
+  const result = await changing(write);
+  notifyFamilyChanged();
+  return result;
+}
+
 /** For Home: `{ waitingCount, newest, confirmedNotes }`, each always present. */
 export async function getSummary(accessToken) {
   const data = await request(`${USERS}/requests/summary`, accessToken);
@@ -73,7 +84,9 @@ export async function getWaiting(accessToken) {
  * Resolves `{ status: 'connected' | 'awaiting_sender' | 'declined' }`.
  */
 export function respondFamily(id, body, accessToken) {
-  return changing(post(`${USERS}/family/invitations/${encodeURIComponent(id)}/respond`, body, accessToken));
+  // Only an acceptance changes the tree; a decline changes nothing on it.
+  const write = post(`${USERS}/family/invitations/${encodeURIComponent(id)}/respond`, body, accessToken);
+  return body?.accept === false ? changing(write) : changingFamily(write);
 }
 
 /** Answers a friend request. `body` is `{ accept, category?, customCategory? }`. Resolves `{ status }`. */
@@ -109,7 +122,7 @@ export async function withdrawInvitation(id, accessToken) {
 
 /** Accepts a declined request. `body` is `{ relationship?, customLabel?, category? }`. A request that has expired answers 404. */
 export async function acceptLater(id, body, accessToken) {
-  await changing(post(`${USERS}/requests/${encodeURIComponent(id)}/accept-later`, body, accessToken));
+  await changingFamily(post(`${USERS}/requests/${encodeURIComponent(id)}/accept-later`, body, accessToken));
 }
 
 /** Hides a declined request from the caller's list. */
@@ -122,12 +135,12 @@ export async function remove(id, accessToken) {
  * (required when the sender chose no word). Resolves `{ status }`; a word that does not fit rejects.
  */
 export function changeMyWord(id, body, accessToken) {
-  return changing(post(`${USERS}/requests/${encodeURIComponent(id)}/change-my-word`, body, accessToken));
+  return changingFamily(post(`${USERS}/requests/${encodeURIComponent(id)}/change-my-word`, body, accessToken));
 }
 
 /** The sender ends a counter-question (Withdraw request); the other person is not told. */
 export async function letGo(id, accessToken) {
-  await changing(post(`${USERS}/requests/${encodeURIComponent(id)}/let-go`, null, accessToken));
+  await changingFamily(post(`${USERS}/requests/${encodeURIComponent(id)}/let-go`, null, accessToken));
 }
 
 /** Blocks a person (idempotent). Also stops the caller's invitations meant for or opened by them. */
@@ -148,8 +161,10 @@ export const getBlocks = (accessToken) => list(`${USERS}/blocks`, accessToken);
  * email address or FootPrint ID. Resolves `{ status: 'sent', invitation? }` (an invitation only for an email);
  * rejects with `code` self, already_connected, too_many_waiting, too_many_requests or relationships_unavailable.
  */
-export function sendFamily(body, accessToken) {
-  return post(`${USERS}/family`, body, accessToken);
+export async function sendFamily(body, accessToken) {
+  const result = await post(`${USERS}/family`, body, accessToken);
+  notifyFamilyChanged(); // 072 US6.4: adding a removed link back; the tree reads the server's answer again
+  return result;
 }
 
 /** Sends a friend request. `body` is `{ friendIdentifier, category?, customCategory?, nickname?, notes? }`. Same answers as `sendFamily`. */
@@ -172,7 +187,7 @@ export function sendAgain(id, accessToken) {
 
 /** The inviter says "yes, that's them" to someone who opened their link. `body` is `{ relationship?, customLabel? }` (required for a family link with no word: 400 word_required). */
 export function confirmClaim(id, body, accessToken) {
-  return changing(post(`${USERS}/invitations/${encodeURIComponent(id)}/confirm`, body, accessToken));
+  return changingFamily(post(`${USERS}/invitations/${encodeURIComponent(id)}/confirm`, body, accessToken));
 }
 
 /** The inviter says "not them". The person who opened the link is never told. */
@@ -192,7 +207,7 @@ export function proposeWord(linkId, body, accessToken) {
  * when theirs no longer fits (without one: rejects `400 word_required`, nothing changes).
  */
 export function confirmProposal(linkId, body, accessToken) {
-  return changing(post(`${familyLink(linkId)}/proposal/confirm`, body, accessToken));
+  return changingFamily(post(`${familyLink(linkId)}/proposal/confirm`, body, accessToken));
 }
 
 /** Quietly declines a proposal; the proposer is not told. */

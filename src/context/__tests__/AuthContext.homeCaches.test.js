@@ -35,6 +35,9 @@ jest.mock('../../services/storyBacklogSession', () => ({
   default: { reset: jest.fn() },
 }));
 
+jest.mock('../ImportRunContext', () => ({ abandonImportRun: jest.fn() }));
+
+import { abandonImportRun } from '../ImportRunContext';
 import { storyBacklogSession } from '../../services/storyBacklogSession';
 import { AuthProvider, useAuth } from '../AuthContext';
 import { clearPendingAnswers } from '../../data/pendingAnswers';
@@ -73,5 +76,20 @@ describe('AuthContext logout and the Home caches', () => {
     await act(async () => { await auth.logout(); });
 
     expect(clearPendingAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it('abandons a running import on logout(), before anything else is torn down (080, FR-020)', async () => {
+    let auth;
+    const Probe = () => { auth = useAuth(); return null; };
+    await act(async () => { create(<AuthProvider><Probe /></AuthProvider>); });
+
+    let abandonedBeforeTeardown = null;
+    abandonImportRun.mockImplementation(() => {
+      abandonedBeforeTeardown = teardownLocalData.mock.calls.length === 0;
+    });
+    await act(async () => { await auth.logout(); });
+
+    expect(abandonImportRun).toHaveBeenCalledTimes(1);
+    expect(abandonedBeforeTeardown).toBe(true);
   });
 });

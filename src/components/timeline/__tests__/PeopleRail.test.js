@@ -628,3 +628,83 @@ describe('the heading', () => {
     expect(shows(other, /^Whose story · tap to choose$/)).toBe(true);
   });
 });
+
+describe('094 T010: the Timeline variant draws its own face row', () => {
+  // A stand-in for the New face row: records the props it was given and draws one marker.
+  const received = [];
+  function StubFaceRow(props) {
+    received.push(props);
+    return <Text testID="stub-face-row">stub</Text>;
+  }
+
+  async function mountWith(parts, props) {
+    // eslint-disable-next-line global-require
+    const { TimelineVariantProvider } = require('../TimelineVariant');
+    let tree;
+    await act(async () => {
+      tree = create(
+        <TimelineVariantProvider parts={parts}>
+          <PeopleRail {...props} />
+        </TimelineVariantProvider>,
+      );
+    });
+    return tree;
+  }
+
+  beforeEach(() => { received.length = 0; });
+
+  it('draws variant.FaceRow with exactly PeopleRail\'s props, and none of its own tree', async () => {
+    const onTapFace = jest.fn();
+    const props = {
+      steps: fiveGenerationSteps(), path: [FATHER], canSwitch: true, chosen: [true, false, false],
+      onTapFace, showLifeYears: true, note: 'n', window: 1,
+    };
+    const tree = await mountWith({ FaceRow: StubFaceRow }, props);
+
+    expect(byTestId(tree, 'stub-face-row')).not.toBeNull();
+    expect(byTestId(tree, 'people-rail')).toBeNull();
+    expect(avatars(tree)).toHaveLength(0);
+    expect(received[received.length - 1]).toEqual(props);
+    expect(received[received.length - 1].onTapFace).toBe(onTapFace);
+  });
+
+  it('hands an empty line to the variant too (it decides to draw nothing)', async () => {
+    await mountWith({ FaceRow: StubFaceRow }, { steps: [] });
+    expect(received[received.length - 1]).toEqual({ steps: [] });
+  });
+
+  it('draws today\'s tree when the variant has no FaceRow', async () => {
+    const tree = await mountWith({}, { steps: fiveGenerationSteps(), path: [], canSwitch: true });
+    expect(byTestId(tree, 'people-rail')).not.toBeNull();
+    expect(byTestId(tree, 'stub-face-row')).toBeNull();
+    expect(avatars(tree)).toHaveLength(3);
+  });
+
+  it('switches between the variant and today\'s tree without breaking the rules of hooks', async () => {
+    // eslint-disable-next-line global-require
+    const { TimelineVariantProvider } = require('../TimelineVariant');
+    const props = { steps: fiveGenerationSteps(), path: [], canSwitch: true };
+    const withFace = { FaceRow: StubFaceRow };
+    const without = {};
+    let tree;
+    await act(async () => {
+      tree = create(
+        <TimelineVariantProvider parts={without}><PeopleRail {...props} /></TimelineVariantProvider>,
+      );
+    });
+    expect(byTestId(tree, 'people-rail')).not.toBeNull();
+    await act(async () => {
+      tree.update(
+        <TimelineVariantProvider parts={withFace}><PeopleRail {...props} /></TimelineVariantProvider>,
+      );
+    });
+    expect(byTestId(tree, 'stub-face-row')).not.toBeNull();
+    await act(async () => {
+      tree.update(
+        <TimelineVariantProvider parts={without}><PeopleRail {...props} /></TimelineVariantProvider>,
+      );
+    });
+    expect(byTestId(tree, 'people-rail')).not.toBeNull();
+    expect(byTestId(tree, 'stub-face-row')).toBeNull();
+  });
+});

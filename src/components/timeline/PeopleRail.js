@@ -111,15 +111,18 @@ import {
 } from './timelineWording';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
+import { useTimelineVariant } from './TimelineVariant';
+import { VISIBLE, faceRowModel, lifespan } from './faceRowModel';
 
 /** One step per generation -- the same literal strings `LifelineApi.js`'s `path` travels as
  * (`path=father,mother`), and the web's own `useLifelineChain.js` exports under these names. */
 export const FATHER = 'father';
 export const MOTHER = 'mother';
 
-/** How many generations are on screen at once (the web's own `LineageRail.VISIBLE`, and
- * `useSameYearData.SAME_YEAR_COLUMNS`). Depth is not capped; the window moves. */
-export const VISIBLE = 3;
+/** How many generations are on screen at once, and the life-years wording -- 094 T010 moved both
+ * into `faceRowModel.js` (shared with the New face row) and re-exports them here so every existing
+ * import keeps working. */
+export { VISIBLE, lifespan };
 
 
 
@@ -151,15 +154,6 @@ const SWITCH_HEIGHT = 44;
  */
 export const realName = timelineRealName;
 export const shortName = timelineShortName;
-
-/** "1992 – present", or "1940 – 2019" once the server sends a death year (research R12). The
- * backend writes a literal `0` for an unknown year, which `!person?.birthYear` reads as unknown. */
-function lifespan(person) {
-  if (!person?.birthYear) return '';
-  return person.deathYear
-    ? `${person.birthYear} – ${person.deathYear}`
-    : `${person.birthYear} – present`;
-}
 
 /** The father/mother switch sitting on the line between one face and the next -- the web's own
  * `LineageSwitch.jsx`, inlined here rather than a second file: nothing else in this app ever
@@ -275,90 +269,68 @@ function percent(fraction) {
  *   that passes nothing still announces something. <b>Same year must pass its own</b>: there a tap
  *   chooses or leaves out a person (FR-003), which the default would word wrongly.
  * @param {number} [visible] how many columns the window is wide.
+ *
+ * <p>
+ * <b>094 T010:</b> when the Timeline variant (`TimelineVariant.js`) supplies a `FaceRow`, this
+ * component draws `<variant.FaceRow {...props} />` instead of its own tree, with exactly the props
+ * it was given -- after every hook here has been called, so switching look never changes the
+ * hook order. With no variant (Classic) the tree is exactly today's. The window, chosen and
+ * caption rules both looks share are in `faceRowModel.js`.
+ * </p>
  */
-export default function PeopleRail({
-  steps = [],
-  path = [],
-  canSwitch = false,
-  chosen,
-  alwaysDimmed,
-  selectedPersonId,
-  onTapFace,
-  onSelectPerson,
-  onChoose,
-  window: windowProp,
-  onWindowChange,
-  showLifeYears = false,
-  captionPerson,
-  note = '',
-  heading = TIMELINE_WHOSE_STORY_HEADING_TEXT,
-  faceHint = TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
-  visible = VISIBLE,
-}) {
+export default function PeopleRail(props) {
   const styles = useStyles();
   const { palette } = useLook();
   const [ownStart, setOwnStart] = useState(0);
+  const variant = useTimelineVariant();
+
+  if (variant?.FaceRow) return <variant.FaceRow {...props} />;
+
+  const {
+    steps = [],
+    path = [],
+    canSwitch = false,
+    chosen,
+    alwaysDimmed,
+    selectedPersonId,
+    onTapFace,
+    onSelectPerson,
+    onChoose,
+    window: windowProp,
+    onWindowChange,
+    showLifeYears = false,
+    captionPerson,
+    note = '',
+    heading = TIMELINE_WHOSE_STORY_HEADING_TEXT,
+    faceHint = TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
+    visible = VISIBLE,
+  } = props;
 
   if (!steps.length) return null;
 
-  const width = Number.isInteger(visible) && visible > 0 ? visible : VISIBLE;
-  const maxStart = Math.max(0, steps.length - width);
   const isControlled = Number.isInteger(windowProp);
-  const asked = isControlled ? windowProp : ownStart;
-  const start = Math.min(Math.max(0, asked), maxStart);
-  // The window is always `width` places wide, padded with empty ones past the end of a line
-  // shorter than it -- exactly the convention `useSameYearData` (T006) uses for its own
-  // `columns`, which it pads to the same width with `null`, and which `normalizeChosen` (T003)
-  // therefore always answers `width` booleans for. T011 draws one year-card column per entry of
-  // that padded array, so padding here is what keeps the faces above and the cards below lined up
-  // (FR-002's "three people", FR-034's "three places of one size") on a two-person line.
-  const inWindow = steps.slice(start, start + width);
-  const shown = inWindow.length >= width
-    ? inWindow
-    : inWindow.concat(
-      Array.from({ length: width - inWindow.length }, () => ({ person: null })),
-    );
-  const columnCount = shown.length;
+  // The window, the padding past the end of a short line, who is chosen and dimmed, whose name the
+  // caption carries and where the joining line starts and ends are all `faceRowModel`'s (shared
+  // with the New face row; the reasons for each rule are in this file's header and that one's).
+  const {
+    start, maxStart, columns, captionPerson: namedInCaption, line,
+  } = faceRowModel({
+    steps,
+    visible,
+    start: isControlled ? windowProp : ownStart,
+    chosen,
+    alwaysDimmed,
+    selectedPersonId,
+    captionPerson,
+  });
+  const columnCount = columns.length;
+  const lineLeft = percent(line.left);
+  const lineRight = percent(line.right);
 
   const moveWindow = (next) => {
     if (!isControlled) setOwnStart(next);
     onWindowChange?.(next);
   };
-
-  // Chosen-ness is kept by column (research R3), so a column's marking stays with the column when
-  // the parent or the window changes. 033's caller says the same thing by person instead; that is
-  // read as "the column this person is standing in", never as a rule about how many may be chosen.
-  const isChosenColumn = (column, person) => {
-    if (Array.isArray(chosen)) return chosen[column] === true;
-    if (selectedPersonId === undefined || selectedPersonId === null) return false;
-    return Boolean(person) && person.personId === selectedPersonId;
-  };
-  const anyChosen = shown.some((step, column) => isChosenColumn(column, step.person));
-
-  // Whose name and life years the line below the row carries. The caller's own answer wins when it
-  // gives one (`captionPerson`) -- it is the only one that can name somebody the window has
-  // scrolled off the row (036 T010 fix round 1, Important 3). Otherwise: the first chosen person,
-  // or -- with nobody chosen (a line still loading, a caller with no selection yet) -- the first on
-  // the row, which is what 033 already named rather than leaving the line blank.
-  const namedInCaption = captionPerson !== undefined
-    ? captionPerson
-    : (
-      shown.find((step, column) => isChosenColumn(column, step.person))?.person
-      || shown[0]?.person
-      || null
-    );
-
-  // The line joins the faces, so it starts and ends on the first and last face's own centre -- not
-  // on an empty place's. With every place filled that is half a column in from each end, as
-  // before; with the line padded out it stops at the last real face rather than dangling into the
-  // empty places beyond it.
-  const faceColumns = shown
-    .map((step, column) => (step.person ? column : -1))
-    .filter((column) => column >= 0);
-  const firstFace = faceColumns.length ? faceColumns[0] : 0;
-  const lastFace = faceColumns.length ? faceColumns[faceColumns.length - 1] : columnCount - 1;
-  const lineLeft = percent((firstFace + 0.5) / columnCount);
-  const lineRight = percent((columnCount - lastFace - 0.5) / columnCount);
 
   return (
     <View testID="people-rail">
@@ -390,16 +362,11 @@ export default function PeopleRail({
             style={[styles.line, { left: lineLeft, right: lineRight }]}
           />
 
-          {shown.map((step, column) => {
-            const depth = start + column;
-            const person = step.person || null;
-            const isChosen = isChosenColumn(column, person);
-            // 041 T014 fix round 1 (FR-013): `alwaysDimmed`'s own column wins outright, whatever
-            // `anyChosen` says -- see that prop's own doc for the reachable state this closes
-            // (every other column tapped off, `anyChosen` false, and a permanently-unchoosable
-            // column reading as not dimmed because nothing else is chosen either).
-            const forcedDim = Array.isArray(alwaysDimmed) && alwaysDimmed[column] === true;
-            const dimmed = forcedDim || (anyChosen && !isChosen);
+          {columns.map(({
+            column, depth, person, chosen: isChosen, dimmed,
+          }) => {
+            // 041 T014 fix round 1 (FR-013): an `alwaysDimmed` column is dimmed whatever anybody
+            // else's choice -- `faceRowModel` applies it (see that prop's own doc above).
 
             return (
               <View
@@ -454,11 +421,10 @@ export default function PeopleRail({
           {/* One switch per gap between two drawn faces, sitting on the line at the boundary
               between their columns (FR-002). It is laid over the columns rather than placed
               between them so that the columns stay equal whatever the switch is doing. */}
-          {shown.slice(0, Math.max(0, columnCount - 1)).map((step, column) => {
-            const depth = start + column;
+          {columns.slice(0, Math.max(0, columnCount - 1)).map(({ column, depth, step }) => {
             // Between two faces, and only between two faces (FR-002): an empty place has nobody
             // to be anybody's parent, and nobody for a parent to be placed beside.
-            if (!step.person || !shown[column + 1]?.person) return null;
+            if (!step.person || !columns[column + 1]?.person) return null;
             return (
               <GenerationSwitch
                 key={`switch-${depth}`}

@@ -5,6 +5,9 @@
  * FR-006: what the viewer opened stays open across a refocus refetch and a pull-to-refresh.
  * FR-008 / R10: tapping a card opens the detail sheet from the list place alone (getPlace pending);
  * tapping a year opens that year's memories.
+ * 079 T028a (FR-006, FR-007, FR-018, SC-004): only the selected place has year rows. A test that
+ * reads or taps a year first selects its place (tap the card, close the sheet it opens), as a
+ * person on the phone would.
  */
 
 jest.mock('react-native-safe-area-context', () => {
@@ -24,10 +27,15 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-jest.mock('../../api/PlacesApi', () => ({
-  getPlaces: jest.fn(),
-  getPlace: jest.fn(),
-}));
+// 077: the screen reads places and pictures in one call; here it answers with whatever getPlaces does.
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn();
+  return {
+    getPlaces,
+    getPlace: jest.fn(),
+    getPlacesWithPictures: jest.fn(async () => ({ places: await getPlaces(), pictures: [] })),
+  };
+});
 
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me', name: 'Nadia', avatarUrl: null } }),
@@ -139,10 +147,35 @@ const byTestID = (tree, id) =>
 const headingNode = (tree, id) =>
   tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && n.props.accessibilityRole).pop();
 
+/**
+ * 079 (FR-006): select a place as a person does -- tap its card, which opens its sheet -- then
+ * close the sheet, leaving the place selected and its years showing in the list.
+ */
+const selectPlace = async (tree, id) => {
+  await act(async () => {
+    byTestID(tree, `place-card-${id}`).props.onPress();
+  });
+  const sheet = tree.root.findAllByType(Modal).find((m) => m.props.presentationStyle === 'pageSheet' && m.props.visible);
+  if (sheet) {
+    await act(async () => {
+      sheet.props.onRequestClose();
+    });
+  }
+};
+const yearsShown = (tree) => pressables(tree, 'place-year-');
+
 const tap = async (tree, id) => {
   await act(async () => {
     byTestID(tree, id).props.onPress();
   });
+};
+
+// 077 final-review fix (US1 sc.1): the first load opens the path to the first place (here the
+// United States' first city), so tests about the countries read the top-level headings only.
+const topKeys = (tree) => groupKeys(tree).filter((k) => !k.includes('/'));
+const isOpen = (tree, key) => byTestID(tree, `places-group-${key}`).props.accessibilityState?.expanded === true;
+const ensureOpen = async (tree, key) => {
+  if (!isOpen(tree, key)) await tap(tree, `places-group-${key}`);
 };
 
 const ITALY = 'c:IT';
@@ -163,31 +196,50 @@ beforeEach(() => {
 });
 
 describe('PlacesScreen as a tree (025 US1)', () => {
-  it('first shows four closed headings in order, and no place cards (FR-005, SC-002)', async () => {
+  // 077 final-review fix: was "every heading starts closed" (025 FR-005). 077 US1 scenario 1, the
+  // prototype (phone-v2-full) and the web (PlacesPage.openPathTo) open the path to the first place
+  // on first load; every other heading still starts closed.
+  it('first shows the four headings in order, with only the path to the first place open (077 US1 sc.1)', async () => {
     const tree = await render();
-    expect(groupKeys(tree)).toEqual(['c:US', 'c:IT', 'c:JO', 'none']);
-    expect(cardIds(tree)).toEqual([]);
+    expect(topKeys(tree)).toEqual(['c:US', 'c:IT', 'c:JO', 'none']);
 
-    const headers = groupKeys(tree).map((k) => byTestID(tree, `places-group-${k}`));
+    const headers = topKeys(tree).map((k) => byTestID(tree, `places-group-${k}`));
     expect(headers.map((h) => h.props.accessibilityLabel)).toEqual(
       Object.entries(expectedCountryTotals.everyone).map(([name, n]) => `${name}, ${n} memories`),
     );
-    expect(headers.every((h) => h.props.accessibilityState.expanded === false)).toBe(true);
+    expect(headers.map((h) => h.props.accessibilityState.expanded)).toEqual([true, false, false, false]);
+
+    // One path is open, country > state > city, down to its cards; nothing else is.
+    const open = groupKeys(tree).filter((k) => isOpen(tree, k));
+    expect(open).toHaveLength(3);
+    expect(open[1].startsWith(`${open[0]}/r:`)).toBe(true);
+    expect(open[2].startsWith(`${open[1]}/t:`)).toBe(true);
+    expect(cardIds(tree).length).toBeGreaterThan(0);
+    // 079 (FR-001): the open city's cards follow its row directly, with no "Places in <city>" heading.
+    expect(tree.root.findAll((n) => n.props.testID === `places-in-${open[2]}`)).toHaveLength(0);
   });
 
   it('opens Italy, Lazio, Rome to show Rome\'s cards; tapping Italy again hides them (US1.2, US1.3)', async () => {
     const tree = await render();
+    await tap(tree, 'places-group-c:US'); // close the first-load path, so only Italy is open below
     await tap(tree, `places-group-${ITALY}`);
     expect(groupKeys(tree)).toEqual(['c:US', ITALY, LAZIO, 'c:IT/r:Tuscany', 'c:JO', 'none']);
     await tap(tree, `places-group-${LAZIO}`);
     await tap(tree, `places-group-${ROME}`);
     expect(cardIds(tree)).toEqual(['p-colosseum', 'p-trastevere']);
 
-    // Each card keeps its years beside it, from the year view (count = Everyone's sum).
-    expect(pressables(tree, 'place-year-p-colosseum-')).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
+    // 079 T028a (FR-006, FR-018): was "each card keeps its years beside it". No place is selected,
+    // so no card shows years; selecting one shows its years only, and selecting another moves
+    // them (SC-004: years under exactly one place every time).
+    expect(yearsShown(tree)).toEqual([]);
+    await selectPlace(tree, 'p-colosseum');
+    expect(yearsShown(tree)).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
+    await selectPlace(tree, 'p-trastevere');
+    expect(yearsShown(tree).length).toBeGreaterThan(0);
+    expect(yearsShown(tree).every((id) => id.startsWith('place-year-p-trastevere-'))).toBe(true);
 
     await tap(tree, `places-group-${ITALY}`);
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
+    expect(topKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(cardIds(tree)).toEqual([]);
   });
 
@@ -197,20 +249,23 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     await tap(tree, `places-group-${LAZIO}`);
     await tap(tree, `places-group-${ROME}`);
     expect(getPlaces).toHaveBeenCalledTimes(1);
+    // The first-load path (United States, to Oak Park) stays open too; a refetch reopens or closes nothing.
+    const OPEN_CARDS = ['p-oak-park', 'p-colosseum', 'p-trastevere'];
+    expect(cardIds(tree)).toEqual(OPEN_CARDS);
 
     await act(async () => {
       __refocus();
     });
     await flush();
     expect(getPlaces).toHaveBeenCalledTimes(2);
-    expect(cardIds(tree)).toEqual(['p-colosseum', 'p-trastevere']);
+    expect(cardIds(tree)).toEqual(OPEN_CARDS);
 
     await act(async () => {
       tree.root.findByType(RefreshControl).props.onRefresh();
     });
     await flush();
     expect(getPlaces).toHaveBeenCalledTimes(3);
-    expect(cardIds(tree)).toEqual(['p-colosseum', 'p-trastevere']);
+    expect(cardIds(tree)).toEqual(OPEN_CARDS);
     expect(byTestID(tree, `places-group-${ITALY}`).props.accessibilityState.expanded).toBe(true);
     expect(byTestID(tree, `places-group-${ROME}`).props.accessibilityState.expanded).toBe(true);
   });
@@ -232,11 +287,14 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     expect(texts).toContain('7 memories');
   });
 
-  it('tapping a year row opens that year\'s memories (FR-008)', async () => {
+  // 079 T028a (FR-007): the place is selected first -- only then are its years there to tap.
+  it('selecting a place, then tapping one of its year rows, opens that year\'s memories (FR-008, 079 FR-007)', async () => {
     const tree = await render();
     await tap(tree, `places-group-${ITALY}`);
     await tap(tree, `places-group-${LAZIO}`);
     await tap(tree, `places-group-${ROME}`);
+    expect(byTestID(tree, 'place-year-p-colosseum-2019')).toBeFalsy();
+    await selectPlace(tree, 'p-colosseum');
     await tap(tree, 'place-year-p-colosseum-2019');
 
     const modal = tree.root.findByType(YearMemoriesModal);
@@ -289,6 +347,7 @@ describe('PlacesScreen buttons (025 US2)', () => {
   it('Friends shows Colosseum 2019 with the viewer and Omar only, same places and headings (FR-013)', async () => {
     const tree = await render();
     await openRome(tree);
+    await selectPlace(tree, 'p-colosseum');
     const before = reachable(tree);
     expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({
       faces: [face('me'), face('sami'), face('omar')], count: '14 memories',
@@ -302,6 +361,7 @@ describe('PlacesScreen buttons (025 US2)', () => {
   it('Family shows the viewer and Sami for Colosseum 2019', async () => {
     const tree = await render();
     await openRome(tree);
+    await selectPlace(tree, 'p-colosseum');
     const before = reachable(tree);
     await tap(tree, 'places-filter-family');
     expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({ faces: [face('me'), face('sami')], count: '10 memories' });
@@ -333,6 +393,7 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
   it('year rows read 7 and 14 memories under Everyone, not 2 and 3 (US3.1, FR-009)', async () => {
     const tree = await render();
     await openRome(tree);
+    await selectPlace(tree, 'p-colosseum');
     expect(badgeText(tree, 'place-year-p-colosseum-2023')).toBe('7 memories');
     expect(badgeText(tree, 'place-year-p-colosseum-2019')).toBe('14 memories');
   });
@@ -349,7 +410,8 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
   it('under Friends the country headings read 34 / 29 / 11 / 4 in the order they then appear (US3.3)', async () => {
     const tree = await render();
     await tap(tree, 'places-filter-friends');
-    expect(headingLabels(tree).map((l) => l.split(', ').pop())).toEqual(['34 memories', '29 memories', '11 memories', '4 memories']);
+    const top = topKeys(tree).map((k) => headingNode(tree, `places-group-${k}`).props.accessibilityLabel);
+    expect(top.map((l) => l.split(', ').pop())).toEqual(['34 memories', '29 memories', '11 memories', '4 memories']);
     expect(groupKeys(tree).pop()).toBe('none');
   });
 
@@ -359,8 +421,8 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
       getPlaces.mockImplementation(async () => edgePlaces);
     });
     const openFlip = async (tree) => {
-      await tap(tree, 'places-group-c:FL');
-      await tap(tree, `places-group-${FL}`);
+      await ensureOpen(tree, 'c:FL');
+      await ensureOpen(tree, FL);
     };
     const cityNames = (tree) => groupKeys(tree).filter((k) => k.startsWith(`${FL}/t:`)).map((k) => k.split('/t:')[1]);
 
@@ -376,9 +438,10 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
 
     it('the friend-only year is absent under Family and present under Everyone and Friends (FR-009a)', async () => {
       const tree = await render();
-      await tap(tree, 'places-group-c:YL');
-      await tap(tree, 'places-group-c:YL/r:Yregion');
-      await tap(tree, 'places-group-c:YL/r:Yregion/t:Yton');
+      await ensureOpen(tree, 'c:YL');
+      await ensureOpen(tree, 'c:YL/r:Yregion');
+      await ensureOpen(tree, 'c:YL/r:Yregion/t:Yton');
+      await selectPlace(tree, 'e-old-mill');
       const years = () => yearIds(tree, 'place-year-e-old-mill-').map((i) => Number(i.split('-').pop()));
       expect(years()).toEqual(expectedEdge.friendOnlyYear.everyoneYears);
       await tap(tree, 'places-filter-family');
@@ -390,7 +453,11 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
 });
 
 describe('PlacesScreen search inside the tree (025 US4)', () => {
+  // 082 T006: the search field opens from the top's search button, so open it first if needed.
   const type = async (tree, text) => {
+    if (!tree.root.findAllByType(TextInput).length) {
+      await act(async () => { byTestID(tree, 'places-search-toggle').props.onPress(); });
+    }
     await act(async () => {
       tree.root.findByType(TextInput).props.onChangeText(text);
     });
@@ -404,7 +471,10 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
     expect(groupKeys(tree)).toEqual([ITALY, LAZIO, ROME]);
     expect(cardIds(tree)).toEqual(['p-colosseum']);
     expect(headingLabels(tree)).toEqual(['Italy, 21 memories', 'Lazio, 21 memories', 'Rome, 21 memories']);
-    expect(pressables(tree, 'place-year-p-colosseum-')).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
+    // 079 (FR-006): a search result shows its years only once it is selected.
+    expect(yearsShown(tree)).toEqual([]);
+    await selectPlace(tree, 'p-colosseum');
+    expect(yearsShown(tree)).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
   });
 
   it('matches a subtitle: "overland" shows Oak Park (FR-016)', async () => {
@@ -447,9 +517,12 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
 
   it('a whitespace-only search changes nothing', async () => {
     const tree = await render();
+    const keys = groupKeys(tree);
+    const cards = cardIds(tree);
     await type(tree, '   ');
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
-    expect(cardIds(tree)).toEqual([]);
+    expect(groupKeys(tree)).toEqual(keys);
+    expect(cardIds(tree)).toEqual(cards);
+    expect(topKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
   });
 
   it('"zzz" shows the no-match message (FR-018)', async () => {
@@ -459,10 +532,12 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
     expect(allText(tree)).toContain('Try a different search');
   });
 
-  it('switching button while searching keeps the search and applies the new counts', async () => {
+  it('picking the audience and then searching applies the search and the audience counts together', async () => {
     const tree = await render();
-    await type(tree, 'col');
+    // 082 T006: the switch gives way to the search field while it is open, so pick the audience
+    // first, then search; the search and the audience's counts still apply together.
     await tap(tree, 'places-filter-friends');
+    await type(tree, 'col');
     expect(tree.root.findByType(TextInput).props.value).toBe('col');
     expect(cardIds(tree)).toEqual(['p-colosseum']);
     // Friends: Colosseum 2019 is 9 (FR-013) plus 2023's 4.
@@ -511,13 +586,13 @@ describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
     await act(async () => { retry.props.onPress(); });
     await flush();
     expect(getPlaces).toHaveBeenCalledTimes(2);
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
+    expect(topKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(allText(tree)).not.toContain("Couldn't load your places");
   });
 
   it('a refocus refetch answered unavailable clears the list on screen (US5.4, FR-019)', async () => {
     const tree = await render();
-    expect(groupKeys(tree)).toHaveLength(4);
+    expect(topKeys(tree)).toHaveLength(4);
     getPlaces.mockImplementationOnce(async () => { throw unavailable(); });
     await refocus();
     expect(groupKeys(tree)).toEqual([]);
@@ -538,7 +613,7 @@ describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
     const tree = await render();
     getPlaces.mockImplementationOnce(async () => { throw Object.assign(new Error('Network request failed'), { code: 'NETWORK' }); });
     await refocus();
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
+    expect(topKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(allText(tree)).not.toContain("Couldn't load your places");
   });
 
@@ -562,7 +637,7 @@ describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
     expect(allText(tree)).toContain("Couldn't load your places");
     await act(async () => { resolve(prototypePlaces); });
     await flush();
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
+    expect(topKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(allText(tree)).not.toContain("Couldn't load your places");
   });
 

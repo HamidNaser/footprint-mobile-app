@@ -24,6 +24,7 @@ jest.mock('../../services/MemoryQuestionsService', () => ({
   getSentMemoryQuestions: jest.fn().mockResolvedValue([]),
 }));
 
+jest.mock('../../hooks/useBoxSuggestions', () => ({ useBoxSuggestions: () => ({ status: 'ready', toAnswer: [], sent: [], refresh: () => {} }) }));
 jest.mock('../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 import RequestsScreen from '../RequestsScreen';

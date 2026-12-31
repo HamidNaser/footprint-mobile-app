@@ -16,6 +16,7 @@ import { teardownLocalData } from '../sync/SyncBootstrap';
 import FileService from './FileService';
 import SettingsService from './SettingsService';
 import CaptureDraftStore from './CaptureDraftStore';
+import { SecureTokenStore } from '../storage/SecureTokenStore';
 
 const AUTH_STORAGE_KEY = '@footprint_auth';
 const APP_KEY_PREFIX = '@footprint/';
@@ -56,6 +57,14 @@ export async function wipeLocalAccount({ logout }) {
     }
   });
   await step('settings', () => SettingsService.clearSettings(false));
+  // FR-012 (feature 074 US5): the sign-in itself lives in SecureTokenStore, not AsyncStorage,
+  // so the generic `@footprint/*` sweep below cannot reach it -- cleared directly here, and
+  // again (harmlessly) by the normal `logout` step's own call.
+  await step('secureTokens', () => SecureTokenStore.clearTokens());
+  // LocationAskState's `locationAsk.asked`/`locationAsk.enabled` (098) use the generic
+  // `@footprint/` prefix precisely so they are cleared here for free, with the other stored
+  // keys, rather than needing their own step -- see LocationAskState.js's own key comment,
+  // and AccountWipe.test.js for the pinning test.
   await step('asyncStorage', async () => {
     const keys = await AsyncStorage.getAllKeys();
     const mine = keys.filter(

@@ -102,6 +102,21 @@ jest.mock('../../services/SettingsService', () => {
   };
 });
 
+// 073 T010 fix round 1 (C1): `JournalScreen`/`JournalEntryCard` now call/subscribe to
+// `LookService` (`useAccountLook`'s own fetch trigger on mount) -- unmocked, that reaches the
+// real `ApiClient` -> `NetworkMonitor` -> `@react-native-community/netinfo`, which this file
+// never set up and has nothing to do with (it is about White/Dark colours, a different "look"
+// entirely -- see `LookService.js`'s own header for the distinction).
+jest.mock('../../services/LookService', () => {
+  const look = { journalType: null, backgroundId: null, font: null, textSize: null, textColour: null };
+  const service = {
+    getCachedLookSync: jest.fn(() => look),
+    getLook: jest.fn(async () => look),
+    addListener: jest.fn(() => () => {}),
+  };
+  return { __esModule: true, LookService: service, default: service };
+});
+
 jest.mock('../../context', () => ({
   useRealtime: () => ({ isConnected: true, unreadNotificationCount: 0, notifications: [] }),
   useSync: () => ({ pendingCount: 0, failedCount: 0, isSyncing: false, isOnline: true }),

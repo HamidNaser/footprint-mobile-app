@@ -9,7 +9,7 @@
  * if it rejects the sheet shows the usual error and stays. The done line stays until Done.
  */
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../Avatar';
@@ -17,8 +17,6 @@ import {
   BACK_LABEL,
   CANCEL_BUTTON,
   DONE_BUTTON,
-  REMOVED_ENDED_DONE,
-  REMOVED_WRONG_PERSON_DONE,
   REMOVE_ENDED_CHOICE,
   REMOVE_ENDED_DETAIL,
   REMOVE_FAILED_TEXT,
@@ -29,44 +27,15 @@ import {
   removeWhyQuestion,
   removeWhyTitle,
   removeWrongPersonDetail,
-  removedStillConnected,
 } from './requestsWording';
+import { useRemovePerson } from './useRemovePerson';
 import { makeStyles } from '../../theme/makeStyles';
 
 export default function RemoveSheet({ visible, name, avatar, onRemove, onClose }) {
   const styles = useStyles();
-  const [step, setStep] = useState('why'); // why | sure | done
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [doneLine, setDoneLine] = useState('');
-
-  useEffect(() => {
-    if (visible) { setStep('why'); setBusy(false); setFailed(false); setDoneLine(''); }
-  }, [visible]);
+  const { step, setStep, busy, failed, doneLine, send } = useRemovePerson({ visible, name, onRemove });
 
   if (!visible) return null;
-
-  const send = async (reason) => {
-    if (busy) return;
-    setBusy(true);
-    setFailed(false);
-    try {
-      const result = await onRemove?.(reason);
-      const still = result?.stillConnected;
-      setDoneLine(
-        reason === 'wrong_person'
-          ? REMOVED_WRONG_PERSON_DONE
-          : still === 'family' || still === 'friend'
-            ? removedStillConnected(name, still)
-            : REMOVED_ENDED_DONE,
-      );
-      setStep('done');
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <Modal testID="remove-sheet-modal" visible transparent animationType="slide" onRequestClose={onClose}>

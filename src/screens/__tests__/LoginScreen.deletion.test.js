@@ -60,7 +60,11 @@ describe('LoginScreen and a pending deletion', () => {
     await fill(tree);
     await press(tree, 'Log In');
     expect(login).toHaveBeenCalled();
-    expect(Alert.alert).toHaveBeenCalledWith(CANCELLED, expect.any(String));
+    // 074 T055a fix round 2: showAlert now also passes { cancelable: false } on native (lower-
+    // severity item a) -- same notice, same function, one more argument.
+    expect(Alert.alert).toHaveBeenCalledWith(
+      CANCELLED, expect.any(String), undefined, { cancelable: false },
+    );
   });
 
   it('says nothing special for an ordinary sign-in', async () => {
@@ -77,7 +81,9 @@ describe('LoginScreen and a pending deletion', () => {
     await setup({ login: jest.fn(), register: jest.fn(), loginWithGoogle },
       { type: 'success', authentication: { accessToken: 'g' } });
     expect(loginWithGoogle).toHaveBeenCalledWith('g');
-    expect(Alert.alert).toHaveBeenCalledWith(CANCELLED, expect.any(String));
+    expect(Alert.alert).toHaveBeenCalledWith(
+      CANCELLED, expect.any(String), undefined, { cancelable: false },
+    );
   });
 
   it('shows the pending-deletion answer from registration in words', async () => {

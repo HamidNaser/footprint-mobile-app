@@ -9,12 +9,10 @@
  * stay below it, always reachable (a 390x844 phone cannot show all seventeen words at once).
  */
 
-import React, { useEffect, useState } from 'react';
-import { useBusyWhile } from '../../services/busyRegistry';
+import React from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { createLink } from '../../services/RequestsService';
-import { shareInvitation } from './invitationShare';
+import { useInviteLink, ELSE } from './useInviteLink';
 import {
   CANCEL_BUTTON,
   FAMILY_WORD_CHOICES,
@@ -34,51 +32,14 @@ import { useLook } from '../../theme/LookProvider';
 import { placeholderColour } from '../../theme/placeholderColour';
 import { makeStyles } from '../../theme/makeStyles';
 
-const ELSE = 'else';
-
 export default function InviteLinkSheet({ visible, kind = 'family', accessToken, senderName, onClose }) {
   const styles = useStyles();
   const { look, palette } = useLook();
-  const family = kind !== 'friend';
-  const [choice, setChoice] = useState(null); // a relationship, a category, ELSE, or null
-  const [ownWord, setOwnWord] = useState('');
-  // 049 T015 (FR-007): held while it holds a typed word not yet used, so the 20-hour link refresh never remounts the screens over it.
-  useBusyWhile(!!visible && ownWord.trim().length > 0, 'typing');
-  const [busy, setBusy] = useState(false);
-  const [errorCode, setErrorCode] = useState(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setChoice(null); setOwnWord(''); setBusy(false); setErrorCode(null); setFailed(false);
-  }, [visible, kind]);
+  const {
+    family, choice, setChoice, ownWord, setOwnWord, busy, errorCode, failed, ready, make,
+  } = useInviteLink({ visible, kind, accessToken, senderName, onClose });
 
   if (!visible) return null;
-
-  const ownTrimmed = ownWord.trim();
-  const ready = choice !== ELSE || ownTrimmed.length > 0;
-
-  const make = async (picked) => {
-    if (busy) return;
-    setBusy(true); setFailed(false); setErrorCode(null);
-    const body = { kind: family ? 'family' : 'friend' };
-    if (picked === ELSE && ownTrimmed) { body.relationship = 'Other'; body.customLabel = ownTrimmed; }
-    else if (picked && family) body.relationship = picked;
-    else if (picked) body.category = picked;
-    let link;
-    try {
-      link = await createLink(body, accessToken);
-    } catch (err) {
-      setErrorCode(err?.code ?? null); setFailed(true); setBusy(false);
-      return;
-    }
-    setBusy(false);
-    try {
-      await shareInvitation(senderName, link.url);
-    } catch {
-      // The share list was dismissed or unavailable: the link exists and shows under Sent by you.
-    }
-    onClose?.();
-  };
 
   return (
     <Modal testID="invite-link-modal" visible={visible} transparent animationType="slide" onRequestClose={onClose}>

@@ -44,7 +44,13 @@ const mockAuth = {
   dismissDeletionScheduled: jest.fn(),
 };
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => mockAuth }));
-jest.mock('../../context', () => ({ useSync: () => ({ triggerSync: jest.fn(async () => ({ success: true })) }) }));
+// 068 T038: HomeFilterBar's Suggestions badge now mounts a real NotificationBadge, which reads
+// useRealtime unconditionally (even when given an explicit count) -- added here so this mock of
+// the whole '../../context' barrel still satisfies it.
+jest.mock('../../context', () => ({
+  useSync: () => ({ triggerSync: jest.fn(async () => ({ success: true })) }),
+  useRealtime: () => ({ isConnected: true, unreadNotificationCount: 0, notifications: [] }),
+}));
 jest.mock('../../database', () => ({ getDatabase: async () => ({ getFirstAsync: async () => ({ count: 0 }) }) }));
 jest.mock('../../api/AccountApi', () => ({
   __esModule: true,

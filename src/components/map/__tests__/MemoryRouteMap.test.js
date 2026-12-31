@@ -717,3 +717,146 @@ describe('its web sibling', () => {
     expect(source).not.toMatch(/['"]react-native-maps(\/|['"])/);
   });
 });
+
+/**
+ * 102 T019 (FR-016, US3 scenarios 3-4; research R9): `premium`, `kindColours` and `dark`, given
+ * only by the New Journal's card. No heading and no piece count; "N pieces without a place" kept;
+ * the size, zoom buttons, pinch zoom, fitting and first-visit lines kept; premium pins in the kind
+ * colours the card's number markers wear; a dark map style in Dark. The web sibling is unchanged.
+ */
+describe('the premium map (102 T019)', () => {
+  // The New look's kind colours, as `screenStyleColours(look, cover).kinds` gives them.
+  const { screenStyleColours } = require('../../../theme/screenStyleColours');
+  const { NIGHT_MAP_STYLE } = require('../../../theme/nightMapStyle');
+  const { memoryRouteMapSlotHeight } = require('../MemoryRouteMap');
+  const KINDS = screenStyleColours('white', '#0066ad').kinds;
+
+  const entry = {
+    contentBlocks: [
+      photos([photo('m1', { location: BUS }), photo('m2', { location: BESIDE_THE_BUS })]),
+      text('on the platform', { location: PLATFORM }),
+      text('no place here'),
+    ],
+  };
+  const premium = (props) => render({ entry, premium: true, kindColours: KINDS, ...props });
+  const pinsOf = (tree) => tree.root.findAll((node) => node.props.variant === 'premium', { deep: false });
+
+  it('has no "Where this happened" heading and no piece count', () => {
+    const tree = premium();
+
+    expect(textAt(tree, 'memory-route-map-title')).toBeNull();
+    expect(textAt(tree, 'memory-route-map-subtitle')).toBeNull();
+  });
+
+  it('still says how many pieces have no place', () => {
+    expect(textAt(premium(), 'memory-route-map-without-place')).toBe('1 piece without a place');
+  });
+
+  it('keeps today\'s size, zoom buttons, pinch zoom and fitting', () => {
+    const tree = premium();
+    const frame = StyleSheet.flatten(allWith(tree, 'memory-route-map-frame')[0].props.style);
+
+    expect(frame.height).toBe(MEMORY_ROUTE_MAP_HEIGHT);
+    expect(allWith(tree, 'memory-route-map-zoom-in')).toHaveLength(1);
+    expect(allWith(tree, 'memory-route-map-zoom-out')).toHaveLength(1);
+    expect(map(tree).props.zoomEnabled).toBe(true);
+    expect(map(tree).props.scrollEnabled).toBe(false);
+    expect(map(tree).props.region).toEqual(map(render({ entry })).props.region);
+  });
+
+  it('keeps the dashed first-visit line through every place', () => {
+    const tree = premium();
+
+    expect(polylines(tree)).toHaveLength(1);
+    expect(polylines(tree)[0].props.coordinates).toHaveLength(2);
+    expect(polylines(tree)[0].props.lineDashPattern).toEqual(polylines(render({ entry }))[0].props.lineDashPattern);
+  });
+
+  it('draws premium pins, each in its first piece\'s kind colour, with the same grouping', () => {
+    const tree = premium();
+    const pins = pinsOf(tree);
+
+    expect(pins).toHaveLength(2);
+    expect(pins.map((pin) => pin.props.numbers)).toEqual([[1, 2], [3]]);
+    expect(pins.map((pin) => pin.props.colour)).toEqual([KINDS.photo, KINDS.text]);
+    expect(labels(tree)).toEqual(['2 items', '3']);
+  });
+
+  it('falls back to the pin colours every other map uses when no kind colours are given', () => {
+    const pins = pinsOf(render({ entry, premium: true }));
+
+    expect(pins.map((pin) => pin.props.colour)).toEqual([PIN_COLOURS.photo, PIN_COLOURS.text]);
+  });
+
+  it('hands a pressed pin\'s numbers back, as today', () => {
+    const onPinPress = jest.fn();
+    const tree = premium({ onPinPress });
+
+    press(markers(tree)[0]);
+
+    expect(onPinPress).toHaveBeenCalledWith([1, 2]);
+  });
+
+  it('reserves exactly the frame and the without-a-place line, with no heading above them', () => {
+    const tree = premium();
+    const frame = StyleSheet.flatten(allWith(tree, 'memory-route-map-frame')[0].props.style);
+    const line = StyleSheet.flatten(allWith(tree, 'memory-route-map-without-place')[0].props.style);
+
+    expect(memoryRouteMapSlotHeight({ premium: true, withoutPlace: true })).toBe(
+      (frame.marginTop || 0) + frame.height + line.marginTop + line.lineHeight,
+    );
+    expect(memoryRouteMapSlotHeight({ premium: true })).toBe((frame.marginTop || 0) + frame.height);
+  });
+
+  describe('in Dark', () => {
+    it('asks iOS for its dark map', () => {
+      expect(Platform.OS).toBe('ios');
+
+      expect(map(premium({ dark: true })).props.userInterfaceStyle).toBe('dark');
+    });
+
+    it('gives Android\'s Google map the night style kept with the colours', () => {
+      const original = Platform.OS;
+      Platform.OS = 'android';
+      try {
+        const props = map(premium({ dark: true })).props;
+
+        expect(props.customMapStyle).toBe(NIGHT_MAP_STYLE);
+        expect(Array.isArray(NIGHT_MAP_STYLE) && NIGHT_MAP_STYLE.length).toBeGreaterThan(0);
+        expect(props.userInterfaceStyle).toBeUndefined();
+      } finally {
+        Platform.OS = original;
+      }
+    });
+
+    // 102 T020 follow-up (T019 review): out of Dark the premium map follows the app's look, not
+    // the phone's, so it asks for the light map; Classic (no props) is left alone, as before.
+    it('leaves the map\'s own style alone without the props', () => {
+      const tree = render({ entry });
+      expect(map(tree).props.userInterfaceStyle).toBeUndefined();
+      expect(map(tree).props.customMapStyle).toBeUndefined();
+    });
+
+    it('asks for the light map on the premium map when not in Dark, with no night style', () => {
+      const tree = premium();
+      expect(map(tree).props.userInterfaceStyle).toBe('light');
+      expect(map(tree).props.customMapStyle).toBeUndefined();
+    });
+  });
+
+  it('leaves the web sibling as it is: heading, count and the reason there is no map', async () => {
+    const tree = await mount(MemoryRouteMapWeb, { entry, premium: true, kindColours: KINDS, dark: true });
+
+    expect(textAt(tree, 'memory-route-map-title')).toBe('Where this happened');
+    expect(textAt(tree, 'memory-route-map-subtitle')).toBe('3 pieces');
+    expect(textAt(tree, 'memory-route-map-unsupported')).toBe('The map is only available on iOS and Android.');
+  });
+
+  it('draws today\'s pins and heading without the props', () => {
+    const tree = render({ entry });
+
+    expect(pinsOf(tree)).toHaveLength(0);
+    expect(textAt(tree, 'memory-route-map-title')).toBe('Where this happened');
+    expect(labels(tree)).toEqual(['2', '3']);
+  });
+});

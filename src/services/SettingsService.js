@@ -13,6 +13,13 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+// `LocationAskState` and `CaptureLocation` are required lazily, inside the two methods below
+// that actually need them -- not imported at module load. `LocationAskState` imports
+// `LocationService`, which imports `expo-location`, and `SettingsService` is reached from
+// `theme/makeStyles` (via `theme/LookProvider`), which is in turn reached from nearly every
+// component. A static import here would therefore pull `expo-location` into every test suite
+// that touches styling, whether or not it ever asks about location (098, final review fix).
+
 // Storage keys
 const KEYS = {
   STORAGE_MODE: '@footprint/storage_mode',
@@ -302,6 +309,52 @@ class SettingsServiceClass {
    */
   async setOnboardingComplete(complete) {
     await AsyncStorage.setItem(KEYS.ONBOARDING_COMPLETE, complete.toString());
+  }
+
+  // ============================================================
+  // Location capture (098, FR-006): the Settings row "Save where you are with each entry"
+  // ============================================================
+
+  /**
+   * The Settings row: whether location capture (and the phone's own ask) is switched on.
+   *
+   * No storage key of its own -- it reads `LocationAskState`'s own `enabled` switch (098
+   * Task 3's storage), not a second parallel flag, per `research.md` R2.
+   * @returns {Promise<boolean>} true by default (FR-006).
+   */
+  async isLocationCaptureEnabled() {
+    const LocationAskState = require('./LocationAskState').default;
+    return LocationAskState.isEnabled();
+  }
+
+  /**
+   * Set the Settings row.
+   *
+   * Three things happen, in this order:
+   * 1. `LocationAskState`'s own switch is persisted -- the single source of truth read back
+   *    by `isLocationCaptureEnabled` above and by `CaptureLocation`'s own live check.
+   * 2. `CaptureLocation.setCaptureEnabled` is called too -- the code switch nothing used
+   *    until this task (research.md R2). This is not purely redundant with step 1:
+   *    `CaptureLocation`'s flag flips synchronously (no `AsyncStorage` round trip), and
+   *    turning it off also clears its cached fix immediately, so a position cached just
+   *    before the row was switched off can never leak into a capture made just after it is
+   *    switched back on inside the cache's own TTL.
+   * 3. Turning the row on asks the phone's own permission box once, the same way opening a
+   *    new entry does (098 Task 8's `LocationAskState.askOnce(true)`), if it has never been
+   *    asked -- `askOnce()` is itself the once-ever gate, so calling it here is always safe
+   *    (Acceptance Scenario 8).
+   *
+   * @param {boolean} enabled
+   */
+  async setLocationCaptureEnabled(enabled) {
+    const LocationAskState = require('./LocationAskState').default;
+    const CaptureLocation = require('./CaptureLocation').default;
+    const value = !!enabled;
+    await LocationAskState.setEnabled(value);
+    CaptureLocation.setCaptureEnabled(value);
+    if (value) {
+      await LocationAskState.askOnce(true);
+    }
   }
 
   // ============================================================

@@ -11,6 +11,9 @@ import { getDatabase, initializeDatabase, getDatabaseStats, clearDatabase } from
 import { SyncStatus, UploadStatus, EntityType, SyncOperation } from '../database/schema';
 import { dayKeyOf, filterRange, isDescending } from '../utils/calendarModel';
 import { timeOfDayToWire, timeOfDayFromWire } from '../utils/timeOfDay';
+/** Ids written or dropped per batch for the unfinished-import list (080). */
+const IMPORT_CONTINUE_BATCH = 500;
+
 
 class DatabaseServiceClass {
   constructor() {
@@ -153,6 +156,94 @@ class DatabaseServiceClass {
     await db.runAsync('DELETE FROM photo_metadata WHERE confirmed_at IS NOT NULL');
   }
 
+  // ---- The unfinished import, remembered per person (080, FR-021, FR-022, FR-024) ----
+  //
+  // `import_continue` holds one row per chosen photograph not yet registered; `import_continue_meta`
+  // one row per person. Every statement is keyed by `user_id`, so a person never reads or touches
+  // another's rows. The statements are single-row inserts and `IN` lists on purpose: the browser
+  // backend's SQL (webSql.js) has no multi-row VALUES and no rowid, so the same code runs on both.
+
+  /** Remember a chosen list. Replaces anything this person had, in one transaction. */
+  async saveImportContinue(userId, ids, total, journalId) {
+    if (!userId) throw new Error('saveImportContinue needs the signed-in person.');
+    const db = await this.getDb();
+    const unique = [...new Set(ids)];
+
+    const write = async () => {
+      await db.runAsync('DELETE FROM import_continue WHERE user_id = ?', [userId]);
+      for (let i = 0; i < unique.length; i += IMPORT_CONTINUE_BATCH) {
+        for (const assetId of unique.slice(i, i + IMPORT_CONTINUE_BATCH)) {
+          if (typeof assetId !== 'string') throw new Error('An import list holds asset ids (text).');
+          await db.runAsync(
+            'INSERT OR IGNORE INTO import_continue (user_id, asset_id) VALUES (?, ?)',
+            [userId, assetId]
+          );
+        }
+      }
+      await db.runAsync(
+        `INSERT OR REPLACE INTO import_continue_meta (user_id, total, journal_id, started_at)
+         VALUES (?, ?, ?, ?)`,
+        [userId, total, journalId ?? null, Date.now()]
+      );
+    };
+
+    if (typeof db.withTransactionAsync === 'function') await db.withTransactionAsync(write);
+    else await write();
+  }
+
+  /**
+   * The person's unfinished import, or null when they have none.
+   *
+   * `left` is a row count, never a stored number. The record is kept when `left` is 0: that is
+   * "everything uploaded, grouping not done", which the screen offers as "Finish your import". Rows
+   * with no record are not an import (null). `ids` come back sorted by asset id, not in the order
+   * chosen, and no caller re-orders them: a Continue uploads in asset-id order.
+   */
+  async readImportContinue(userId) {
+    if (!userId) return null;
+    const db = await this.getDb();
+    const meta = await db.getFirstAsync(
+      'SELECT total, journal_id FROM import_continue_meta WHERE user_id = ?',
+      [userId]
+    );
+    if (!meta) return null;
+    const rows = await db.getAllAsync(
+      'SELECT asset_id FROM import_continue WHERE user_id = ? ORDER BY asset_id',
+      [userId]
+    );
+    const count = await db.getFirstAsync(
+      'SELECT COUNT(*) AS n FROM import_continue WHERE user_id = ?',
+      [userId]
+    );
+    return {
+      left: count.n,
+      total: meta.total,
+      journalId: meta.journal_id ?? null,
+      ids: rows.map((row) => row.asset_id),
+    };
+  }
+
+  /** Forget photographs the server has registered. Only these ids, only this person's. */
+  async dropImportContinued(userId, ids) {
+    if (!userId || !ids?.length) return;
+    const db = await this.getDb();
+    for (let i = 0; i < ids.length; i += IMPORT_CONTINUE_BATCH) {
+      const batch = ids.slice(i, i + IMPORT_CONTINUE_BATCH);
+      await db.runAsync(
+        `DELETE FROM import_continue WHERE user_id = ? AND asset_id IN (${batch.map(() => '?').join(', ')})`,
+        [userId, ...batch]
+      );
+    }
+  }
+
+  /** The import is complete: forget the list and the record, for this person only. */
+  async clearImportContinue(userId) {
+    if (!userId) return;
+    const db = await this.getDb();
+    await db.runAsync('DELETE FROM import_continue WHERE user_id = ?', [userId]);
+    await db.runAsync('DELETE FROM import_continue_meta WHERE user_id = ?', [userId]);
+  }
+
   async insertEntry(entry) {
     const db = await this.getDb();
     const now = Date.now();
@@ -161,10 +252,10 @@ class DatabaseServiceClass {
       `INSERT INTO journal_entries (
         local_id, server_id, journal_id, user_id, date, date_precision, time_of_day, content_blocks,
         location_lat, location_lng, location_name, location_city, location_region,
-        location_country, location_country_code, visibility, location_sharing,
+        location_country, location_country_code, location_captured_at, visibility, location_sharing,
         reactions_likes, reactions_liked_by, comments_count,
         sync_status, share_state, server_updated_at, narrator_name, shared_with, pending_audience_kind, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         entry.localId,
         entry.serverId || null,
@@ -186,6 +277,9 @@ class DatabaseServiceClass {
         entry.location?.region || null,
         entry.location?.country || null,
         entry.location?.countryCode || null,
+        // 098 (FR-016, storage half): the UTC instant the device's GPS reported this position,
+        // exactly as recorded. Null for a location with no captured instant, and for no location.
+        entry.location?.capturedAt || null,
         entry.visibility || 'private',
         // Who may see the exact coordinates. Defaulted here as well as in the schema: an entry
         // written by older code, or pulled from a server that does not send the field, has no
@@ -259,15 +353,19 @@ class DatabaseServiceClass {
     if (updates.location !== undefined) {
       fields.push(
         'location_lat = ?', 'location_lng = ?', 'location_name = ?',
-        'location_city = ?', 'location_region = ?', 'location_country = ?', 'location_country_code = ?'
+        'location_city = ?', 'location_region = ?', 'location_country = ?', 'location_country_code = ?',
+        'location_captured_at = ?'
       );
       // `?? null`, not `?.lat` alone: 067's `clearLocation` (JournalRepository.update) writes
       // `location: null` to mean "remove the place", and an `undefined` parameter here is not
-      // the same thing as SQLite's NULL on every driver -- it must bind as one explicitly.
+      // the same thing as SQLite's NULL on every driver -- it must bind as one explicitly. The
+      // same applies to `capturedAt` (098, FR-016): a location rewritten with no capture instant
+      // must clear a stale one, not leave an earlier position's instant attached to a new spot.
       values.push(
         updates.location?.lat ?? null, updates.location?.lng ?? null, updates.location?.name ?? null,
         updates.location?.city ?? null, updates.location?.region ?? null,
-        updates.location?.country ?? null, updates.location?.countryCode ?? null
+        updates.location?.country ?? null, updates.location?.countryCode ?? null,
+        updates.location?.capturedAt ?? null
       );
     }
     // 067 (FR-008, FR-009): a revised civil date and how much of it is real. Neither was
@@ -401,6 +499,11 @@ class DatabaseServiceClass {
         ...(row.location_region && { region: row.location_region }),
         ...(row.location_country && { country: row.location_country }),
         ...(row.location_country_code && { countryCode: row.location_country_code }),
+        // 098 (FR-016, storage half): the push path and every screen read the row back through
+        // here, so a column that is written and never mapped never reaches either -- the same
+        // repeated failure every comment in this method warns about. Only when present, as with
+        // the geography fields above, so an entry without one is unchanged.
+        ...(row.location_captured_at && { capturedAt: row.location_captured_at }),
       } : null,
       visibility: row.visibility,
       // 048 R4: true only while a different audience the person picked has not reached the
@@ -708,8 +811,8 @@ class DatabaseServiceClass {
    * The select is cut down to the one predicate the web shim understands (`journal_id = ?`,
    * and that parameter must be the first one it is given). `deleted_at IS NULL` is still here
    * because it is right on any real engine and because this file's every entry query has it --
-   * but the shim ignores it, so the rows are filtered again in JS. Without that second filter
-   * a deleted memory returns to a month list on web and is counted on a calendar day.
+   * the shim used to ignore it, so the rows are filtered again in JS. Since 076's review the shim
+   * honours it (src/database/webSql.js); the second filter is kept as a guard.
    */
   async _allJournalRowsOnWeb(journalId) {
     const db = await this.getDb();

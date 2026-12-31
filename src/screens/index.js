@@ -9,3 +9,4 @@ export { default as PlacesScreen } from './PlacesScreen';
 export { default as ProfileScreen } from './ProfileScreen';
 export { default as SettingsScreen } from './SettingsScreen';
 export { default as LoginScreen } from './LoginScreen';
+export { default as SharePhotosScreen } from './SharePhotosScreen';

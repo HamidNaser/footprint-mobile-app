@@ -31,6 +31,12 @@ export const OperationStatus = {
 };
 
 /**
+ * How many times a failed operation is retried: `getPendingOperations` stops offering a failed
+ * operation once its `retry_count` reaches this. JournalService reads the same limit.
+ */
+export const MAX_QUEUE_RETRIES = 3;
+
+/**
  * SyncQueue class for managing offline operations
  */
 class SyncQueueClass {
@@ -142,7 +148,7 @@ class SyncQueueClass {
        WHERE status = ? OR (status = ? AND retry_count < ?)
        ORDER BY priority DESC, created_at ASC
        LIMIT ?`,
-      [OperationStatus.PENDING, OperationStatus.FAILED, 3, limit]
+      [OperationStatus.PENDING, OperationStatus.FAILED, MAX_QUEUE_RETRIES, limit]
     );
 
     return rows.map(row => this._formatOperation(row));

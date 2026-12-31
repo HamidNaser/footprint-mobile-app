@@ -87,7 +87,7 @@ export function useAskablePeople(place) {
 
       const byId = new Map();
       (family?.members || [])
-        .filter((m) => m.linkedUserId && !m.isMe && m.linkedUserId !== user?.id)
+        .filter((m) => m.linkedUserId && !m.isMe && !m.probable && m.linkedUserId !== user?.id) // a "probably" is a question, not family (SC-003)
         .forEach((m) => byId.set(m.linkedUserId, { id: m.linkedUserId, name: m.name, avatar: m.avatar }));
       (friends || [])
         .filter((f) => f?.id && f.id !== user?.id)

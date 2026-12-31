@@ -147,6 +147,19 @@ class JournalApiClass {
   }
 
   /**
+   * 071: the audience the server stores for a sent memory: `{visibility, sharedWith}`, with
+   * `sharedWith` null when the memory has no stored list (a word memory). A failure throws.
+   * @param {string} serverId - Entry server ID
+   */
+  async readAudience(serverId) {
+    const entry = await this.getEntry(serverId);
+    return {
+      visibility: entry?.visibility,
+      sharedWith: Array.isArray(entry?.sharedWith) ? entry.sharedWith : null,
+    };
+  }
+
+  /**
    * Get a single entry by ID
    * @param {string} entryId - Entry ID
    */
@@ -183,6 +196,12 @@ class JournalApiClass {
             lat,
             lng,
             name: entry.location?.name || entry.location_name || entry.locationName,
+            // 098 FR-016: the instant the GPS fix was taken (ISO 8601 UTC), passed through
+            // exactly as given -- this layer never derives or guesses one. Undefined when the
+            // entry's own location carries none (an older local row, or a place set some other
+            // way), which `JSON.stringify` on the way out drops, matching every other optional
+            // field here.
+            capturedAt: entry.location?.capturedAt,
             ...reportedFrom(entry.location),
           }
         : undefined;
@@ -268,10 +287,24 @@ class JournalApiClass {
    * @param {string} entryId - Entry server ID
    * @param {object} entry - Updated entry data
    * @param {number} lastModifiedAt - Client's last known modification time
+   * @param {{audienceOnly?: boolean}} options - `audienceOnly` (071): send ONLY who may see the
+   *   memory, with `audienceChanged: true` -- no content blocks, no other content field. The
+   *   answer is returned as-is (`data.resolvedAudience` names the people the server chose). An
+   *   audience that cannot be sent whole (`custom` with no list) throws rather than sending
+   *   nothing or a partial one (fails closed).
    */
-  async updateEntry(entryId, entry, lastModifiedAt = null) {
+  async updateEntry(entryId, entry, lastModifiedAt = null, { audienceOnly = false } = {}) {
     const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.UPDATE_ENTRY, { id: entryId });
-    
+
+    if (audienceOnly) {
+      const audiencePayload = this._updateAudienceOf({ ...entry, audienceChanged: true });
+      if (!audiencePayload.audience && !audiencePayload.visibility) {
+        throw new Error('The audience could not be determined, so nothing was sent.');
+      }
+      const data = await ApiClient.patch(url, { ...audiencePayload, audienceChanged: true });
+      return { type: JournalApiResponseType.UPDATED, data };
+    }
+
     const payload = {
       ...this._formatEntryForApi(entry),
       ...this._baseUpdatedAtOf(entry),
@@ -320,6 +353,69 @@ class JournalApiClass {
       };
     } catch (error) {
       // 404 is ok - entry already deleted
+      if (error.status === 404) {
+        return {
+          type: JournalApiResponseType.DELETED,
+        };
+      }
+      throw error;
+    }
+  }
+
+  // ============================================================
+  // Location guess operations (098 T026, FR-008/FR-009, contracts/phone-contract.md)
+  // ============================================================
+
+  /**
+   * Confirm the server's own location guess as the entry's real place.
+   * `POST /journals/entries/{id}/location-guess/confirm`.
+   *
+   * Modeled on `deleteEntry`'s own simplest-pattern idiom: a 404 means the guess is already
+   * gone -- expired, confirmed from another device, or dismissed -- and the contract calls that
+   * out explicitly ("404 when no guess exists any more"), so it is treated as a no-op success
+   * rather than an error the caller has to special-case. Any other failure (403: not the
+   * author) is rethrown.
+   * @param {string} entryId - Entry server ID
+   */
+  async confirmLocationGuess(entryId) {
+    const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.CONFIRM_LOCATION_GUESS, { id: entryId });
+
+    try {
+      const response = await ApiClient.post(url);
+      return {
+        type: JournalApiResponseType.UPDATED,
+        data: response,
+      };
+    } catch (error) {
+      // 404 is ok -- the guess is already gone, which is exactly what confirming it wanted.
+      if (error.status === 404) {
+        return {
+          type: JournalApiResponseType.UPDATED,
+        };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Remove the server's own location guess for good -- the entry goes back to having no place,
+   * and the contract's "permanent no-guess mark" means a later read never offers one again.
+   * `DELETE /journals/entries/{id}/location-guess`.
+   *
+   * Same no-op-on-404 idiom as `deleteEntry`/`confirmLocationGuess` above: the contract's own
+   * "Repeating it is allowed and changes nothing" covers a second 204 in practice, and a 404
+   * (should a server ever answer a repeat that way) is treated the same, never as an error.
+   * @param {string} entryId - Entry server ID
+   */
+  async removeLocationGuess(entryId) {
+    const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.REMOVE_LOCATION_GUESS, { id: entryId });
+
+    try {
+      await ApiClient.delete(url);
+      return {
+        type: JournalApiResponseType.DELETED,
+      };
+    } catch (error) {
       if (error.status === 404) {
         return {
           type: JournalApiResponseType.DELETED,

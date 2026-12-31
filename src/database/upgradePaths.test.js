@@ -181,7 +181,15 @@ describe('migration numbering', () => {
 
   it("067 lands journal_entries.time_of_day as v15, on top of 065's v14", () => {
     expect(versionAdding('time_of_day')).toBe(15);
-    expect(SCHEMA_VERSION).toBe(15);
+  });
+
+  it("080 lands import_continue and import_continue_meta as v16, on top of 067's v15", () => {
+    expect(versionAdding('import_continue')).toBe(16);
+  });
+
+  it("098 lands journal_entries.location_captured_at as v17, on top of 080's v16", () => {
+    expect(versionAdding('location_captured_at')).toBe(17);
+    expect(SCHEMA_VERSION).toBe(Math.max(...migrations.map((m) => m.version)));
   });
 });
 
@@ -347,6 +355,48 @@ describe('upgrade paths', () => {
     expect(entries).toHaveLength(1);
     // No memory already on a phone gains a time nobody picked -- 'midnight' would be a guess.
     expect(entries[0].time_of_day).toBeNull();
+    expect(entries[0].visibility).toBe('family');
+  });
+
+  it("080's v16: a v15 database gains the two import tables, empty, and its memories are untouched", async () => {
+    const raw = installedAt(15, {
+      dropColumns: {},
+      dropTables: ['import_continue', 'import_continue_meta'],
+    });
+    const tablesOf = () =>
+      raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
+    expect(tablesOf()).not.toContain('import_continue');
+    expect(tablesOf()).not.toContain('import_continue_meta');
+    seedEntry(raw, { visibility: 'family' });
+    const before = raw.prepare('SELECT * FROM journal_entries').all();
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    expect(tablesOf()).toEqual(expect.arrayContaining(['import_continue', 'import_continue_meta']));
+    expect(columns(raw, 'import_continue')).toEqual(['user_id', 'asset_id']);
+    expect(columns(raw, 'import_continue_meta')).toEqual(['user_id', 'total', 'journal_id', 'started_at']);
+    expect(countOf('import_continue')).toBe(0);
+    expect(raw.prepare('SELECT * FROM journal_entries').all()).toEqual(before);
+
+    function countOf(table) {
+      return raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+    }
+  });
+
+  it("098's v17: a v16 database's memories gain location_captured_at = null, place and visibility untouched", async () => {
+    const raw = installedAt(16, { dropColumns: { journal_entries: ['location_captured_at'] } });
+    expect(columns(raw, 'journal_entries')).not.toContain('location_captured_at');
+    seedEntry(raw, { visibility: 'family', location_lat: 38.7, location_lng: -9.1, location_name: 'Alfama' });
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const entries = raw.prepare('SELECT * FROM journal_entries ORDER BY local_id').all();
+    expect(entries).toHaveLength(1);
+    // No memory already on a phone gains a captured instant nobody's GPS recorded.
+    expect(entries[0].location_captured_at).toBeNull();
+    expect(entries[0].location_lat).toBe(38.7);
     expect(entries[0].visibility).toBe('family');
   });
 

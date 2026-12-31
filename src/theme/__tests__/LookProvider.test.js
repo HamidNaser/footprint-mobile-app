@@ -3,7 +3,7 @@
 // FR-007 a person who never chose sees White -- also when the old `system` value is stored, or
 // when storage cannot be read.
 import React from 'react';
-import { Text } from 'react-native';
+import { Text, Modal } from 'react-native';
 import { create, act } from 'react-test-renderer';
 
 const mockStore = {};
@@ -24,7 +24,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 // eslint-disable-next-line import/first
 import AsyncStorage from '@react-native-async-storage/async-storage';
 // eslint-disable-next-line import/first
-import { LookProvider, useLook, readLook } from '../LookProvider';
+import { LookProvider, PaletteOverride, useLook, readLook } from '../LookProvider';
 // eslint-disable-next-line import/first
 import { makeStyles } from '../makeStyles';
 // eslint-disable-next-line import/first
@@ -297,6 +297,111 @@ describe('makeStyles', () => {
       seen.setLook('dark');
     });
     expect(styles).toBe(darkStyles);
+    await unmount(tree);
+  });
+});
+
+describe('makeStyles per palette (094 T002)', () => {
+  const useStyles = makeStyles((p) => ({ page: { backgroundColor: p.surface } }));
+  let styles;
+  function Styled() {
+    styles = useStyles();
+    return null;
+  }
+  const other = { ...palettes.white, surface: '#123456' };
+
+  it('two palettes under one look get different styles; the same palette object gets the same styles', async () => {
+    const tree = await render(
+      <LookProvider initialLook="white">
+        <PaletteOverride palette={other}>
+          <Styled />
+        </PaletteOverride>
+      </LookProvider>,
+    );
+    const overridden = styles;
+    expect(overridden.page.backgroundColor).toBe('#123456');
+    await act(async () => {
+      tree.update(
+        <LookProvider initialLook="white">
+          <Styled />
+        </LookProvider>,
+      );
+    });
+    expect(styles).not.toBe(overridden);
+    expect(styles.page.backgroundColor).toBe(palettes.white.surface);
+    await act(async () => {
+      tree.update(
+        <LookProvider initialLook="white">
+          <PaletteOverride palette={other}>
+            <Styled />
+          </PaletteOverride>
+        </LookProvider>,
+      );
+    });
+    expect(styles).toBe(overridden);
+    await unmount(tree);
+  });
+});
+
+describe('PaletteOverride (094 T002)', () => {
+  const other = { ...palettes.white, surface: '#123456' };
+  let inside;
+  let outside;
+  function Inside() {
+    inside = useLook();
+    return null;
+  }
+  function Outside() {
+    outside = useLook();
+    return null;
+  }
+
+  it('gives the parent look and setLook with the given palette, stable across renders', async () => {
+    const tree = await render(
+      <LookProvider initialLook="dark">
+        <PaletteOverride palette={other}>
+          <Inside />
+        </PaletteOverride>
+        <Outside />
+      </LookProvider>,
+    );
+    expect(inside.look).toBe('dark');
+    expect(inside.palette).toBe(other);
+    expect(inside.setLook).toBe(outside.setLook);
+    expect(outside.palette).toBe(palettes.dark);
+    const first = inside;
+    await act(async () => {
+      tree.update(
+        <LookProvider initialLook="dark">
+          <PaletteOverride palette={other}>
+            <Inside />
+          </PaletteOverride>
+          <Outside />
+        </LookProvider>,
+      );
+    });
+    expect(inside).toBe(first);
+    await unmount(tree);
+  });
+
+  it('reaches Modal content and leaves siblings unchanged', async () => {
+    let modalSeen;
+    function InModal() {
+      modalSeen = useLook();
+      return null;
+    }
+    const tree = await render(
+      <LookProvider initialLook="white">
+        <PaletteOverride palette={other}>
+          <Modal visible>
+            <InModal />
+          </Modal>
+        </PaletteOverride>
+        <Outside />
+      </LookProvider>,
+    );
+    expect(modalSeen.palette).toBe(other);
+    expect(outside.palette).toBe(palettes.white);
     await unmount(tree);
   });
 });

@@ -24,7 +24,9 @@
  *     guests: Array<{ id, name, avatar, status }>,   // going|maybe|declined|invited
  *   }
  */
+import { adaptEntry } from '../services/SocialService';
 import { ANSWER_GOING, ANSWER_MAYBE, ANSWER_CANT_GO } from '../components/events/eventWording';
+import { toDateKey, parseDateKey } from '../utils/journalDate';
 
 
 // ---- Tabs ------------------------------------------------------------------
@@ -79,10 +81,16 @@ export function getGuestCounts(event) {
   return counts;
 }
 
-/** e.g. "Sat, Aug 15, 2026". */
+/**
+ * e.g. "Sat, Aug 15, 2026".
+ * FR-002: reads the event's civil day through parseDateKey, never shifted by timezone.
+ */
 export function formatEventDate(date) {
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return '';
+  if (date == null) return '';
+  const dateKey = toDateKey(date);
+  if (dateKey == null) return '';
+  const d = parseDateKey(dateKey);
+  if (d == null || Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-US', {
     weekday: 'short',
     day: 'numeric',
@@ -93,28 +101,37 @@ export function formatEventDate(date) {
 
 /** e.g. "6:00 PM". */
 export function formatEventTime(date) {
+  if (date == null) return '';
   const d = new Date(date);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
-/** Short list-row date, e.g. "Aug 15 · 6:00 PM". */
+/**
+ * Short list-row date, e.g. "Aug 15".
+ * FR-004: returns the day only, no time.
+ */
 export function formatEventShort(date) {
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return '';
-  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${day} · ${formatEventTime(date)}`;
+  if (date == null) return '';
+  const dateKey = toDateKey(date);
+  if (dateKey == null) return '';
+  const d = parseDateKey(dateKey);
+  if (d == null || Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 /**
- * FR-014: true once the event's day (a civil day, read in the reader's own zone, the same way the
- * screen shows it) is before today. An event with no readable date is never past.
+ * FR-002, FR-014: true once the event's day (a civil day, read in the reader's own zone, the same way the
+ * screen shows it) is before today. An event with no readable date is never past. Comparison must be by
+ * civil day, not by instant, so both date and now are read through the civil-date path.
  */
 export function isEventDayPassed(date, now = new Date()) {
-  const d = new Date(date);
-  if (date == null || Number.isNaN(d.getTime())) return false;
-  const key = (x) => x.getFullYear() * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
-  return key(d) < key(now);
+  if (date == null) return false;
+  const dateKey = toDateKey(date);
+  if (dateKey == null) return false;
+  const nowKey = toDateKey(now);
+  if (nowKey == null) return false;
+  return dateKey < nowKey;
 }
 
 // ---- Readable errors (069) -------------------------------------------------
@@ -183,4 +200,50 @@ export function templateColours(template, palette) {
     default:
       return { accent: palette.eventAccentWarm, accentInk: palette.eventAccentWarm, accentSoft: palette.eventAccentWarmSoft };
   }
+}
+
+// ---- Event memories (070) --------------------------------------------------
+const EVENT_AUDIENCES = ['everyone_invited', 'only_me', 'chosen'];
+
+/** The small pictures the "Memories from this day" block shows at most (FR-010). */
+export const EVENT_BLOCK_PICTURES = 3;
+
+/**
+ * A memory from `GET events/{id}/memories` in the card shape the journal already uses
+ * (`adaptEntry`), plus `isMine` and, for the author's own, the event's `eventAudience`
+ * (`everyone_invited | only_me | chosen`; anything else is null, never guessed).
+ */
+export function adaptEventMemory(item) {
+  const entry = adaptEntry(item || {});
+  return {
+    ...entry,
+    isMine: item?.isMine === true,
+    eventAudience: EVENT_AUDIENCES.includes(item?.eventAudience) ? item.eventAudience : null,
+    ...(item?.likesCount != null ? { likesCount: item.likesCount } : {}),
+    ...(typeof item?.likedByMe === 'boolean' ? { likedByMe: item.likedByMe } : {}),
+  };
+}
+
+/** Every photo address of a memory in order (a thumbnail where there is one). Videos and recordings are not photos. */
+export function memoryPhotos(memory) {
+  return (memory?.contentBlocks || [])
+    .filter((b) => b.type === 'photos')
+    .flatMap((b) => b.media || [])
+    .map((m) => m.thumbnailUrl || m.serverUrl)
+    .filter(Boolean);
+}
+
+/**
+ * The block's small pictures, newest memory first: the first photo of each memory, then, if there are
+ * fewer than `max`, the second photos in the same order, and so on. Never more than there are.
+ */
+export function blockPictures(memories, max = EVENT_BLOCK_PICTURES) {
+  const lists = (memories || []).map(memoryPhotos);
+  const pictures = [];
+  for (let round = 0; pictures.length < max && lists.some((l) => l.length > round); round += 1) {
+    for (let i = 0; i < lists.length && pictures.length < max; i += 1) {
+      if (lists[i][round]) pictures.push(lists[i][round]);
+    }
+  }
+  return pictures;
 }

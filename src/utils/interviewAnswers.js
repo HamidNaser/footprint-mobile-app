@@ -92,6 +92,17 @@ export function toAnswerDtos(questions, answers, photos = []) {
         break;
 
       case AnswerType.AUDIO: {
+        // Phone browser with no microphone (076 T029): the person typed the answer to a voice
+        // question. The backend keeps a `text` answer under any question (InterviewService
+        // MapToAnswer takes the type as sent; FormatTextAnswer reads `text`), so it is sent as
+        // one rather than dropped. A recording is never an object with type 'text'.
+        if (value && typeof value === 'object' && value.type === AnswerType.TEXT) {
+          const typed = typeof value.text === 'string' ? value.text.trim() : '';
+          if (!typed) return out;
+          dto.type = AnswerType.TEXT;
+          dto.text = typed;
+          break;
+        }
         // The recorder hands back either a url or an object carrying duration.
         dto.mediaUrl = typeof value === 'string' ? value : value?.url ?? null;
         const seconds = typeof value === 'object' ? value?.durationSeconds ?? value?.duration : null;

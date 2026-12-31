@@ -121,7 +121,7 @@
  * </ul>
  */
 
-import React, { forwardRef, useMemo } from 'react';
+import React, { forwardRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -157,6 +157,8 @@ import {
   shownColumns,
   yearHasSomething,
 } from './sameYearModel';
+import { useTimelineVariant } from '../TimelineVariant';
+import { rowTotal } from '../rowTotals';
 import { makeStyles } from '../../../theme/makeStyles';
 import { useLook } from '../../../theme/LookProvider';
 
@@ -293,7 +295,8 @@ function emptyCard(column) {
 }
 
 /** What a card says to a screen reader: whose it is, which year, and its own state. */
-function cardLabel(card, year) {
+// 094 T014: exported (only) so the New look's CompareRow reads cards exactly as today.
+export function cardLabel(card, year) {
   // 036 T030: whose it is, as the reader is told it everywhere else on this side -- "You, 2019,
   // 7 memories" for their own card, never their own recorded name read back at them.
   const parts = [card.label, String(year)];
@@ -505,6 +508,36 @@ const SameYearYears = forwardRef(function SameYearYears({
     }),
   })), [years, infos, width, cardYearText]);
 
+  // 094 T014: the New look draws each row through the variant; null (Classic) = today's tree.
+  // The row's total counts the shown (chosen, not dropped) people only, and none while any of
+  // them is loading or failed (FR-011, FR-012, `rowTotals.js`).
+  const variant = useTimelineVariant();
+  const statuses = useMemo(() => infos.map((info) => info.status), [infos]);
+  // The line's key is the window's people, not who is chosen: leaving a person out keeps the
+  // mark, a different line or different people shown clears it (FR-015).
+  const lineKey = useMemo(
+    () => (Array.isArray(columns) ? columns.slice(0, width) : [])
+      .map((who) => who?.personId ?? '')
+      .join('|'),
+    [columns, width],
+  );
+  const lineReady = readerStatus === SameYearStatus.READY;
+  const syncLine = variant?.syncLine;
+  useEffect(() => {
+    if (lineReady && syncLine) syncLine('sameYear', lineKey);
+  }, [lineReady, syncLine, lineKey]);
+  const markOpened = variant?.markOpened;
+  const openAndMark = useCallback((year) => {
+    markOpened?.('sameYear', year);
+    onOpenYear?.(year);
+  }, [markOpened, onOpenYear]);
+  const openCardAndMark = useCallback((year, column) => {
+    markOpened?.('sameYear', year);
+    onOpenCard?.(year, column);
+  }, [markOpened, onOpenCard]);
+  const chosenYear = variant ? variant.lastOpened('sameYear') : null;
+  const VariantRow = variant?.CompareRow;
+
   const anyFailed = reads.some((read) => read?.status === SameYearStatus.FAILED);
 
   const failure = (
@@ -534,7 +567,22 @@ const SameYearYears = forwardRef(function SameYearYears({
         ref={ref}
         data={rows}
         keyExtractor={(row) => String(row.year)}
-        renderItem={({ item, index }) => (
+        extraData={chosenYear}
+        renderItem={({ item, index }) => (VariantRow ? (
+          <VariantRow
+            mode="sameYear"
+            period={item.year}
+            cards={item.cards}
+            total={rowTotal(item.cards, { statuses, readerPending: false })}
+            chosen={chosenYear === item.year}
+            labelFor={cardLabel}
+            onOpen={openAndMark}
+            onOpenCard={openCardAndMark}
+            onRetryPerson={onRetryPerson}
+            isFirst={index === 0}
+            isLast={index === rows.length - 1}
+          />
+        ) : (
           <SameYearRow
             year={item.year}
             // The row's place in the list, newest first -- what the year circle's colour comes
@@ -545,7 +593,7 @@ const SameYearYears = forwardRef(function SameYearYears({
             onOpenCard={onOpenCard}
             onRetryPerson={onRetryPerson}
           />
-        )}
+        ))}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}

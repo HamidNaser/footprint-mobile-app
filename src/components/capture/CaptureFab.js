@@ -26,8 +26,11 @@ const BOTTOM_OFFSET = 20;
  * height here and float the "+" a full tab-bar height too high, growing with the device's
  * bottom safe-area inset. A plain constant is what's correct once the FAB lives inside the
  * scene -- the same one every other FAB in this app already uses.
+ *
+ * 084 T015: optional `color`, passed to `SimpleFAB`'s `primaryColor` (New Journal draws the "+"
+ * in the frame's strong colour). Without it the button is exactly as before.
  */
-export default function CaptureFab() {
+export default function CaptureFab({ color } = {}) {
   const navigation = useNavigation();
 
   return (
@@ -36,6 +39,7 @@ export default function CaptureFab() {
       icon="add"
       onPress={() => navigation.navigate('Capture', { mode: 'new' })}
       bottomOffset={BOTTOM_OFFSET}
+      primaryColor={color}
     />
   );
 }

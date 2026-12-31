@@ -130,6 +130,57 @@ The journal is personal by nature. Every entry belongs to the user. They choose 
 └─────────────────────────────────────────┘
 ```
 
+### Real device location, since 098 (FR-001, FR-003, FR-006, FR-016)
+
+The box above shows "📍 Add location" as something you tap; since **098 (`Trip locations:
+phone`)** the phone also captures where an entry was written on its own, with no tap needed:
+
+- **Ask once, ever.** The first time any new entry is opened (the compose modal above, and
+  `CaptureScreen`'s own capture flow), the phone's own system permission box is shown once,
+  carrying the app's explanation: "Save where you are with each entry. Many features, like your
+  trips and your Timeline, work best with it. You choose who sees it." The app never shows a
+  card, banner or pop-up of its own for this, and never asks a second time after any answer,
+  allowed or refused (`services/LocationAskState.js`, `askOnce()`).
+- **A Settings row, on by default.** "Save where you are with each entry" (Location Privacy
+  section of Settings) is how capture and the asking are turned off; turning it off never removes
+  a place already saved, and turning it back on asks the phone's box again only if it was never
+  asked before. If the phone's permission was refused, the row says so and points to the phone's
+  own Settings to allow it — it does not ask again itself.
+- **`capturedAt`.** Every place a text, voice, video or photo entry carries also carries
+  `capturedAt`, the date and time the position was *taken*, not when the entry was typed or
+  saved (`services/CaptureLocation.js`, `stampLocation()`). A photo's own place, and any place the
+  person picked by hand, are never replaced by this. The phone no longer looks up a place name
+  itself when an entry is captured — that lookup (`reverseGeocode`) was removed from this path;
+  the server works the name out itself on a later read (FR-016).
+
+### A guessed place, shown only to the entry's own author (098, US3, FR-007 to FR-010)
+
+When the server has worked out a place for an entry that was never given one — a "guess" — the
+entry's own author, and only the author, sees it on the entry's Place row: "Near Chicago, IL ·
+guess", with three icons directly on the row (confirm, change, remove) and, underneath, a line
+saying where the guess came from ("Placed from another of your entries, written about 1 h 20 min
+apart." -- added after the build, question 098-Q1) and a line saying only they see it. No menu, no pop-up. Confirm turns the guess into a real place; change
+opens the existing full-page place picker (Done saves it as a real place, Cancel keeps the
+guess); remove clears the place and the guess never comes back for that entry. Nobody else
+viewing the same entry ever sees a guess or any mention of one (FR-010).
+
+`LocationGuessRow` (`src/components/journal/LocationGuessRow.js`) is the row itself. **In the
+real app it is reachable only from `CaptureScreen`'s edit-mode Place row** — the screen opened by
+editing an existing memory — not from the compose modal. The row was first wired into the compose
+modal's own edit path, but no screen in the app actually opens that modal against an existing
+entry (`JournalScreen.js` always opens it for a brand-new entry, with no `entry` prop), so that
+first wiring was dead code nobody could ever reach. 098's whole-branch review caught this and
+re-wired the same component and the same three actions (`confirmLocationGuess`/
+`removeLocationGuess` in `api/JournalApi.js`, and the ordinary place-update path for "change")
+into `CaptureScreen.js` instead, which is where editing a memory actually happens. The original
+wiring into the compose modal was left in place alongside it at first, but the final whole-branch
+review removed it outright (`JournalComposeModal.js`'s `entry?.locationGuess`-gated render block
+and its `handleGuessConfirm`/`handleGuessChange`/`handleGuessRemove`/`handleGuessLocationSelected`
+handlers, along with the tests that only existed to cover it): it was not just unreachable, it was
+a second, behaviourally different implementation of the same three actions (it committed
+immediately rather than deferring to the screen's own Save) and so a maintenance trap waiting to
+diverge from the real one. `CaptureScreen.js` is now the single home for the feature.
+
 ### Visibility Picker (when tapping visibility row)
 
 ```
@@ -286,6 +337,7 @@ JournalEntry: {
     placeId: string | null,       // Links to Places
     name: string,
     coordinates: { lat, lng } | null,
+    capturedAt: string | null,    // 098: ISO 8601, when the position was taken, not when the entry was saved
   } | null,
   
   // Visibility
@@ -342,6 +394,13 @@ JournalEntry: {
   }],
 }
 ```
+
+**Real capture note (098):** `location.capturedAt` is sent for the entry and for each media
+block on create, update and sync (`api/JournalApi.js`'s `_formatEntryForApi`, `sync/SyncEngine.js`)
+— it is the only location fact the phone computes itself; no place name is ever looked up on the
+phone. `locationGuess`, the author-only guessed place described above, is never part of this
+stored shape at all: the server computes it and sends it on a read, the phone never stores it
+locally (see "A guessed place, shown only to the entry's own author" above).
 
 ---
 

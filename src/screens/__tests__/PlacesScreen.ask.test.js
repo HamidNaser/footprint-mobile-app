@@ -23,10 +23,15 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-jest.mock('../../api/PlacesApi', () => ({
-  getPlaces: jest.fn(),
-  getPlace: jest.fn(),
-}));
+// 077: the screen reads places and pictures in one call; here it answers with whatever getPlaces does.
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn();
+  return {
+    getPlaces,
+    getPlace: jest.fn(),
+    getPlacesWithPictures: jest.fn(async () => ({ places: await getPlaces(), pictures: [] })),
+  };
+});
 
 // 053 T010: the Hub's own pending questions -- not this test's concern, kept empty and settled.
 jest.mock('../../services/MemoryQuestionsService', () => ({
@@ -131,9 +136,7 @@ describe('PlacesScreen: Ask for a memory (place header)', () => {
   it('opens the real picker about the place, with no memory in particular', async () => {
     const tree = await render();
 
-    act(() => {
-      pressable(tree, 'places-group-c:CA').props.onPress();
-    });
+    /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
     act(() => {
       pressable(tree, 'place-card-niagara').props.onPress();
     });
@@ -149,9 +152,7 @@ describe('PlacesScreen: Ask for a memory (place header)', () => {
   it('closing it clears it, with nothing else left showing', async () => {
     const tree = await render();
 
-    act(() => {
-      pressable(tree, 'places-group-c:CA').props.onPress();
-    });
+    /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
     act(() => {
       pressable(tree, 'place-card-niagara').props.onPress();
     });

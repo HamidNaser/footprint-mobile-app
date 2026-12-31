@@ -6,7 +6,7 @@
  * rotates mid-session, so it is taken from a ref and a rotation is no reason to re-read.
  * Connections that cannot be read mean no stars at all, never stars the server would refuse.
  *
- * Returns `starFor(userId, name, style)` -- a `StarButton`, or null for nobody / yourself / anyone
+ * Returns `starFor(userId, name, style, glyphStyle)` -- a `StarButton`, or null for nobody / yourself / anyone
  * outside family ∪ friends -- or `undefined` while connections are unknown or unreadable.
  */
 
@@ -38,7 +38,7 @@ export function useConnectionStars() {
     if (!connections) return undefined;
     const self = connections.self ?? user?.id;
     const starrable = new Set([...connections.family, ...connections.friends]);
-    return (userId, name, style) => {
+    return (userId, name, style, glyphStyle) => {
       if (!userId || userId === self || userId === user?.id) return null;
       if (!starrable.has(userId)) return null;
       return (
@@ -47,6 +47,7 @@ export function useConnectionStars() {
           onPress={() => toggle(userId)}
           name={name}
           style={style}
+          glyphStyle={glyphStyle}
         />
       );
     };

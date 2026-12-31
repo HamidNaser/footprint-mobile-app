@@ -7,7 +7,9 @@
  */
 
 import { ApiClient } from './ApiClient';
+import { adaptEventMemory } from '../data/eventsData';
 import { API_CONFIG, buildUrl, buildUrlWithQuery } from '../config/api.config';
+import { toDateKey, todayKey } from '../utils/journalDate';
 
 const EVENTS_PATH = '/events';
 
@@ -57,7 +59,7 @@ const toRequestBody = (form) => ({
   subtitle: form.subtitle || null,
   description: form.description || null,
   templateId: form.templateId || null,
-  date: form.date ? new Date(form.date).toISOString() : new Date().toISOString(),
+  date: form.date ? toDateKey(form.date) : todayKey(),
   location: {
     name: form.location?.name || null,
     address: form.location?.address || null,
@@ -123,6 +125,47 @@ export const EventsApi = {
   async markSeen(id) {
     const url = buildUrl(API_CONFIG.HUB_BASE_URL, `${EVENTS_PATH}/${encodeURIComponent(id)}/seen`);
     await ApiClient.post(url);
+    return true;
+  },
+
+  /**
+   * GET /api/v1/events/{id}/memories?limit=&cursor= (070) -> { total, items, nextCursor }; items are
+   * in the journal card shape. A 404 (not for you) or any other failure is thrown as it came.
+   */
+  async getEventMemories(id, { limit, cursor } = {}) {
+    const url = buildUrlWithQuery(
+      buildUrl(API_CONFIG.HUB_BASE_URL, `${EVENTS_PATH}/${encodeURIComponent(id)}/memories`),
+      { limit, cursor },
+    );
+    const data = await ApiClient.get(url);
+    return {
+      total: data?.total ?? 0,
+      items: (data?.items || []).map(adaptEventMemory),
+      nextCursor: data?.nextCursor ?? null,
+    };
+  },
+
+  /** POST /api/v1/events/{id}/memories (070) -> the ids added. All or nothing. */
+  async addEventMemories(id, { entryIds, audience = 'everyone_invited', chosenIds = [] }) {
+    const url = buildUrl(API_CONFIG.HUB_BASE_URL, `${EVENTS_PATH}/${encodeURIComponent(id)}/memories`);
+    const data = await ApiClient.post(url, { entryIds, audience, chosenIds });
+    return data?.added || [];
+  },
+
+  /** POST /api/v1/events/{id}/memories/preview (070) -> [{ entryId, newlySeeing, alreadyKept }]. Writes nothing. */
+  async previewEventMemories(id, { entryIds, audience = 'everyone_invited', chosenIds = [] }) {
+    const url = buildUrl(API_CONFIG.HUB_BASE_URL, `${EVENTS_PATH}/${encodeURIComponent(id)}/memories/preview`);
+    const data = await ApiClient.post(url, { entryIds, audience, chosenIds });
+    return data?.items || [];
+  },
+
+  /** DELETE /api/v1/events/{id}/memories/{entryId} (070) — the author only; the memory itself stays. */
+  async takeOffEventMemory(id, entryId) {
+    const url = buildUrl(
+      API_CONFIG.HUB_BASE_URL,
+      `${EVENTS_PATH}/${encodeURIComponent(id)}/memories/${encodeURIComponent(entryId)}`,
+    );
+    await ApiClient.delete(url);
     return true;
   },
 

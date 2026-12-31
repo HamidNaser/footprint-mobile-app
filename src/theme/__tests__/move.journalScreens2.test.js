@@ -110,6 +110,7 @@ import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, 
 import { palettes } from '../palettes';
 import StoryBacklogScreen from '../../screens/StoryBacklogScreen';
 import ImportScreen from '../../screens/ImportScreen';
+import { ImportRunProvider } from '../../context/ImportRunContext';
 import UndatedPhotosScreen from '../../screens/UndatedPhotosScreen';
 import InterviewModeScreen from '../../screens/InterviewModeScreen';
 
@@ -118,7 +119,8 @@ const nav = { goBack: () => {}, navigate: () => {}, setOptions: () => {}, addLis
 
 const CASES = {
   StoryBacklogScreen: () => <StoryBacklogScreen navigation={nav} />,
-  ImportScreen: () => <ImportScreen navigation={nav} />,
+  // 080 T045: the screen reads the run from ImportRunContext, mounted above it in App.js.
+  ImportScreen: () => <ImportRunProvider><ImportScreen navigation={nav} /></ImportRunProvider>,
   UndatedPhotosScreen: () => <UndatedPhotosScreen navigation={nav} route={{ params: {} }} />,
   InterviewModeScreen: () => <InterviewModeScreen />,
 };

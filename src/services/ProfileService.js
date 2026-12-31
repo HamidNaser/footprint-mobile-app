@@ -4,6 +4,7 @@
 
 import { API_CONFIG } from '../config/api.config';
 import { notifyWaitingChanged } from './waitingChanged';
+import { notifyFamilyChanged } from './familyChanged';
 
 const USERS_API_BASE_URL = API_CONFIG.HUB_BASE_URL; // Live AWS backend (see api.config.js)
 const API_VERSION = 'v1';
@@ -197,10 +198,12 @@ export const getFamilyInvitations = async (accessToken) => {
  * @param {Object} familyLink - { relatedUserIdentifier, relationship, customLabel, notes }
  */
 export const createFamilyLink = async (accessToken, familyLink) => {
-  return authFetch('/users/me/family', accessToken, {
+  const result = await authFetch('/users/me/family', accessToken, {
     method: 'POST',
     body: JSON.stringify(familyLink),
   });
+  notifyFamilyChanged(); // 072: no screen calls this yet (the add flow is RequestsService.sendFamily); kept consistent
+  return result;
 };
 
 /**
@@ -210,10 +213,12 @@ export const createFamilyLink = async (accessToken, familyLink) => {
  * @param {boolean} accept 
  */
 export const respondToFamilyInvitation = async (accessToken, invitationId, accept) => {
-  return authFetch(`/users/me/family/invitations/${invitationId}/respond`, accessToken, {
+  const result = await authFetch(`/users/me/family/invitations/${invitationId}/respond`, accessToken, {
     method: 'POST',
     body: JSON.stringify({ accept }),
   });
+  if (accept) notifyFamilyChanged(); // 072: the new relationship changes the tree on screen
+  return result;
 };
 
 /**
@@ -223,10 +228,12 @@ export const respondToFamilyInvitation = async (accessToken, invitationId, accep
  * @param {Object} updates - { relationship, customLabel, notes }
  */
 export const updateFamilyLink = async (accessToken, linkId, updates) => {
-  return authFetch(`/users/me/family/${linkId}`, accessToken, {
+  const result = await authFetch(`/users/me/family/${linkId}`, accessToken, {
     method: 'PATCH',
     body: JSON.stringify(updates),
   });
+  notifyFamilyChanged(); // 072: no screen calls this yet (words change through RequestsService.changeMyWord); kept consistent
+  return result;
 };
 
 /**
@@ -246,6 +253,7 @@ export const deleteFamilyLink = async (accessToken, linkId, reason) => {
     method: 'DELETE',
   });
   notifyWaitingChanged(); // 039 SC-006: a waiting word change on this link is gone too
+  notifyFamilyChanged(); // 072: the tree changes without anyone typing a relative
   return result;
 };
 

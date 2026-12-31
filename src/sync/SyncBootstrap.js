@@ -20,6 +20,12 @@ import { NetworkMonitor } from './NetworkMonitor';
 import { DatabaseService } from '../services/DatabaseService';
 import { SettingsService } from '../services/SettingsService';
 import * as CaptureDraftStore from '../services/CaptureDraftStore';
+// 073, final review C1: the account's journal look is per-account local state too, and it lives
+// in neither the database nor `SettingsService`'s keys -- it is a module singleton plus its own
+// AsyncStorage key. Both wipes below clear it; see `LookService.clear`.
+import { LookService } from '../services/LookService';
+import { ScreenStylesService } from '../services/ScreenStylesService';
+import { CoverColourService } from '../services/CoverColourService';
 
 let _started = false;
 /** Bumped by every stopSync; a start that sees it change stops (042-Q1 item 4). */
@@ -112,6 +118,15 @@ async function ensureFreshLocalStore(userId) {
     await DatabaseService.clearLocalData();
     // Drop the previous account's journal id + sync cursor as well.
     await SettingsService.clearSettings(true);
+    // And their journal look (073, final review C1). `clearSettings` does not reach it -- it is
+    // its own AsyncStorage key and its own in-memory singleton -- and a look left behind is read
+    // by the next person's Journal and, worse, saved back onto their account by the Journal look
+    // screen before their own read lands. `clear()` never throws, so it cannot strand a sign-in.
+    await LookService.clear();
+    // And their Places screen style (082): its own cache, same reasoning as the look.
+    await ScreenStylesService.clear();
+    // And their cover colour (084): the New screen frame is tinted by it, so it goes with the choice.
+    await CoverColourService.clear();
   }
   // Record the current owner of the local store -- only once it is really theirs.
   await SettingsService.setUserId(userId);
@@ -221,6 +236,13 @@ export async function teardownLocalData() {
   stopSync();
   await settleRunningSync();
   await clearLocalDrafts();
+  // The account's journal look (073, final review C1), before the database step below: that step
+  // can fail and return early (keeping the store owner on purpose), and the look must go either
+  // way -- it belongs to the account being signed out of, not to the phone. `clear()` guards
+  // itself and never throws, like every other step of a sign-out.
+  await LookService.clear();
+  await ScreenStylesService.clear(); // 082: the Places screen style belongs to the account too.
+  await CoverColourService.clear(); // 084: and so does the cover colour that tints the New frame.
   try {
     await DatabaseService.clearLocalData();
   } catch (error) {

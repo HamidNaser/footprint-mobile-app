@@ -25,10 +25,14 @@
  *    - Application type: iOS
  *    - Bundle ID: com.aqrava.footprint
  * 
- *    For Web (if using Expo web):
+ *    For Web (if using Expo web, and the phone version served at https://aqrava.com):
  *    - Application type: Web application
- *    - Authorized JavaScript origins: http://localhost:8081
- *    - Authorized redirect URIs: http://localhost:8081
+ *    - Authorized JavaScript origins: https://aqrava.com (and http://localhost:8081 for dev)
+ *    - Authorized redirect URIs: https://aqrava.com (and http://localhost:8081 for dev)
+ *    The web client needs https://aqrava.com as an origin AND a redirect before Google
+ *    sign-in works in the phone browser (feature 076, owner step O1). On web the redirect is
+ *    the page's own origin (see googleAuthConfig.redirectUri), so it follows wherever the page is
+ *    served from.
  */
 
 import { Platform } from 'react-native';
@@ -74,11 +78,21 @@ export const getGoogleClientId = () => {
 };
 
 // Export all client IDs for expo-auth-session
+// Feature 076: on web, `redirectUri` is the page's own origin (https://aqrava.com for the phone
+// version), so Google sends the person back to the page they signed in from. It is a getter so
+// it reads the page at use time. It is undefined on iOS, Android and Expo Go, which leaves
+// expo-auth-session's own redirect for them untouched.
 export const googleAuthConfig = {
   expoClientId: GOOGLE_CLIENT_IDS.expoClientId,
   iosClientId: GOOGLE_CLIENT_IDS.iosClientId,
   androidClientId: GOOGLE_CLIENT_IDS.androidClientId,
   webClientId: GOOGLE_CLIENT_IDS.webClientId,
+  get redirectUri() {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+      return window.location.origin;
+    }
+    return undefined;
+  },
 };
 
 // Google OAuth scopes

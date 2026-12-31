@@ -32,10 +32,10 @@ import { CameraCapture } from '../media/CameraCapture';
 import { MediaPicker, pickMedia, MediaPickerType } from '../media/MediaPicker';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 import { LocationPicker, LocationDisplay } from '../map/LocationPicker';
-import { geographyFromAddress } from '../../utils/locationGeography';
 import LocationService from '../../services/LocationService';
+import LocationAskState from '../../services/LocationAskState';
 import { buildContentBlocks } from '../../utils/journalBlocks';
-import { withLocation } from '../../services/CaptureLocation';
+import { withLocation, stampLocation } from '../../services/CaptureLocation';
 import {
   useSignedInToken,
   useOnline,
@@ -374,12 +374,43 @@ export const JournalComposeModal = ({
     }
   }, [visible, entry]);
 
-  // Silently seed a NEW entry with the device's current location as the default,
-  // but only when location permission is ALREADY granted (never prompts on open).
-  // This gives text/audio blocks and non-geotagged media a real coordinate; each
-  // photo/video still overrides with its own EXIF coordinate at save time.
+  // Silently seed a NEW entry with the device's current (or last-known) position as the
+  // default, but only when location permission is ALREADY granted (never prompts on open).
+  // This gives text/audio blocks and non-geotagged media a real coordinate; each photo/video
+  // still overrides with its own EXIF coordinate at save time.
+  //
+  // 098 T021 (FR-002, FR-004, FR-005, FR-016): `CaptureLocation.stampLocation()` replaces the
+  // old `getCurrentLocation` + `reverseGeocode` pair for the actual fetch. It never throws,
+  // never blocks longer than its own short fix timeout, and never looks up a place name -- the
+  // server works that out (FR-016) -- so `selectedLocation` is seeded from
+  // `{lat, lng, accuracy, capturedAt}` alone, with no `name`/city/region. A name-less location
+  // is already handled everywhere else this state is read (`blockLocation` in `handleSave`
+  // below simply carries `name: undefined` through, exactly as it does today when a manual pick
+  // has no name either).
+  //
+  // The `checkPermissions()` gate below is deliberately kept from the pre-T021 effect, not
+  // folded into `stampLocation()` itself: `stampLocation`'s own `LocationService
+  // .getCurrentLocation()` call falls back to the LIVE system permission box
+  // (`requestPermissions()`) whenever the native module's cached permission status is not
+  // `granted` -- which, unlike `LocationAskState.askOnce()`, is not a once-ever gate. Calling
+  // `stampLocation()` unconditionally here would mean this silent, no-button-pressed moment
+  // could itself trigger that box a second time (independently of `askOnce`'s own "ask once,
+  // ever" promise) on a fresh session, and on Android could even re-show it after an earlier
+  // non-permanent denial. Gating on a fresh `checkPermissions()` read first -- exactly as this
+  // effect always has -- keeps this effect "never prompts on open" true, and also leaves the
+  // native module's own cached `permissionStatus` at `granted` by the time `stampLocation()`
+  // reaches `getCurrentLocation()`, so that call never reaches its own fallback either.
   useEffect(() => {
     if (!visible || entry) return;
+
+    // 098 T015 (FR-001, Acceptance Scenario 1/5): ask the phone's own permission box once, as
+    // this new entry opens -- never for an entry being edited, since this effect already
+    // returned above for that case. `askOnce` is itself the once-ever gate (already asked, the
+    // Settings switch off, or the system permission already settled all resolve to a no-op
+    // inside it), so nothing here needs to re-check any of that, and nothing here renders a
+    // card, banner or modal of the app's own for it.
+    void LocationAskState.askOnce(true);
+
     let cancelled = false;
 
     (async () => {
@@ -387,23 +418,21 @@ export const JournalComposeModal = ({
         const { foreground } = await LocationService.checkPermissions();
         if (cancelled || foreground !== 'granted') return;
 
-        const fix = await LocationService.getCurrentLocation();
+        const fix = await stampLocation();
         if (cancelled || !fix) return;
 
-        let name;
-        let geography = {};
-        try {
-          const addr = await LocationService.reverseGeocode(fix.latitude, fix.longitude);
-          name = addr?.formattedAddress;
-          geography = geographyFromAddress(addr);
-        } catch {
-          // Name is best-effort; a coordinate alone still drops a pin.
-        }
-        if (cancelled) return;
-
-        // Never override a location the user has already picked manually.
-        setSelectedLocation(prev => prev || { lat: fix.latitude, lng: fix.longitude, name, ...geography });
+        // Never override a location the user has already picked manually (Acceptance
+        // Scenario 4), and never override a location a prior resolution of this same effect
+        // already set (Strict Mode / re-run safety).
+        setSelectedLocation(prev => prev || {
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracy: fix.accuracy,
+          capturedAt: fix.capturedAt,
+        });
       } catch (error) {
+        // `stampLocation` itself never throws (it fails closed to null), but a caller must
+        // not depend on that forever -- a coordinate is always best-effort here.
         console.log('[JournalCompose] Auto location capture skipped:', error?.message);
       }
     })();
@@ -442,6 +471,13 @@ export const JournalComposeModal = ({
             lat: selectedLocation.lat,
             lng: selectedLocation.lng,
             name: selectedLocation.name,
+            // 098 (plan.md Design 3, contracts/phone-contract.md): the stamp's own accuracy
+            // and capture instant, carried through to each block's place exactly as the
+            // entry's own `location` already carries them (`handleSave`'s payload below) --
+            // undefined and dropped on the wire for a manually-picked or edited place that
+            // never had either.
+            accuracy: selectedLocation.accuracy,
+            capturedAt: selectedLocation.capturedAt,
             // The device's own place names, exactly as it gave them (030): the Hub keeps
             // them as `reported` on each block location too.
             city: selectedLocation.city,
@@ -755,6 +791,7 @@ export const JournalComposeModal = ({
                 </View>
               </View>
             )}
+
           </ScrollView>
 
           {/* Bottom toolbar */}

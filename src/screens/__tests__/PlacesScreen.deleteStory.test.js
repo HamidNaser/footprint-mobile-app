@@ -28,10 +28,15 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-jest.mock('../../api/PlacesApi', () => ({
-  getPlaces: jest.fn(),
-  getPlace: jest.fn(),
-}));
+// 077: the screen reads places and pictures in one call; here it answers with whatever getPlaces does.
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn();
+  return {
+    getPlaces,
+    getPlace: jest.fn(),
+    getPlacesWithPictures: jest.fn(async () => ({ places: await getPlaces(), pictures: [] })),
+  };
+});
 
 jest.mock('../../services/MemoryQuestionsService', () => ({
   getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
@@ -149,11 +154,16 @@ describe('PlacesScreen: reloading the place after a story is deleted', () => {
   it('calls getPlace again once MemoryDetailModal reports onDeleted', async () => {
     const tree = await render();
 
-    act(() => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+    /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
+    /* 079 (FR-006): only the selected place shows its years -- select Niagara first, then close its sheet. */
+    act(() => { pressable(tree, 'place-card-niagara').props.onPress(); });
+    await flush();
+    act(() => { tree.root.findAll((n) => n.props?.presentationStyle === 'pageSheet' && n.props?.visible && typeof n.props?.onRequestClose === 'function')[0]?.props.onRequestClose(); });
     act(() => { pressable(tree, 'place-year-niagara-2019').props.onPress(); });
     await flush();
 
-    expect(getPlace).toHaveBeenCalledTimes(1);
+    // Selecting the place and then its year each load it once (079: the year needs the place selected).
+    expect(getPlace).toHaveBeenCalledTimes(2);
 
     // Open the memory reader, same as a real tap on the card -- found by its own props rather
     // than a testID MemoryCard does not carry on every one of its touchables, or a type match:
@@ -180,7 +190,7 @@ describe('PlacesScreen: reloading the place after a story is deleted', () => {
     await act(async () => { modals[0].props.onDeleted('e1'); });
     await flush();
 
-    expect(getPlace).toHaveBeenCalledTimes(2);
+    expect(getPlace).toHaveBeenCalledTimes(3);
     expect(getPlace).toHaveBeenLastCalledWith('niagara');
   });
 });

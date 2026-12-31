@@ -14,8 +14,8 @@
         "NSCameraUsageDescription": "FootPrint needs camera access to capture photos for your memories.",
         "NSPhotoLibraryUsageDescription": "FootPrint needs photo library access to save and share your memories.",
         "NSMicrophoneUsageDescription": "FootPrint needs microphone access to record voice notes for your memories.",
-        "NSLocationWhenInUseUsageDescription": "FootPrint uses your location to tag your memories and to check whether a local privacy rule applies. It does not keep your location for that check.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "FootPrint uses your location to tag your memories and to check whether a local privacy rule applies. It does not keep your location for that check.",
+        "NSLocationWhenInUseUsageDescription": "Save where you are with each entry. Many features, like your trips and your Timeline, work best with it. You choose who sees it. FootPrint also uses your location to check whether a local privacy rule applies, and does not keep it for that check.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Save where you are with each entry. Many features, like your trips and your Timeline, work best with it. You choose who sees it. FootPrint also uses your location to check whether a local privacy rule applies, and does not keep it for that check.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -35,7 +35,8 @@
     },
     "web": {
       "favicon": "./assets/favicon.png",
-      "bundler": "metro"
+      "bundler": "metro",
+      "output": "single"
     },
     "extra": {
       "eas": {
@@ -53,6 +54,7 @@
       "expo-sqlite",
       "expo-web-browser",
       "expo-font",
+      "expo-secure-store",
       "@react-native-community/datetimepicker",
       "expo-status-bar",
       [
@@ -72,7 +74,16 @@
         }
       ],
       "expo-video",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-media-library",
+        {
+          "granularPermissions": ["photo"],
+          "isAccessMediaLocationEnabled": true,
+          "photosPermission": "FootPrint needs photo library access to save and share your memories.",
+          "savePhotosPermission": "FootPrint needs photo library access to save and share your memories."
+        }
+      ]
     ]
   }
 }

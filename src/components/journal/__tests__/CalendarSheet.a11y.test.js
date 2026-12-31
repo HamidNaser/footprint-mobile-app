@@ -352,3 +352,37 @@ describe('nothing here prevents the largest text size from working (FR-014, SC-0
     });
   });
 });
+
+describe('the All time view names itself (102 T017)', () => {
+  it('is a button spoken "All time", never selected', async () => {
+    const tree = await mount({ allowAll: true });
+    const tab = control(tree, 'calendar-view-all');
+    expect(tab.props.accessibilityRole).toBe('button');
+    expect(tab.props.accessibilityLabel).toBe('All time');
+    expect(tab.props.accessibilityState.selected).toBe(false);
+  });
+
+  // 102 T024 (FR-021): the view tabs are about 31 high (14 text, 7 above and below); on the New
+  // Journal's sheet a slop above and below takes each to 44. Classic's are untouched.
+  it('with allowAll every view tab reaches 44 high (102 T024)', async () => {
+    const tree = await mount({ allowAll: true });
+    ['date', 'month', 'year', 'all'].forEach((view) => {
+      const tab = control(tree, `calendar-view-${view}`);
+      if (!tab) return;
+      const { top = 0, bottom = 0 } = tab.props.hitSlop || {};
+      expect(31 + top + bottom).toBeGreaterThanOrEqual(44);
+    });
+    expect(control(tree, 'calendar-view-all')).toBeDefined();
+  });
+
+  it('without allowAll the view tabs are today\'s: no slop (102 T024)', async () => {
+    const tree = await mount({});
+    expect(control(tree, 'calendar-view-date').props.hitSlop).toBeUndefined();
+  });
+
+  it('the other three keep their "… view" names', async () => {
+    const tree = await mount({ allowAll: true });
+    expect(control(tree, 'calendar-view-date').props.accessibilityLabel).toBe('Date view');
+    expect(control(tree, 'calendar-view-year').props.accessibilityLabel).toBe('Year view');
+  });
+});

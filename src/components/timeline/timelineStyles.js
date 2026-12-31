@@ -23,6 +23,7 @@
  */
 
 import { makeStyles } from '../../theme/makeStyles';
+import { useTimelineVariant } from './TimelineVariant';
 
 const useStyles = makeStyles((p) => ({
   travelHeading: {
@@ -37,9 +38,13 @@ const useStyles = makeStyles((p) => ({
   },
 }));
 
-/** The heading above a list of years, on either side of the tab, in the colours of the current look. */
+/** The heading above a list of years, on either side of the tab, in the colours of the current look.
+ * 094 T010 (FR-010, FR-023): the Timeline variant's `headingStyle` when it supplies one (New);
+ * today's style otherwise (Classic). Both hooks are always called, so the order never changes. */
 export function useTravelHeadingStyle() {
-  return useStyles().travelHeading;
+  const today = useStyles().travelHeading;
+  const variant = useTimelineVariant();
+  return variant?.headingStyle || today;
 }
 
 export default { useTravelHeadingStyle };

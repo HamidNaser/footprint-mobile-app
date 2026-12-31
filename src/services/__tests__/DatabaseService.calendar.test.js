@@ -15,11 +15,11 @@
  * running production's own `CREATE TABLE` statements (the pattern of
  * `entryDatePrecision.journey.test.js`), so the `substr(date, 1, 10)` comparison, the
  * `GROUP BY` and the `ORDER BY` are executed by a real SQL engine rather than honoured by a
- * fake. The second backend is the **real web shim**, `src/database/index.web.js`, unmodified:
- * it understands `journal_id = ?` and nothing else -- no range, no grouping, no ordering, not
- * even `deleted_at IS NULL` -- which is the whole reason the web build computes the index and
- * the range in JS, and the reason a test that only ever ran against SQLite would prove nothing
- * about it.
+ * fake. The second backend is the **real web shim**, `src/database/index.web.js`, unmodified.
+ * It once understood `journal_id = ?` and nothing else -- which is why the web build computes
+ * the index and the range in JS -- and since 076's review it runs the app's own statements
+ * (`src/database/webSql.js`). The JS path stays, and a test that only ever ran against SQLite
+ * would still prove nothing about it.
  * </p>
  *
  * <p>
@@ -553,18 +553,18 @@ describe('the web build answers exactly as the SQL does (research R2, F4)', () =
     expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(100);
   });
 
-  it('leaves out a deleted memory, which the shim\'s own SQL cannot', async () => {
+  it('leaves out a deleted memory on the web, in the shim\'s SQL and in the JS guard', async () => {
     await useBackend('web');
     await seedFixture();
 
-    // The shim understands `journal_id = ?` and nothing else: `deleted_at IS NULL` reaches it
-    // and is ignored, so on web the deleted row is in the rows handed back and has to be
-    // dropped in JS. Without that, a deleted memory returns to the month list.
+    // The shim used to understand `journal_id = ?` and nothing else, so the deleted row came
+    // back and had to be dropped in JS. Since 076's review it runs the WHERE as written
+    // (src/database/webSql.js); the JS filter stays as a second guard, and both leave it out.
     const db = await DatabaseService.getDb();
     const raw = await db.getAllAsync(
       'SELECT * FROM journal_entries WHERE journal_id = ? AND deleted_at IS NULL', [JOURNAL]
     );
-    expect(raw.map((r) => r.local_id)).toContain('e-deleted');
+    expect(raw.map((r) => r.local_id)).not.toContain('e-deleted');
 
     const month = await DatabaseService.getEntriesInRange(
       JOURNAL, '2026-03-01', '2026-03-31', null, 'ASC'

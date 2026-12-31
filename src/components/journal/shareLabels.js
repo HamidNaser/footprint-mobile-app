@@ -44,3 +44,9 @@ export function peopleCountLabel(entry) {
   if (n === 0) return null;
   return n === 1 ? '1 person' : `${n} people`;
 }
+
+/**
+ * A memory shared with anyone on the internet (071 FR-020), the server's `public` visibility.
+ * The phone only ever *shows* it: it is not a choice anywhere, so no sheet lists it.
+ */
+export const PUBLIC_AUDIENCE = { icon: 'globe', label: 'Public' };

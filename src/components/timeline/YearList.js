@@ -78,7 +78,7 @@
  * </p>
  */
 
-import React, { forwardRef, useMemo } from 'react';
+import React, { forwardRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -94,6 +94,7 @@ import YearCard, {
   YEAR_LIST_SIDE_PADDING,
 } from './YearCard';
 import { TimelineLoadStatus } from './useTimelineData';
+import { useTimelineVariant } from './TimelineVariant';
 import {
   TIMELINE_YEARS_EMPTY_TEXT,
   TIMELINE_YEARS_LOAD_ERROR_TEXT,
@@ -163,6 +164,10 @@ const YearList = forwardRef(function YearList({
   status = TimelineLoadStatus.LOADING,
   years,
   person,
+  // 094-Q1 (FR-015): the generation line's switch choices (`chain.path`); optional. Any change
+  // to it, like a different person, clears the New look's Generations mark. `null` means the
+  // line is not loaded yet: nothing is synced, so its first arrival is not taken as a change.
+  line,
   error, // eslint-disable-line no-unused-vars -- accepted for callers that want the shape symmetric with the hook; not yet rendered (no per-error detail text drafted for this screen).
   onRetry,
   onSelectYear,
@@ -178,6 +183,28 @@ const YearList = forwardRef(function YearList({
     () => (person ? { name: person.name, avatar: person.avatar } : null),
     [person],
   );
+
+  // 094 T008: the New look draws each row through the variant; null (Classic) = today's tree.
+  const variant = useTimelineVariant();
+  // The person whose years are shown: every lifeline person, the reader included, has a personId.
+  const lineKey = person?.personId == null || line === null
+    ? null
+    : `${person.personId}|${Array.isArray(line) ? line.join(',') : ''}`;
+  const ready = status === TimelineLoadStatus.READY;
+  const syncLine = variant?.syncLine;
+  useEffect(() => {
+    if (ready && syncLine) syncLine('generations', lineKey);
+  }, [ready, syncLine, lineKey]);
+  const markOpened = variant?.markOpened;
+  const selectAndMark = useCallback(
+    (year) => {
+      markOpened?.('generations', year);
+      onSelectYear?.(year);
+    },
+    [markOpened, onSelectYear],
+  );
+  const chosenYear = variant ? variant.lastOpened('generations') : null;
+  const VariantRow = variant?.GenerationRow;
 
   if (status === TimelineLoadStatus.FAILED) {
     return (
@@ -218,11 +245,22 @@ const YearList = forwardRef(function YearList({
       ref={ref}
       data={rows}
       keyExtractor={(row) => String(row.year)}
-      renderItem={({ item, index }) => (
+      extraData={chosenYear}
+      renderItem={({ item, index }) =>
+        VariantRow ? (
+          <VariantRow
+            row={item}
+            chosen={chosenYear === item.year}
+            onSelectYear={selectAndMark}
+            isFirst={index === 0}
+            isLast={index === rows.length - 1}
+          />
+        ) : (
         // `index` is the row's place in the list, newest first -- which is what the year
         // circle takes its colour from (FR-034, "in several circle colours as pictured").
         <YearRow row={item} position={index} face={face} onSelectYear={onSelectYear} />
-      )}
+        )
+      }
       contentContainerStyle={styles.list}
       showsVerticalScrollIndicator={false}
       onScroll={onScroll}

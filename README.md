@@ -68,6 +68,20 @@ npx expo start --android  # Android Emulator
 
 **Testing on device:** Download "Expo Go" app, scan the QR code.
 
+### The phone version in a browser
+
+The same app also runs in a phone's web browser.
+
+```bash
+npm run build:web        # builds the site into dist/
+npx expo start --web     # run it live in the browser
+npx serve dist           # or serve the built site as it will be shipped
+```
+
+Deploying it is manual: the owner runs the `deploy-web.yml` workflow from the Actions tab and types
+`deploy`. Nothing deploys by itself. What the browser can and cannot do, and how to check it, is in
+[docs/BROWSER-ABILITIES.md](docs/BROWSER-ABILITIES.md).
+
 ---
 
 ## ✅ Current Status
