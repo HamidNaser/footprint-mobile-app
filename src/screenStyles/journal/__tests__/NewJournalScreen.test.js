@@ -876,6 +876,16 @@ describe('entry cards: the side inset', () => {
     expect(style.paddingTop).toBe(8);
   });
 
+  // 102 T022 (FR-018): with the New bottom bar the last memory's controls stay reachable -- the
+  // feed's bottom padding is at least the New bar's height plus the + button (56) and its gap.
+  it('leaves room below the last memory for the New bar and the + button with newLook', async () => {
+    const { NEW_TAB_BAR_HEIGHT } = require('../../frame/newTabBarSize');
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(makeLook());
+    const style = StyleSheet.flatten(feedList(tree).props.contentContainerStyle);
+    expect(style.paddingBottom).toBeGreaterThanOrEqual(NEW_TAB_BAR_HEIGHT + 56);
+  });
+
   it('is none without newLook', async () => {
     mockDayEntries = [photoOnly('p-1')];
     const { tree } = await render(undefined);

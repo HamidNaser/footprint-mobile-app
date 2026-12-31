@@ -155,7 +155,8 @@ describe('088 T020: Invite from Family, real navigators', () => {
     await settle();
   }
 
-  const tabBar = () => tree.root.findByType(require('@react-navigation/bottom-tabs').BottomTabBar);
+  const tabBar = () => tree.root.findAll((n) => n.type === require('@react-navigation/bottom-tabs').BottomTabBar
+    || n.type === require('../../frame/NewTabBar').NewTabBar)[0]; // 102 T022: the New bar on a New screen
   const focusedTab = () => { const { state } = tabBar().props; return state.routes[state.index].name; };
   const familyRoutes = () => {
     const family = tabBar().props.state.routes.find((r) => r.name === 'Family');

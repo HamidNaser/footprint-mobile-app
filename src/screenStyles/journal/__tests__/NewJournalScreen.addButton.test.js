@@ -101,8 +101,11 @@ describe('New Journal: the add button on both tabs', () => {
     const { getStoryBacklog } = require('../../../api/StoryBacklogApi');
     await act(async () => { tree = create(React.createElement(AppNavigator)); });
     const { BottomTabBar } = require('@react-navigation/bottom-tabs');
+    // 102 T022: on the New Journal the bar is the New one (`NewTabBar`, same props).
+    const { NewTabBar } = require('../../frame/NewTabBar');
+    const bar = () => tree.root.findAll((n) => n.type === BottomTabBar || n.type === NewTabBar)[0];
     const go = async (name) => {
-      await act(async () => { tree.root.findByType(BottomTabBar).props.navigation.navigate(name); });
+      await act(async () => { bar().props.navigation.navigate(name); });
       await act(async () => { await Promise.resolve(); });
     };
     const before = getStoryBacklog.mock.calls.length; // other New screens may read it too (none are New here)
@@ -122,7 +125,7 @@ describe('New Journal: the add button on both tabs', () => {
     expect(getStoryBacklog.mock.calls.length - before).toBe(3);
 
     // Coming back from the writing page (a screen over the tabs) is a return too.
-    const tabNav = () => tree.root.findByType(BottomTabBar).props.navigation;
+    const tabNav = () => bar().props.navigation;
     await act(async () => { tabNav().navigate('Capture', { writeReturnTo: 'Journal' }); });
     const capture = tree.root.findAll((n) => n.type && n.type.displayName === 'capture/CaptureScreen')[0];
     await act(async () => { capture.props.navigation.goBack(); });

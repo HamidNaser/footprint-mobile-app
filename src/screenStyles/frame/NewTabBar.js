@@ -28,9 +28,10 @@ import { BottomTabBarHeightCallbackContext } from '@react-navigation/bottom-tabs
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 
 import { useFrameColours } from './useFrameColours';
+import { NEW_TAB_BAR_HEIGHT } from './newTabBarSize';
 
 /** The bar's height above the bottom safe area. */
-export const NEW_TAB_BAR_HEIGHT = 56;
+export { NEW_TAB_BAR_HEIGHT };
 
 // Today's outlined icons, used on every tab (the chosen one too).
 const ICONS = {

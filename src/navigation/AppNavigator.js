@@ -2,7 +2,7 @@ import React, {
   useMemo, useState, useEffect, useRef,
 } from 'react';
 import { DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { BottomTabBar, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
@@ -77,6 +77,7 @@ import { withScreenStyle } from '../screenStyles/withScreenStyle';
 import { useScreenStyle } from '../screenStyles/useScreenStyle';
 import { getNewScreen } from '../screenStyles/registry';
 import { useFrameColours } from '../screenStyles/frame/useFrameColours';
+import { NewTabBar } from '../screenStyles/frame/NewTabBar';
 
 // Auth context
 import { useAuth } from '../context/AuthContext';
@@ -212,10 +213,35 @@ const TimelineTab = withCaptureFab(withScreenStyle('timeline', TimelineScreen), 
 // The root Events page (opened from every calendar button), Classic or New.
 const EventsRoot = withScreenStyle('events', EventsScreen);
 
+/**
+ * 102 T022 (US5, FR-020, research R11): the screen-style id each tab shows. Places has no New
+ * style, so it keeps today's bar.
+ */
+const TAB_SCREEN_IDS = Object.freeze({
+  Home: 'home', Journal: 'journal', Family: 'family', Friends: 'friends', Timeline: 'timeline',
+});
+
+/**
+ * 102 T022: the bottom bar follows the open screen's own style. `NewTabBar` when the focused tab's
+ * screen is New; otherwise React Navigation's default `BottomTabBar` with today's options (exactly
+ * what the navigator drew without a `tabBar`), also while the style is still being read (null).
+ * Like `StyledCaptureFab`, it only reads the choice the screen itself fetches on focus.
+ */
+function ScreenStyledTabBar(props) {
+  const { state } = props;
+  const focused = state.routes[state.index];
+  const style = useScreenStyle(TAB_SCREEN_IDS[focused?.name] ?? null, { fetch: false });
+  if (style === 'new') return <NewTabBar {...props} />;
+  return <BottomTabBar {...props} />;
+}
+
+const renderTabBar = (props) => <ScreenStyledTabBar {...props} />;
+
 function MainTabs() {
   const { palette } = useLook();
   return (
     <Tab.Navigator
+      tabBar={renderTabBar}
       screenOptions={({ route }) => ({
         tabBarIcon: ({ focused, color, size }) => {
           let iconName;

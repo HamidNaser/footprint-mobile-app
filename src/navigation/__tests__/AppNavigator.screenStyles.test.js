@@ -101,9 +101,11 @@ describe('084: navigators hold New screens and their pages', () => {
     return tree;
   }
 
+  // 102 T022: on a New screen the bar is the New one (`NewTabBar`, same props and tab items).
   const tabBar = () => {
     const { BottomTabBar } = require('@react-navigation/bottom-tabs');
-    return tree.root.findByType(BottomTabBar);
+    const { NewTabBar } = require('../../screenStyles/frame/NewTabBar');
+    return tree.root.findAll((n) => n.type === BottomTabBar || n.type === NewTabBar)[0];
   };
   const focusedTab = () => {
     const { state } = tabBar().props;
