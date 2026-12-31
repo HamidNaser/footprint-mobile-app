@@ -157,9 +157,17 @@ describe('newTimelinePalette', () => {
     }
   });
 
+  it('103 T003: takes the look alone; a second argument changes nothing', () => {
+    ['white', 'dark'].forEach((look) => {
+      expect(newTimelinePalette(look)).toBe(newTimelinePalette(look, '#5a3a26'));
+      expect(newTimelinePalette(look, '#0066ad')).toBe(newTimelinePalette(look));
+      expect(newTimelinePalette(look).primaryText).toBe(screenStyleColours(look).te.chosenEdge);
+      expect(newTimelinePalette(look).timelinePage).toBe(screenStyleColours(look).page);
+    });
+  });
+
   it('is one stable object per look and cover colour', () => {
     expect(newTimelinePalette('white', '#5a3a26')).toBe(newTimelinePalette('white', '#5a3a26'));
-    expect(newTimelinePalette('white', '#5a3a26')).not.toBe(newTimelinePalette('white', '#0066ad'));
     expect(newTimelinePalette('white', '#5a3a26')).not.toBe(newTimelinePalette('dark', '#5a3a26'));
     expect(newTimelinePalette('white', '#5a3a26')).not.toBe(palettes.white);
   });

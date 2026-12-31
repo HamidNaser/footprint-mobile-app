@@ -11,6 +11,7 @@ import renderer, { act } from 'react-test-renderer';
 import { Circle, Path, Rect } from 'react-native-svg';
 
 import { screenStyleColours } from '../../../theme/screenStyleColours';
+import { contrastRatio } from '../../../theme/journalLook';
 
 let mockLook = 'white';
 const mockCover = '#0066ad';
@@ -28,7 +29,7 @@ const mount = (el) => { let t; act(() => { t = renderer.create(el); }); return t
 const styleOf = (node) => StyleSheet.flatten(node.props.style) || {};
 const hosts = (t, id) => t.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
 const one = (t, id) => { const found = hosts(t, id); expect(found).toHaveLength(1); return found[0]; };
-const te = () => screenStyleColours(mockLook, mockCover).te;
+const te = () => screenStyleColours(mockLook).te;
 // The drawn shapes of an icon (the svg elements as the icon wrote them).
 const shapes = (t) => t.root.findAll((n) => n.type === Path || n.type === Rect || n.type === Circle);
 const textOf = (node) => node.findAll((n) => n.type === Text).map((n) => [].concat(n.props.children).join('')).join('|');
@@ -118,11 +119,18 @@ describe('RailRow', () => {
     expect(card.shadowColor).toBe(te().shadow.shadowColor);
     expect(hosts(t, 'frame-gradient')).toHaveLength(1);
     expect(styleOf(one(t, 'timeline-rail-dot'))).toMatchObject({
-      width: 8, height: 8, borderRadius: 4, left: 2, top: 14, backgroundColor: te().shadow.shadowColor,
+      width: 8, height: 8, borderRadius: 4, left: 2, top: 14, backgroundColor: te().chosenEdge,
     });
     expect(styleOf(one(t, 'timeline-rail-segment'))).toMatchObject({
       width: 1.5, left: 5, backgroundColor: te().chosenEdge, opacity: 0.45,
     });
+  });
+
+  it.each(['white', 'dark'])('%s: FR-019 the year dot is the accent and reads 3:1 on the page', (look) => {
+    mockLook = look;
+    const dot = styleOf(one(row(), 'timeline-rail-dot')).backgroundColor;
+    expect(dot).toBe(te().chosenEdge);
+    expect(contrastRatio(dot, screenStyleColours(look).page)).toBeGreaterThanOrEqual(3);
   });
 
   it.each(['white', 'dark'])('%s: chosen = selected card, chosen edge, stronger shadow, filled pill and chip', (look) => {

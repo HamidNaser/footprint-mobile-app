@@ -59,7 +59,6 @@ const { TimelineVariantProvider } = require('../../../components/timeline/Timeli
 const { newTimelinePalette } = require('../../../theme/newTimelinePalette');
 const { palettes } = require('../../../theme/palettes');
 const { screenStyleColours } = require('../../../theme/screenStyleColours');
-const { FALLBACK_COVER_COLOUR } = require('../../../theme/coverColour');
 const { getNewScreen, getStackRoutes } = require('../../registry');
 const { withScreenStyle } = require('../../withScreenStyle');
 const { FaceRow } = require('../FaceRow');
@@ -117,7 +116,7 @@ describe('the New Timeline screen', () => {
     const screen = provider.findByType(TimelineScreen);
     expect(screen.props.navigation).toBe(navigation);
     expect(screen.props.route).toBe(route);
-    expect(override.props.palette).toBe(newTimelinePalette('white', COVER_A));
+    expect(override.props.palette).toBe(newTimelinePalette('white'));
   });
 
   it('gives TimelineScreen the New parts built so far, as one stable object', async () => {
@@ -132,8 +131,8 @@ describe('the New Timeline screen', () => {
     expect(parts.headingStyle).toBeTruthy();
     // T017 added noticeStyle on purpose (was asserted absent in T012): the New slot.
     expect(parts.noticeStyle).toMatchObject({
-      backgroundColor: newTimelinePalette('white', COVER_A).timelineSurface,
-      borderColor: newTimelinePalette('white', COVER_A).timelineLine,
+      backgroundColor: newTimelinePalette('white').timelineSurface,
+      borderColor: newTimelinePalette('white').timelineLine,
       borderRadius: 8,
     });
     // T018 added MediaTabs on purpose (was asserted absent in T012).
@@ -147,10 +146,10 @@ describe('the New Timeline screen', () => {
   it.each([['white'], ['dark']])('in %s: the New palette for that look and the cover, and the New small-capital heading', async (look) => {
     await draw(<LookProvider initialLook={look}><timeline.Screen navigation={{}} route={{ name: 'Timeline' }} /></LookProvider>);
     const seen = last();
-    const te = screenStyleColours(look, COVER_A).te;
+    const te = screenStyleColours(look).te;
     expect(seen.look).toBe(look);
-    expect(seen.palette).toBe(newTimelinePalette(look, COVER_A));
-    expect(seen.palette.timelinePage).toBe(screenStyleColours(look, COVER_A).page);
+    expect(seen.palette).toBe(newTimelinePalette(look));
+    expect(seen.palette.timelinePage).toBe(screenStyleColours(look).page);
     expect(seen.palette.timelinePage).not.toBe(palettes[look].timelinePage);
     expect(flat(seen.heading)).toMatchObject({
       color: te.text, fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 10.5 * 0.16,
@@ -158,23 +157,17 @@ describe('the New Timeline screen', () => {
     expect(flat(tree.root.findByProps({ testID: 'timeline-new' }).props.style).color).toBe(te.text);
   });
 
-  it('with no cached cover colour: the fallback cover colour', async () => {
+  it('103 T003: the cover is not read: a different or missing cover gives the same palette and no listener', async () => {
     CoverColourService.getCachedColour.mockImplementation(() => null);
     await draw(<timeline.Screen navigation={{}} route={{ name: 'Timeline' }} />);
-    expect(last().palette).toBe(newTimelinePalette('white', FALLBACK_COVER_COLOUR));
-  });
-
-  it('a cover change keeps the page and heading colours (fixed since 103 T002) and the provider (no remount)', async () => {
-    await draw(<timeline.Screen navigation={{}} route={{ name: 'Timeline' }} />);
     const providerBefore = tree.root.findByType(TimelineVariantProvider).instance;
-    expect(last().palette).toBe(newTimelinePalette('white', COVER_A));
+    expect(last().palette).toBe(newTimelinePalette('white'));
+    expect(coverListeners).toHaveLength(0);
     CoverColourService.getCachedColour.mockImplementation(() => COVER_B);
-    expect(coverListeners.length).toBeGreaterThan(0);
     await act(async () => { coverListeners.forEach((fn) => fn()); });
-    expect(last().palette).toBe(newTimelinePalette('white', COVER_B));
-    expect(last().palette.timelinePage).toBe(screenStyleColours('white', COVER_B).page);
-    expect(last().palette.timelinePage).toBe(screenStyleColours('white', COVER_A).page);
-    expect(flat(last().heading).color).toBe(screenStyleColours('white', COVER_B).te.text);
+    expect(last().palette).toBe(newTimelinePalette('white'));
+    expect(last().palette.timelinePage).toBe(screenStyleColours('white').page);
+    expect(flat(last().heading).color).toBe(screenStyleColours('white').te.text);
     expect(tree.root.findByType(TimelineVariantProvider).instance).toBe(providerBefore);
   });
 
@@ -283,7 +276,7 @@ describe('the Timeline Preview', () => {
 
   it.each([['white'], ['dark']])('draws in %s with the New colours, every text coloured', async (look) => {
     await draw(<LookProvider initialLook={look}><timeline.Preview width={74} height={104} /></LookProvider>);
-    const colours = screenStyleColours(look, COVER_A);
+    const colours = screenStyleColours(look);
     expect(flat(byId('new-timeline-preview')[0].props.style).backgroundColor).toBe(colours.page);
     const heading = tree.root.findAllByType(Text).find((n) => textOf(n) === 'Travel to a year');
     expect(flat(heading.props.style).color).toBe(colours.te.text);

@@ -394,18 +394,18 @@ describe('T019: the restyled picker, only once a New is registered', () => {
   it.each(['white', 'dark'])('sits on the tinted %s page', async (look) => {
     register('home');
     const tree = await render({ look });
-    const page = screenStyleColours(look, COVER).page;
+    const page = screenStyleColours(look).page;
     expect(hosts(tree, (n) => styleOf(n).backgroundColor === page).length).toBeGreaterThan(0);
   });
 
-  it.each(['white', 'dark'])('draws the %s rows: picked 2px in the cover colour, others 1px line', async (look) => {
+  it.each(['white', 'dark'])('draws the %s rows: picked 2px in the accent, others 1px line', async (look) => {
     register('home');
     const tree = await render({ look });
-    const k = screenStyleColours(look, COVER);
+    const k = screenStyleColours(look);
     ['screen-styles-home-option-classic', 'screen-styles-option-classic'].forEach((id) => {
       expect(styleOf(host(tree, id))).toMatchObject({
         backgroundColor: k.picker.row, borderRadius: 12, padding: 9, gap: 14, marginBottom: 8,
-        marginHorizontal: 10, borderWidth: 2, borderColor: COVER,
+        marginHorizontal: 10, borderWidth: 2, borderColor: k.te.chosenEdge,
       });
       expect(styleOf(host(tree, id)).minHeight).toBeGreaterThanOrEqual(44);
     });
@@ -420,7 +420,7 @@ describe('T019: the restyled picker, only once a New is registered', () => {
   it('draws 74 x 104 preview boxes with 8px corners, Places included', async () => {
     register('home');
     const tree = await render();
-    const k = screenStyleColours('white', COVER);
+    const k = screenStyleColours('white');
     ['screen-styles-home-preview-classic', 'screen-styles-home-preview-new'].forEach((id) => {
       expect(styleOf(host(tree, id))).toMatchObject({
         width: 74, height: 104, borderRadius: 8, borderWidth: 1,
@@ -438,7 +438,7 @@ describe('T019: the restyled picker, only once a New is registered', () => {
   it('writes the names, "In use", heading and description at the drawn sizes', async () => {
     register('home');
     const tree = await render();
-    const k = screenStyleColours('white', COVER);
+    const k = screenStyleColours('white');
     const name = styleOf(tree.root.findAll((n) => n.type === Text && textOf(n) === 'Classic')[0]);
     expect(name).toMatchObject({ fontSize: 13.5, fontWeight: '700', color: k.panel.text });
     const inUse = tree.root.findAll((n) => n.type === Text && textOf(n) === '\u2713 In use');
@@ -455,13 +455,13 @@ describe('T019: the restyled picker, only once a New is registered', () => {
     expect(d).toMatchObject({ opacity: 0.72, color: k.panel.text });
   });
 
-  it('fills "Use this style" with the cover colour, 40% when the pick is not different', async () => {
+  it('fills "Use this style" with the accent, 40% when the pick is not different', async () => {
     register('home');
     const tree = await render();
-    const k = screenStyleColours('white', COVER);
+    const k = screenStyleColours('white');
     ['screen-styles-home-use', 'screen-styles-use'].forEach((id) => {
       expect(styleOf(host(tree, id))).toMatchObject({
-        backgroundColor: COVER, borderRadius: 12, padding: 10, opacity: 0.4, alignSelf: 'stretch',
+        backgroundColor: k.te.chosenEdge, borderRadius: 12, padding: 10, opacity: 0.4, alignSelf: 'stretch',
       });
       expect(styleOf(host(tree, id)).minHeight).toBeGreaterThanOrEqual(44);
       const label = host(tree, id).findAll((n) => n.type === Text)[0];
@@ -482,7 +482,7 @@ describe('T019: nothing registered keeps today\'s look (SC-001, R9)', () => {
     CoverColourService.getCachedColour.mockReturnValue(null);
     expect(host(tree, 'new-header')).toBeUndefined();
     expect(host(tree, 'screen-styles-back')).toBeDefined();
-    const k = screenStyleColours('white', COVER);
+    const k = screenStyleColours('white');
     expect(hosts(tree, (n) => styleOf(n).backgroundColor === k.page)).toEqual([]);
     expect(styleOf(host(tree, 'screen-styles-option-classic'))).toMatchObject({
       padding: 10, marginBottom: 12, borderWidth: 2, borderColor: palettes.white.primary,
