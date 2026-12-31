@@ -1112,3 +1112,23 @@ describe('102 T024: accessibility of the New Journal\'s changed controls (FR-021
     noFixedText(showAll);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 102 review fix: the narrowed backlog is memoised, so the To write list is not handed a new
+// object (and re-rendered) on every render of the New Journal.
+// ---------------------------------------------------------------------------
+
+describe('102 review fix: the Untold list keeps the same backlog across unrelated renders', () => {
+  it('a tab switch, which re-renders the New Journal, hands ToWriteList the same backlog object', async () => {
+    const { ToWriteList } = require('../../screenStyles/shared/toWrite/ToWriteList');
+    const backlogNow = (tree) => tree.root.findAll((n) => n.type === ToWriteList)[0].props.backlog;
+    const tree = await renderNew();
+    await tapTab(tree, 'untold');
+    const before = backlogNow(tree);
+    expect(before).toBeTruthy();
+    expect(before.data).toBeTruthy();
+    await tapTab(tree, 'today');
+    await tapTab(tree, 'untold');
+    expect(backlogNow(tree)).toBe(before);
+  });
+});

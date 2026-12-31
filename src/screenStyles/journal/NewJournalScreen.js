@@ -115,9 +115,15 @@ export default function NewJournalScreen({ navigation, route }) {
     () => (ready ? buildIndex(backlogIndexRows(backlog.data)) : null),
     [ready, backlog.data],
   );
-  let untoldBacklog = backlog;
-  if (filtered) untoldBacklog = { ...backlog, data: filtered };
-  else if (ready) untoldBacklog = { ...backlog, status: 'loading', data: null };
+  // Memoised (review fix): a new object on every render re-rendered the To write list each time.
+  // `useStoryBacklog` returns a fresh object per render, so this keys on its fields, not on it.
+  const { status, data, count, notice, retry, reload } = backlog;
+  const untoldBacklog = useMemo(() => {
+    const base = { status, data, count, notice, retry, reload };
+    if (filtered) return { ...base, data: filtered };
+    if (ready) return { ...base, status: 'loading', data: null };
+    return base;
+  }, [status, data, count, notice, retry, reload, filtered, ready]);
 
   const newLook = useMemo(() => ({
     tab,
