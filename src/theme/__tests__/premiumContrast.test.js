@@ -1,8 +1,7 @@
 /**
  * 103 T015 (FR-017, SC-005, US5-1): the contrast audit of the fixed Light and Dark tables. Every pair
  * FR-017 names is measured with the app's own `contrastRatio`: normal text, secondary text, dates and
- * links 4.5:1 on their surface; number badges, kind marks and icons 3:1 (the badge number itself is
- * held to 4.5:1, which is stricter). Also the checks T002's rewrite of screenStyleColours.test.js
+ * links 4.5:1 on their surface; number badges, kind marks and icons 3:1. Also the checks T002's rewrite of screenStyleColours.test.js
  * dropped: chosen tab, tab icon, calendar quiet text on its soft fill, and Dark being dark.
  */
 import { screenStyleColours } from '../screenStyleColours';
@@ -25,6 +24,8 @@ function pairs(look) {
   // Dates: the memory date draws in panel.text; the calendar's date text and quiet text on the sheet.
   list.push(['date (panel.text) on card', g.panel.text, card, TEXT]);
   list.push(['calendar text on sheet', g.calendar.text, g.calendar.sheet, TEXT]);
+  list.push(['calendar quiet on card', g.calendar.quiet, card, TEXT]);
+  list.push(['warnText (Not shared line) on card', g.panel.warnText, card, TEXT]);
   list.push(['calendar quiet on sheet', g.calendar.quiet, g.calendar.sheet, TEXT]);
   list.push(['calendar quiet on soft', g.calendar.quiet, g.calendar.soft, TEXT]);
   list.push(['calendar accent on sheet', g.calendar.accent, g.calendar.sheet, TEXT]);

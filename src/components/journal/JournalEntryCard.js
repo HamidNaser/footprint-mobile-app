@@ -1601,8 +1601,8 @@ const JournalEntryCardBody = ({
           accessibilityLabel={SHARE_LINES[ShareState.REFUSED]}
           activeOpacity={0.7}
         >
-          <Ionicons name="eye-off-outline" size={14} color={palette.textAmber} />
-          <Text style={[styles.shareLineText, styles.shareLineRefused]}>
+          <Ionicons name="eye-off-outline" size={14} color={premium ? premium.colours.panel.warnText : palette.textAmber} />
+          <Text style={[styles.shareLineText, styles.shareLineRefused, premium ? { color: premium.colours.panel.warnText } : null]}>
             {SHARE_LINES[ShareState.REFUSED]}
           </Text>
         </TouchableOpacity>
@@ -1612,8 +1612,8 @@ const JournalEntryCardBody = ({
           audience for a memory whose first one has not been answered. */}
       {shareState === ShareState.WAITING && (
         <View style={newLook ? [styles.shareLine, newStyles.inset] : [styles.shareLine, inset]}>
-          <Ionicons name="time-outline" size={14} color={palette.textMuted} />
-          <Text style={styles.shareLineText}>{SHARE_LINES[ShareState.WAITING]}</Text>
+          <Ionicons name="time-outline" size={14} color={premium ? premium.colours.calendar.quiet : palette.textMuted} />
+          <Text style={premium ? [styles.shareLineText, { color: premium.colours.calendar.quiet }] : styles.shareLineText}>{SHARE_LINES[ShareState.WAITING]}</Text>
         </View>
       )}
 
@@ -1637,8 +1637,8 @@ const JournalEntryCardBody = ({
           accessibilityLabel={UNFINISHED_EDIT_LINE}
           activeOpacity={0.7}
         >
-          <Ionicons name="create-outline" size={14} color={primaryInk} />
-          <Text style={[styles.shareLineText, { color: primaryInk }]}>
+          <Ionicons name="create-outline" size={14} color={premium ? premium.colours.panel.strong : primaryInk} />
+          <Text style={[styles.shareLineText, { color: premium ? premium.colours.panel.strong : primaryInk }]}>
             {UNFINISHED_EDIT_LINE}
           </Text>
         </TouchableOpacity>

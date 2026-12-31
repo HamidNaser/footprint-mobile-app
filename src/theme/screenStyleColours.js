@@ -44,6 +44,9 @@ function adapt(colour, backgrounds, target, dir) {
 // Content-type marks: today's muted colours, adapted once against the fixed card below.
 const KIND_WHITE = { photo: '#397d58', text: '#486e9e', audio: '#85649c', video: '#ac792c' };
 
+// Today's palette.textAmber for each look: the meaning (amber) of a "Not shared" line.
+const AMBER_TEXT = { white: '#c7682a', dark: '#e08a4c' };
+
 const shadow = (colour, opacity) => ({
   shadowColor: colour,
   shadowOpacity: opacity,
@@ -90,6 +93,8 @@ export function screenStyleColours(look) {
     strongEdge: f.accent,
     connector: f.connector,
     text: f.text,
+    // 103 T015 fix: today's amber for a "Not shared" line, moved the least that reaches 4.5:1 on the card.
+    warnText: adapt(AMBER_TEXT[dark ? 'dark' : 'white'], [f.card], 4.5, dark ? 1 : -1),
   };
 
   const te = {

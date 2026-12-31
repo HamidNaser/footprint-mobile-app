@@ -1115,3 +1115,41 @@ describe('103 T015: the person\'s own memory text colour on the New Journal card
     expect(wordsStyle(await draw(look)).color).toBe(lookFor(look).colours.panel.text);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 103 T015 fix round 1 (FR-017, SC-005): the status lines read 4.5:1 on the New Journal card
+// ---------------------------------------------------------------------------
+
+describe('103 T015 fix: status-line text and icons on the New Journal card', () => {
+  const { palettes } = require('../../../theme/palettes');
+  const LINES = [
+    ['waiting', { shareState: ShareState.WAITING }, SHARE_LINES[ShareState.WAITING]],
+    ['refused', { shareState: ShareState.REFUSED }, SHARE_LINES[ShareState.REFUSED]],
+  ];
+  const lineText = (tree, words) => StyleSheet.flatten(
+    tree.root.findAllByType(Text).find((t) => [].concat(t.props.children).includes(words)).props.style,
+  ).color;
+  const lineIcon = (tree, name) => tree.root.findAll((n) => n.type === 'Icon' && n.props.name === name)[0].props.color;
+
+  describe.each(['white', 'dark'])('%s', (look) => {
+    it.each(LINES)('%s: the text reads 4.5:1 and the icon 3:1 on the card', async (_n, fields, words) => {
+      const card = lookFor(look).colours.panel.card[0];
+      const tree = await render({ entry: entryWith(fields), onReshare: jest.fn() }, look);
+      expect(contrastRatio(lineText(tree, words), card)).toBeGreaterThanOrEqual(4.5);
+      const icon = fields.shareState === ShareState.REFUSED ? 'eye-off-outline' : 'time-outline';
+      expect(contrastRatio(lineIcon(tree, icon), card)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('the unfinished-edit line reads 4.5:1 on the card', async () => {
+      const card = lookFor(look).colours.panel.card[0];
+      const tree = await render({ hasUnfinishedEdit: true, onContinueEdit: jest.fn() }, look);
+      expect(contrastRatio(lineText(tree, 'Unfinished edit — continue'), card)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(LINES)('Classic keeps today\'s colour for the %s line', async (name, fields, words) => {
+      const tree = await render({ entry: entryWith(fields), onReshare: jest.fn() }, look, null);
+      const expected = name === 'waiting' ? palettes[look].textMuted : palettes[look].textAmber;
+      expect(lineText(tree, words)).toBe(expected);
+    });
+  });
+});
