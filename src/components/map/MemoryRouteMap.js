@@ -211,6 +211,9 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
   // night style as data. Only with `dark`; otherwise the map's own style, as today.
   const darkMapProps =
     Platform.OS === 'android' ? { customMapStyle: NIGHT_MAP_STYLE } : { userInterfaceStyle: 'dark' };
+  // 102 T020 follow-up: out of Dark the premium map follows the app's look, not the phone's (an
+  // iPhone in dark mode would otherwise draw a dark map on a light card). Classic is left alone.
+  const mapStyleProps = dark ? darkMapProps : premium ? { userInterfaceStyle: 'light' } : null;
 
   const placedCount = groups.reduce((total, group) => total + group.numbers.length, 0);
   const route = groups.map((group) => ({ latitude: group.lat, longitude: group.lng }));
@@ -230,7 +233,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
 
       <View testID="memory-route-map-frame" style={premium ? [styles.frame, styles.frameFirst] : styles.frame}>
         <MapView
-          {...(dark ? darkMapProps : null)}
+          {...mapStyleProps}
           style={StyleSheet.absoluteFill}
           provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
           region={viewRegion}

@@ -829,11 +829,18 @@ describe('the premium map (102 T019)', () => {
       }
     });
 
-    it('leaves the map\'s own style alone when not in Dark, and without the props', () => {
-      [premium(), render({ entry })].forEach((tree) => {
-        expect(map(tree).props.userInterfaceStyle).toBeUndefined();
-        expect(map(tree).props.customMapStyle).toBeUndefined();
-      });
+    // 102 T020 follow-up (T019 review): out of Dark the premium map follows the app's look, not
+    // the phone's, so it asks for the light map; Classic (no props) is left alone, as before.
+    it('leaves the map\'s own style alone without the props', () => {
+      const tree = render({ entry });
+      expect(map(tree).props.userInterfaceStyle).toBeUndefined();
+      expect(map(tree).props.customMapStyle).toBeUndefined();
+    });
+
+    it('asks for the light map on the premium map when not in Dark, with no night style', () => {
+      const tree = premium();
+      expect(map(tree).props.userInterfaceStyle).toBe('light');
+      expect(map(tree).props.customMapStyle).toBeUndefined();
     });
   });
 

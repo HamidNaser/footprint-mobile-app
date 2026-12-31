@@ -454,3 +454,47 @@ describe('102 T020: the footer', () => {
     expect(control(tree, 'memory-open-gallery') === undefined).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 102 T020 review follow-ups (T011/T019)
+// ---------------------------------------------------------------------------
+
+describe('102 T020 follow-ups: the header chip and the 12/24-hour time', () => {
+  it('an unknown audience draws a neutral chip icon, never a three-dot glyph (FR-014)', async () => {
+    const tree = await render({ entry: entryWith({ visibility: 'something-new' }) });
+    const chip = control(tree, 'memory-audience-local-1');
+    const names = chip.findAll((n) => n.type === 'Icon').map((n) => n.props.name);
+    expect(names).toEqual(['help-circle-outline']);
+    expect(icons(tree).filter((n) => /ellipsis/.test(n))).toEqual([]);
+  });
+
+  describe('the memory time follows the phone\'s 12/24-hour setting', () => {
+    const RealDTF = Intl.DateTimeFormat;
+    const withHourCycle = (options) => {
+      jest.spyOn(Intl, 'DateTimeFormat').mockImplementation((...args) => {
+        const real = new RealDTF(...args);
+        return { ...real, format: real.format.bind(real), resolvedOptions: () => ({ ...real.resolvedOptions(), ...options }) };
+      });
+    };
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each([
+      [{ hourCycle: 'h23' }, 'Mar 14, 2026 · 19:42'],
+      [{ hourCycle: 'h24' }, 'Mar 14, 2026 · 19:42'],
+      [{ hourCycle: 'h12' }, 'Mar 14, 2026 · 7:42 PM'],
+      [{ hourCycle: 'h11' }, 'Mar 14, 2026 · 7:42 PM'],
+      [{ hourCycle: undefined, hour12: false }, 'Mar 14, 2026 · 19:42'],
+      [{ hourCycle: undefined, hour12: undefined }, 'Mar 14, 2026 · 7:42 PM'],
+    ])('%o reads %s', async (options, expected) => {
+      withHourCycle(options);
+      const tree = await render();
+      expect(byId(tree, 'memory-date').props.children).toBe(expected);
+    });
+
+    it('reads 12-hour when the phone cannot say', async () => {
+      jest.spyOn(Intl, 'DateTimeFormat').mockImplementation(() => { throw new Error('no Intl'); });
+      const tree = await render();
+      expect(byId(tree, 'memory-date').props.children).toBe('Mar 14, 2026 · 7:42 PM');
+    });
+  });
+});

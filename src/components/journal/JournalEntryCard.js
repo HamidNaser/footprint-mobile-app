@@ -701,6 +701,25 @@ const AUDIENCE_BUTTON_ICON = {
 };
 // Shown when the audience cannot be determined: the button stays, claiming nothing.
 const AUDIENCE_BUTTON_UNKNOWN_ICON = 'ellipsis-horizontal-circle-outline';
+// 102 T020 follow-up (FR-014): the premium chip's neutral icon for an unknown audience -- cards on
+// the New Journal draw no three-dot glyph.
+const PREMIUM_AUDIENCE_UNKNOWN_ICON = 'help-circle-outline';
+
+/**
+ * 102 T020 follow-up: whether the phone shows times in 12-hour form, read from its own setting
+ * (`hourCycle`, or `hour12` where only that is reported). 12-hour when it cannot be told.
+ */
+export function phoneUses12Hour() {
+  try {
+    const options = Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions();
+    if (options.hourCycle === 'h23' || options.hourCycle === 'h24') return false;
+    if (options.hourCycle === 'h11' || options.hourCycle === 'h12') return true;
+    if (typeof options.hour12 === 'boolean') return options.hour12;
+  } catch (e) {
+    // No Intl, or an Intl that cannot say: fall through to the default.
+  }
+  return true;
+}
 
 const VISIBILITY_DISPLAY = {
   private: { icon: 'lock-closed', label: 'Only Me' },
@@ -1234,12 +1253,15 @@ const JournalEntryCardBody = ({
   const renderPremiumHeader = () => {
     const c = premium.colours;
     const quiet = c.calendar?.quiet ?? c.panel.text;
-    const dateText = formatMemoryDate(entry);
+    const dateText = formatMemoryDate(entry, { hour12: phoneUses12Hour() });
     const warning = PREMIUM_WARNING_STATUSES.has(entry.syncStatus);
     const canChange = isOwnEntry && entry.readOnly !== true;
     const chipAudience = shareState
       ? { icon: 'eye-off-outline', label: NOT_SHARED_YET }
       : audience ? { icon: audienceButtonIcon, label: audience.label } : null;
+    const chipIcon = chipAudience && chipAudience.icon !== AUDIENCE_BUTTON_UNKNOWN_ICON
+      ? chipAudience.icon
+      : PREMIUM_AUDIENCE_UNKNOWN_ICON;
     const dateRow = (
       <View style={premiumStyles.dateRow}>
         {isOwnEntry && <Ionicons name="calendar-outline" size={14} color={quiet} />}
@@ -1282,7 +1304,7 @@ const JournalEntryCardBody = ({
             hitSlop={PREMIUM_CHIP_SLOP}
             onPress={() => onChangeAudience(entry)}
           >
-            <Ionicons name={chipAudience ? chipAudience.icon : AUDIENCE_BUTTON_UNKNOWN_ICON} size={13} color={quiet} />
+            <Ionicons name={chipIcon} size={13} color={quiet} />
             {!!chipAudience?.label && (
               <Text style={[premiumStyles.chipText, { color: c.panel.text }]} numberOfLines={1}>
                 {chipAudience.label}
