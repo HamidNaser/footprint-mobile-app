@@ -819,6 +819,47 @@ describe('entry cards', () => {
   });
 });
 
+// 102 T012 (FR-019): on Dark, with two cover colours, the cards get the Dark New colours and
+// draw the Dark panel card, with the memory date reading on it.
+describe('102 T012: entry cards on Dark, with two cover colours', () => {
+  const { scan, unreadable, whiteLeft, renderLook, unmountAll } = require('../../../theme/testing/lookKit');
+
+  async function renderDark(cover) {
+    const colours = screenStyleColours('dark', cover);
+    const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
+    let tree;
+    await act(async () => {
+      tree = create(
+        <LookProvider initialLook="dark">
+          <JournalScreen navigation={navigation} newLook={makeLook({ useColours: () => colours })} />
+        </LookProvider>,
+      );
+    });
+    await flush();
+    mounted.push(tree);
+    return { tree, colours };
+  }
+
+  it.each(['#0066ad', '#c2185b'])('cover %s', async (cover) => {
+    mockDayEntries = [{ ...photoOnly('p-1'), syncStatus: 'synced' }];
+    const { tree, colours } = await renderDark(cover);
+    const card = tree.root.findAllByType(JournalEntryCard)[0];
+    expect(card.props.journalLook).toEqual({ colours, kindColours: colours.kinds });
+    // The card is a stand-in in this file, so the real one is drawn with the props the screen
+    // handed it, on Dark.
+    const { JournalEntryCard: RealCard } = jest.requireActual('../../../components/journal/JournalEntryCard');
+    const real = await renderLook(<RealCard {...card.props} />, 'dark');
+    const s = StyleSheet.flatten(real.toJSON().props.style);
+    expect(s.backgroundColor).toBe(colours.panel.card[0]);
+    expect(s.borderColor).toBe(colours.panel.line);
+    const found = scan(real, 'dark');
+    expect(found.texts.map((t) => t.text)).toContain('Jun 10, 2026');
+    expect(unreadable(found)).toEqual([]);
+    expect(whiteLeft(found)).toEqual([]);
+    await unmountAll();
+  });
+});
+
 // 090 final review: the framed cards sit 10 in from each screen edge on New, as the approved
 // picture, New Home's list and the preview do; Classic's feed keeps no side padding.
 const feedList = (tree) =>

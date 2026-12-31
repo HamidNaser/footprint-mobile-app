@@ -276,3 +276,79 @@ describe('102 T011: number markers', () => {
     expect(bg(byId(tree, 'piece-badge-2'))).toBe(look.kindColours.photo);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 102 T012 (FR-019, FR-021): Dark, with two cover colours -- card, header and status lines
+// ---------------------------------------------------------------------------
+
+describe('102 T012: Dark, with two cover colours', () => {
+  // A blue and a warm red cover: the accent and the card follow the cover, so both are checked.
+  const COVERS = ['#0066ad', '#c2185b'];
+  const { scan, unreadable, whiteLeft, faintFills } = require('../../../theme/testing/lookKit');
+
+  const darkCard = (cover, props) => render(
+    { isVisible: false, ...props },
+    'dark',
+    lookFor('dark', cover),
+  );
+
+  describe.each(COVERS)('cover %s', (cover) => {
+    const look = lookFor('dark', cover);
+
+    it('the card is the Dark panel card with its line, and no white is left', async () => {
+      const tree = await darkCard(cover, {});
+      const s = StyleSheet.flatten(tree.toJSON().props.style);
+      expect(s.backgroundColor).toBe(look.colours.panel.card[0]);
+      expect(s.borderColor).toBe(look.colours.panel.line);
+      expect(tree.root.findAllByType(Gradient)).toHaveLength(0);
+      const found = scan(tree, 'dark');
+      expect(whiteLeft(found)).toEqual([]);
+      expect(faintFills(found)).toEqual([]);
+    });
+
+    it('my own header (date, warning mark, chip, pencil) reads on the card', async () => {
+      const tree = await darkCard(cover, {
+        entry: entryWith({
+          syncStatus: 'conflict',
+          contentBlocks: [{ type: 'text', content: 'By the lake', location: SPOT }],
+        }),
+      });
+      const found = scan(tree, 'dark');
+      expect(found.texts.map((t) => t.text)).toEqual(expect.arrayContaining(['Mar 14, 2026 · 7:42 PM', 'All family']));
+      expect(found.icons.map((i) => i.id)).toEqual(expect.arrayContaining(['calendar-outline', 'warning-outline', 'create-outline']));
+      expect(unreadable(found)).toEqual([]);
+    });
+
+    it('another person\'s header (picture, name, relationship, date) reads on the card', async () => {
+      const tree = await darkCard(cover, {
+        entry: entryWith({ userId: 'u2', syncStatus: undefined }),
+        user: LAYLA,
+        relationLabel: 'Sister',
+      });
+      const found = scan(tree, 'dark');
+      expect(found.texts.map((t) => t.text)).toEqual(expect.arrayContaining(['Layla Example', 'Sister']));
+      expect(unreadable(found)).toEqual([]);
+      expect(whiteLeft(found)).toEqual([]);
+    });
+
+    it.each([
+      ['refused', { entry: entryWith({ shareState: ShareState.REFUSED }), onReshare: jest.fn() }, SHARE_LINES[ShareState.REFUSED]],
+      ['waiting', { entry: entryWith({ shareState: ShareState.WAITING }) }, SHARE_LINES[ShareState.WAITING]],
+      ['unfinished edit', { hasUnfinishedEdit: true, onContinueEdit: jest.fn() }, 'Unfinished edit — continue'],
+    ])('the %s status line reads on the card', async (_name, props, line) => {
+      const tree = await darkCard(cover, props);
+      const found = scan(tree, 'dark');
+      expect(found.texts.map((t) => t.text)).toContain(line);
+      expect(unreadable(found)).toEqual([]);
+    });
+
+    it('the number markers use the Dark kind colours, with readable numbers', async () => {
+      const tree = await darkCard(cover, {
+        entry: entryWith({ contentBlocks: [{ type: 'text', content: 'By the lake', location: SPOT }] }),
+      });
+      const badge = byId(tree, 'piece-badge-1');
+      expect(StyleSheet.flatten(badge.props.style).backgroundColor).toBe(look.kindColours.text);
+      expect(unreadable(scan(tree, 'dark'))).toEqual([]);
+    });
+  });
+});
