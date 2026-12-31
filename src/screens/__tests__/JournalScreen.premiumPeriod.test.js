@@ -593,3 +593,76 @@ describe('102 T013: one period for both tabs (FR-009, US2 scenario 3, SC-004)', 
     expect(barWords(tree)).toBe('Thursday, Aug 14, 2025');
   });
 });
+
+// ---------------------------------------------------------------------------
+// T014: All time on My Journal
+// ---------------------------------------------------------------------------
+
+describe('102 T014: All time on My Journal (FR-010, US2 scenario 7)', () => {
+  const headings = (tree) => tree.root.findAllByType(CalendarListHeading);
+  const yearHeadings = (tree) => headings(tree).filter((h) => /^\d{4}$/.test(h.props.label));
+  const cards = (tree) => host(tree, 'journal-today-area').findAll((n) => typeof n.props.testID === 'string'
+    && n.props.testID.startsWith('card-') && typeof n.type === 'string').map((n) => n.props.testID);
+
+  it('reads the whole journal with rangeFor\'s All time range', async () => {
+    const tree = await renderNew();
+    DatabaseService.getEntriesInRange.mockClear();
+    await pick(tree, { kind: 'all' });
+    expect(DatabaseService.getEntriesInRange).toHaveBeenCalledWith(
+      'journal-1', '0001-01-01', '9999-12-31', ['day', 'month', 'year'], 'ASC',
+    );
+    // The count of what was read, under the words.
+    expect(texts(host(tree, 'date-bar-period'))).toEqual(['All time', '5 memories']);
+  });
+
+  it('draws one heading per year, newest first, with its count; the newest year opens', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'all' });
+    const years = yearHeadings(tree);
+    expect(years.map((h) => h.props.label)).toEqual(['2026', '2025', '2024']);
+    expect(years.map((h) => h.props.count)).toEqual([2, 2, 1]);
+    expect(years.map((h) => h.props.open)).toEqual([true, false, false]);
+    // No "Year not known" group (owner, 2026-12-30).
+    expect(headings(tree).some((h) => /not known/i.test(h.props.label) && !/^\d{4},/.test(h.props.label))).toBe(false);
+  });
+
+  it('opens and closes a year on a tap, and inside it the Year view\'s month headings', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'all' });
+    const year2025 = () => yearHeadings(tree).find((h) => h.props.label === '2025');
+    expect(typeof year2025().props.onPress).toBe('function');
+    await act(async () => { year2025().props.onPress(); });
+    await flush();
+    expect(year2025().props.open).toBe(true);
+    // 2025's months, as the Year view draws them: August 2025, then "2025, month not known".
+    const labels = headings(tree).map((h) => h.props.label);
+    expect(labels).toEqual(expect.arrayContaining(['August 2025', '2025, month not known']));
+    // Open August 2025: its memory appears.
+    const august = headings(tree).find((h) => h.props.label === 'August 2025');
+    await act(async () => { august.props.onPress(); });
+    await flush();
+    expect(cards(tree)).toContain('card-b-2025-aug');
+    // Close 2025 again: its months and memories go.
+    await act(async () => { year2025().props.onPress(); });
+    await flush();
+    expect(year2025().props.open).toBe(false);
+    expect(headings(tree).map((h) => h.props.label)).not.toContain('August 2025');
+    expect(cards(tree)).not.toContain('card-b-2025-aug');
+  });
+
+  it('the year headings are pinned while their year scrolls', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'all' });
+    const list = tree.root.findAll((n) => Array.isArray(n.props.stickyHeaderIndices) && Array.isArray(n.props.data))[0];
+    const pinned = list.props.stickyHeaderIndices.map((i) => list.props.data[i]);
+    expect(pinned.map((row) => row.kind)).toEqual(['yearHeading', 'yearHeading', 'yearHeading']);
+  });
+
+  it('a day picked after All time goes back to that day', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'all' });
+    await pick(tree, { kind: 'day', date: '2026-12-16' });
+    expect(barWords(tree)).toBe('Wednesday, Dec 16, 2026');
+    expect(yearHeadings(tree)).toHaveLength(0);
+  });
+});

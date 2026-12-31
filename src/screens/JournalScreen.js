@@ -2603,15 +2603,18 @@ export default function JournalScreen({ navigation, route, newLook }) {
   const pinnedHeadingHeight = useCallback((rowIndex) => {
     const rows = displayRows?.rows;
     if (!rows) return 0;
+    // 102 T014: under All time the pinned rows are the year headings (`stickyIndices`), not the
+    // month headings inside an open year.
+    const pinnedKind = picked?.kind === 'all' ? 'yearHeading' : 'monthHeading';
 
     for (let i = Math.min(rowIndex, rows.length - 1); i >= 0; i -= 1) {
-      if (rows[i]?.kind === 'monthHeading') {
+      if (rows[i]?.kind === pinnedKind) {
         const measured = headingHeightsRef.current.get(rows[i].key);
         return measured || lastHeadingHeightRef.current;
       }
     }
     return 0;
-  }, [displayRows]);
+  }, [displayRows, picked]);
 
   /**
    * Bring a piece into view, for a pin pressed on the card in row `index` (FR-025).
@@ -2725,11 +2728,14 @@ export default function JournalScreen({ navigation, route, newLook }) {
    * can resolve one from -- the rows themselves carry no `localId` (finding G1).
    */
   const renderRow = useCallback(({ item, index: rowIndex }) => {
-    if (item?.kind === 'dayHeading' || item?.kind === 'monthHeading') {
-      const isMonth = item.kind === 'monthHeading';
+    if (item?.kind === 'dayHeading' || item?.kind === 'monthHeading' || item?.kind === 'yearHeading') {
+      // 102 T014 (FR-010, US2 scenario 7): All time's year heading opens and closes, and is
+      // pinned, exactly as a year's month heading -- so it is drawn as one, by the same
+      // component, toggled in the same `openMonths` set by its 'YYYY' key.
+      const isMonth = item.kind === 'monthHeading' || item.kind === 'yearHeading';
       return (
         <CalendarListHeading
-          kind={item.kind}
+          kind={isMonth ? 'monthHeading' : item.kind}
           label={item.label}
           count={item.count}
           open={item.open}
