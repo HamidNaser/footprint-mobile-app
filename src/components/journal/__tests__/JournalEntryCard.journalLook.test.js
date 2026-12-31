@@ -1146,6 +1146,15 @@ describe('103 T015 fix: status-line text and icons on the New Journal card', () 
       expect(contrastRatio(lineText(tree, 'Unfinished edit — continue'), card)).toBeGreaterThanOrEqual(4.5);
     });
 
+    // Home's New card (newLook) is a New screen too: FR-017 holds there as well.
+    it.each(LINES)('Home\'s New card: the %s text reads 4.5:1 and the icon 3:1 on its card', async (_n, fields, words) => {
+      const card = screenStyleColours(look).panel.card[0];
+      const tree = await render({ entry: entryWith(fields), onReshare: jest.fn(), newLook: true }, look, null);
+      expect(contrastRatio(lineText(tree, words), card)).toBeGreaterThanOrEqual(4.5);
+      const icon = fields.shareState === ShareState.REFUSED ? 'eye-off-outline' : 'time-outline';
+      expect(contrastRatio(lineIcon(tree, icon), card)).toBeGreaterThanOrEqual(3);
+    });
+
     it.each(LINES)('Classic keeps today\'s colour for the %s line', async (name, fields, words) => {
       const tree = await render({ entry: entryWith(fields), onReshare: jest.fn() }, look, null);
       const expected = name === 'waiting' ? palettes[look].textMuted : palettes[look].textAmber;
