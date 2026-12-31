@@ -55,6 +55,8 @@ jest.mock('../SyncEngine', () => ({
 jest.mock('../NetworkMonitor', () => ({ NetworkMonitor: { initialize: jest.fn(async () => {}) } }));
 
 const STYLES_KEY = '@footprint/screen_styles';
+// 103 final review: the key an older version stored the cover colour under.
+const OLD_COVER_KEY = '@footprint/cover_colour';
 
 let ScreenStylesService;
 let bootstrap;
@@ -117,5 +119,27 @@ describe('switching account leaves no screen choice', () => {
     await bootstrap.startSync('user-a');
     expect(ScreenStylesService.getCachedScreenStyle('user-a', 'home')).toBe('new');
     expect(mockStore[STYLES_KEY]).toBeDefined();
+  });
+});
+
+describe('103 final review: the retired cover colour key is removed', () => {
+  it('signing out removes what an older version left under the cover colour key', async () => {
+    mockStore[OLD_COVER_KEY] = JSON.stringify({ ownerUserId: 'user-a', colour: 'blue' });
+    await bootstrap.teardownLocalData();
+    expect(mockStore[OLD_COVER_KEY]).toBeUndefined();
+  });
+
+  it('a different user signing in removes it too', async () => {
+    settings.userId = 'user-a';
+    mockStore[OLD_COVER_KEY] = 'old';
+    await bootstrap.startSync('user-b');
+    expect(mockStore[OLD_COVER_KEY]).toBeUndefined();
+  });
+
+  it('the same user signing in again is not a wipe', async () => {
+    settings.userId = 'user-a';
+    mockStore[OLD_COVER_KEY] = 'old';
+    await bootstrap.startSync('user-a');
+    expect(mockStore[OLD_COVER_KEY]).toBe('old');
   });
 });
