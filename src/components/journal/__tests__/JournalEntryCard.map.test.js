@@ -1292,3 +1292,16 @@ describe('the New Journal card hands its look to the map (102 T019)', () => {
     });
   });
 });
+
+describe('a memory placed only as a whole', () => {
+  it('mounts the map and puts no number on any photograph', async () => {
+    const tree = await render(
+      entryWith([photos([photo('a'), photo('b')])], {
+        location: { lat: 38.9822, lng: -94.6708 },
+      }),
+    );
+
+    expect(tree.root.findAllByType('MapView')).toHaveLength(1);
+    expect(tree.root.findAllByType('Marker')).toHaveLength(1);
+  });
+});

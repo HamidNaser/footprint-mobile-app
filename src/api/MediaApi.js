@@ -337,12 +337,33 @@ class MediaApiClass {
    * Upload file to S3 using presigned URL
    */
   async _uploadToS3(presignedUrl, localUri, contentType, fileSize, onProgress) {
+    // The upload runs in an iOS background session, which cannot read a file that is still in the
+    // photo library (import hands us exactly that). Such a file is sent from a copy of our own.
+    const copy = this._cacheCopyPath(localUri);
+    try {
+      if (copy) await FileSystem.copyAsync({ from: localUri, to: copy });
+      return await this._putFile(presignedUrl, copy || localUri, contentType, onProgress);
+    } finally {
+      if (copy) await FileSystem.deleteAsync(copy, { idempotent: true }).catch(() => {});
+    }
+  }
+
+  /** Where to copy a file that lies outside the app's own storage; null when no copy is needed. */
+  _cacheCopyPath(localUri) {
+    const { cacheDirectory, documentDirectory } = FileSystem;
+    if (!cacheDirectory || !localUri.startsWith('file://')) return null;
+    if (localUri.startsWith(cacheDirectory) || (documentDirectory && localUri.startsWith(documentDirectory))) return null;
+    const extension = (localUri.split('#')[0].match(/\.[A-Za-z0-9]+$/) || [''])[0];
+    return `${cacheDirectory}upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${extension}`;
+  }
+
+  async _putFile(presignedUrl, fileUri, contentType, onProgress) {
     return new Promise(async (resolve, reject) => {
       try {
         // Use Expo FileSystem for upload with progress
         const uploadTask = FileSystem.createUploadTask(
           presignedUrl,
-          localUri,
+          fileUri,
           {
             httpMethod: 'PUT',
             headers: {

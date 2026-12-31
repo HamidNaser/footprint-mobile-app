@@ -25,7 +25,7 @@
 import React, { memo, useMemo } from 'react';
 import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { toNumberedPieces } from '../../utils/memoryPieces';
+import { toNumberedPieces, wholeMemoryPlace } from '../../utils/memoryPieces';
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
 
@@ -83,7 +83,8 @@ function MemoryRouteMap({ entry, serverUpdatedAt }) {
   );
 
   // FR-022, on web as on a phone: no places, no map -- and nothing in its place either.
-  if (groups.length === 0) return null;
+  const whole = wholeMemoryPlace(entry);
+  if (groups.length === 0 && !whole) return null;
 
   const placedCount = groups.reduce((total, group) => total + group.numbers.length, 0);
 
@@ -93,7 +94,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt }) {
         Where this happened
       </Text>
       <Text testID="memory-route-map-subtitle" style={styles.subtitle}>
-        {pieceCount(placedCount)}
+        {whole ? whole.name || 'Place of this memory' : pieceCount(placedCount)}
       </Text>
 
       <View testID="memory-route-map-frame" style={styles.frame}>
@@ -103,7 +104,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt }) {
         </Text>
       </View>
 
-      {withoutPlaceCount > 0 && (
+      {!whole && withoutPlaceCount > 0 && (
         <Text testID="memory-route-map-without-place" style={styles.withoutPlace}>
           {`${pieceCount(withoutPlaceCount)} without a place`}
         </Text>
