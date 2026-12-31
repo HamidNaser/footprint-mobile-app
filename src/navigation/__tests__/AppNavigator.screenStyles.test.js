@@ -297,6 +297,20 @@ describe('084: navigators hold New screens and their pages', () => {
         expect(slideHost().props.pointerEvents).not.toBe('none');
       });
 
+      it('final review: while hidden it is hidden from screen readers too, and back when shown', async () => {
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        expect(slideHost().props.accessibilityElementsHidden).toBeFalsy();
+        expect(slideHost().props.importantForAccessibility).not.toBe('no-hide-descendants');
+        await act(async () => { fabScroll().onJournalScroll(ev(300)); });
+        expect(slideHost().props.accessibilityElementsHidden).toBe(true);
+        expect(slideHost().props.importantForAccessibility).toBe('no-hide-descendants');
+        await act(async () => { fabScroll().onJournalScroll(ev(200)); });
+        expect(slideHost().props.accessibilityElementsHidden).toBeFalsy();
+        expect(slideHost().props.importantForAccessibility).not.toBe('no-hide-descendants');
+      });
+
       it('animates for 180 ms to opacity 0 and translateY 96, native driver off on web only', async () => {
         const rn = require('react-native');
         const timing = jest.spyOn(rn.Animated, 'timing');

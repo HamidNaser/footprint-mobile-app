@@ -138,6 +138,9 @@ function NewJournalCaptureFab() {
       // The wrapper fills the scene so the button keeps its own place; it lets touches through
       // except while the button is away, when nothing in it takes one.
       pointerEvents={shown ? 'box-none' : 'none'}
+      // While the button is away it is not there for screen readers either (as the inline badge).
+      accessibilityElementsHidden={!shown}
+      importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
       style={[
         StyleSheet.absoluteFill,
         {

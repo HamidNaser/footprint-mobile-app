@@ -731,6 +731,13 @@ describe('103 T007: one badge style and inline numbers', () => {
     });
   });
 
+  it('final review: the number cannot outgrow the fixed 22 circle at large text sizes', async () => {
+    const tree = await card([NOTE, PHOTO]);
+    ['1', '2'].forEach((n) => {
+      expect(byId(tree, `piece-badge-${n}`).findAllByType(Text)[0].props.maxFontSizeMultiplier).toBe(1.15);
+    });
+  });
+
   it('a note\'s number is nested first in its text, followed by a non-breaking space', async () => {
     const tree = await card([NOTE]);
     const inline = byId(tree, 'memory-inline-badge-1');

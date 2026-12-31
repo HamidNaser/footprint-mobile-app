@@ -247,7 +247,14 @@ const PieceBadge = ({ number, kind, style }) => {
       style,
     ]}
   >
-    <Text style={[styles.pieceBadgeText, kindColour ? { color: premium.ink } : null]}>{String(number)}</Text>
+    <Text
+      style={[styles.pieceBadgeText, kindColour ? { color: premium.ink } : null]}
+      // The New Journal circle is a fixed 22 (2 edge): cap the number's growth so two digits stay
+      // inside it at large text sizes. Classic's badge is unchanged.
+      maxFontSizeMultiplier={premium ? 1.15 : undefined}
+    >
+      {String(number)}
+    </Text>
   </View>
 );
   };
