@@ -113,3 +113,31 @@ describe('NewJournalHeader', () => {
     expect(ids(tree, 'sync-node')).toHaveLength(1);
   });
 });
+
+describe('102 T008: the quiet header', () => {
+  const { screenStyleColours } = require('../../../theme/screenStyleColours');
+  const { StyleSheet } = require('react-native');
+
+  it('with no sync status, draws the photo button then Events, bell and picture, and no sync node', () => {
+    const tree = mount({ syncStatus: undefined });
+    expect(ids(tree, 'sync-node')).toHaveLength(0);
+    expect(ids(tree, 'new-journal-header-below')).toHaveLength(0);
+    const order = tree.root.findAll(
+      (n) => typeof n.type === 'string'
+        && ['journal-header-photos', 'new-header-events', 'new-header-bell', 'new-header-profile'].includes(n.props.testID),
+    ).map((n) => n.props.testID);
+    expect(order.filter((x, i) => order.indexOf(x) === i)).toEqual(
+      ['journal-header-photos', 'new-header-events', 'new-header-bell', 'new-header-profile'],
+    );
+    mockWidth = 360;
+    expect(ids(mount({ syncStatus: undefined }), 'new-journal-header-below')).toHaveLength(0);
+  });
+
+  it('draws the title in the text colour, not the fixed blue', () => {
+    const tree = mount();
+    const style = StyleSheet.flatten(ids(tree, 'new-header-title')[0].props.style);
+    const colours = screenStyleColours('white', '#0066ad');
+    expect(style.color).toBe(colours.panel.text);
+    expect(style.color).not.toBe(colours.header.title);
+  });
+});

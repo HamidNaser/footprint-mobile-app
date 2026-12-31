@@ -22,18 +22,21 @@
  * fresh sign-in until some unrelated event happened to trigger a reload. `navigation` is
  * optional: a caller that passes nothing, or a stand-in with no `addListener`, still reads once
  * on mount, unchanged from before this fix.
+ *
+ * 102 T008: an optional `{ enabled }` (default true); false makes no request and returns null.
  */
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getStoryBacklog } from '../api/StoryBacklogApi';
 
-export function useStoryBacklogCount(navigation) {
+export function useStoryBacklogCount(navigation, { enabled = true } = {}) {
   const { accessToken } = useAuth();
   const signedIn = Boolean(accessToken);
   const [count, setCount] = useState(null);
 
   useEffect(() => {
-    if (!signedIn) {
+    // 102 T008: the New Journal has no number to show, so it asks for none.
+    if (!enabled || !signedIn) {
       setCount(null);
       return undefined;
     }
@@ -55,7 +58,7 @@ export function useStoryBacklogCount(navigation) {
       live = false;
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [signedIn, navigation]);
+  }, [signedIn, navigation, enabled]);
 
   return count;
 }

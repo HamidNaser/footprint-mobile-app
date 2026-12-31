@@ -544,6 +544,11 @@ const newAreaStyles = {
   hidden: { flex: 1, display: 'none' },
 };
 
+/** 102 T008: the small plus on the New header's photo button (no colour here: it takes the text colour). */
+const photoPlusStyles = {
+  plus: { position: 'absolute', right: -2, bottom: -2 },
+};
+
 /**
  * 090 final review (FR-019): on New the framed cards sit 10 in from each screen edge, as the
  * approved picture, New Home's list and the preview have them. Classic's feed has no side padding.
@@ -729,7 +734,9 @@ export default function JournalScreen({ navigation, route, newLook }) {
   // T026's own hook: `null` for "no number", never `0` -- coalesced below, right at the one
   // place `NotificationBadge`'s unrelated `unreadNotificationCount` default could otherwise
   // leak through.
-  const storyBacklogCount = useStoryBacklogCount(navigation);
+  // 102 T008: on New (`quietSync`) the header button has no number, so no count is requested.
+  const quietSync = !!newLook?.quietSync;
+  const storyBacklogCount = useStoryBacklogCount(navigation, { enabled: !quietSync });
   const handleImportPhotos = useCallback(() => {
     closePhotosSheet();
     navigation.navigate('Import');
@@ -2762,14 +2769,33 @@ export default function JournalScreen({ navigation, route, newLook }) {
           {/* 090 T004 (FR-002): the New header -- today's sync status and cloud button (same
               sheet, badge and testID, now named), then the frame's calendar, bell and picture. */}
           <newLook.Header
-            syncStatus={(
+            syncStatus={quietSync ? undefined : (
               <SyncStatusIndicator
                 pendingCount={pendingCount}
                 failedCount={failedCount}
                 isOnline={isOnline}
               />
             )}
-            cloudButton={(
+            cloudButton={quietSync ? (
+              /* 102 T008 (FR-004): a photo-with-plus button, no number, still today's Import
+                 photos / Share photos sheet. */
+              <TouchableOpacity
+                testID="journal-header-photos"
+                style={styles.headerIcon}
+                onPress={openPhotosSheet}
+                hitSlop={NEW_HEADER_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Add or share photos"
+              >
+                <Ionicons name="images-outline" size={24} color={newColours?.panel.text ?? palette.text} />
+                <Ionicons
+                  name="add-circle"
+                  size={12}
+                  color={newColours?.panel.text ?? palette.text}
+                  style={photoPlusStyles.plus}
+                />
+              </TouchableOpacity>
+            ) : (
               <TouchableOpacity
                 testID="journal-header-photos"
                 style={styles.headerIcon}

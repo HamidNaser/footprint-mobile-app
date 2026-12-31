@@ -181,3 +181,33 @@ describe('useStoryBacklogCount', () => {
     expect(getStoryBacklog).not.toHaveBeenCalled();
   });
 });
+
+describe('102 T008: the enabled option', () => {
+  it('makes no request, and listens for nothing, when enabled is false', async () => {
+    const nav = makeNav();
+    getStoryBacklog.mockResolvedValue(backlogResponse({ count: 4 }));
+    const ref = { current: undefined };
+    function Probe() {
+      ref.current = useStoryBacklogCount(nav, { enabled: false });
+      return null;
+    }
+    act(() => { renderer.create(<Probe />); });
+    await flush();
+    expect(getStoryBacklog).not.toHaveBeenCalled();
+    expect(nav.addListener).not.toHaveBeenCalled();
+    expect(ref.current).toBeNull();
+  });
+
+  it('reads as before when enabled is true or the option is absent', async () => {
+    getStoryBacklog.mockResolvedValue(backlogResponse({ count: 2 }));
+    const ref = { current: undefined };
+    function Probe() {
+      ref.current = useStoryBacklogCount(undefined, { enabled: true });
+      return null;
+    }
+    act(() => { renderer.create(<Probe />); });
+    await flush();
+    expect(getStoryBacklog).toHaveBeenCalledTimes(1);
+    expect(ref.current).toBe(2);
+  });
+});

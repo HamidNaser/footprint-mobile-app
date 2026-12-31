@@ -571,6 +571,50 @@ describe('with newLook: the cloud button', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 102 T008: the quiet header (newLook.quietSync) -- no pill, a photo-with-plus button, no count
+// ---------------------------------------------------------------------------
+
+describe('102 T008: with newLook.quietSync', () => {
+  it('passes no sync status to the header', async () => {
+    const { tree } = await render(makeLook({ quietSync: true }));
+    expect(headerProps[headerProps.length - 1].syncStatus).toBeUndefined();
+    expect(textsAnywhere(byTestId(tree, 'fake-header-sync'))).toHaveLength(0);
+  });
+
+  it('draws the photo-with-plus button named "Add or share photos", with no badge and no cloud icon', async () => {
+    useStoryBacklogCount.mockReturnValue(3);
+    const { tree } = await render(makeLook({ quietSync: true }));
+    const control = byTestId(tree, 'journal-header-photos');
+    expect(control.props.accessibilityLabel).toBe('Add or share photos');
+    expect(control.props.accessibilityRole).toBe('button');
+    expect(textsAnywhere(control)).not.toContain('3');
+    const icons = iconsIn(control);
+    expect(icons.some((name) => name.startsWith('cloud-upload'))).toBe(false);
+    expect(icons.some((name) => name.startsWith('images'))).toBe(true);
+    expect(icons.some((name) => name.startsWith('add'))).toBe(true);
+  });
+
+  it('still opens the photos sheet, whose rows navigate as today', async () => {
+    const { tree, navigation } = await render(makeLook({ quietSync: true }));
+    expect(byTestId(tree, 'photos-sheet')).toBeUndefined();
+    await tap(tree, 'journal-header-photos');
+    expect(byTestId(tree, 'photos-sheet')).toBeDefined();
+    await tap(tree, 'photos-sheet-import');
+    expect(navigation.navigate).toHaveBeenCalledWith('Import');
+  });
+
+  it('asks for no count (the hook is turned off), while Classic-shaped looks leave it on', async () => {
+    useStoryBacklogCount.mockClear();
+    await render(makeLook({ quietSync: true }));
+    expect(useStoryBacklogCount).toHaveBeenCalled();
+    useStoryBacklogCount.mock.calls.forEach((call) => expect(call[1]).toEqual({ enabled: false }));
+    useStoryBacklogCount.mockClear();
+    await render(makeLook());
+    useStoryBacklogCount.mock.calls.forEach((call) => expect(call[1]?.enabled ?? true).toBe(true));
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The date bar (FR-005, FR-019, FR-022)
 // ---------------------------------------------------------------------------
 
@@ -1056,13 +1100,13 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('Import');
   });
 
-  it('badge: the list\'s own count, not the cloud button\'s', async () => {
+  it('badge: the list\'s own count, not the photo button\'s', async () => {
     useStoryBacklogCount.mockReturnValue(9);
     getStoryBacklog.mockImplementation(async () => threeMemories());
     const { tree } = await renderNew();
     expect(badgeText(tree).props.children).toBe('3');
-    // The cloud icon keeps its own server count, as today.
-    expect(hostByTestId(tree, 'journal-header-photos').props.accessibilityLabel).toBe('Photos, 9');
+    // 102 T008 (changed on purpose): the New header's photo button no longer carries the server count.
+    expect(hostByTestId(tree, 'journal-header-photos').props.accessibilityLabel).toBe('Add or share photos');
   });
 
   it('badge: none at 0, none while loading, none when the list could not be read', async () => {

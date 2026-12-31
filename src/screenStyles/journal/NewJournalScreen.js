@@ -74,6 +74,8 @@ export default function NewJournalScreen({ navigation, route }) {
     Tabs: JournalTabs,
     Untold: UntoldList,
     useColours: useFrameColours,
+    // 102 T008: no sync pill, and the header photo button has no count.
+    quietSync: true,
   }), [tab]);
 
   return (
