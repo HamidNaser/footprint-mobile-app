@@ -5,11 +5,14 @@
  * button (both built by JournalScreen, as today) go in `extraItems`, before the frame's calendar
  * ("Events"), bell ("Notifications", `bellDot`) and picture ("My Profile"). Under 390 wide the
  * sync status moves to `below`, under the row; nothing is removed. No date control here.
+ * 102 T008: the title is in the text colour; with no `syncStatus` (New's quiet header) nothing
+ * is drawn for it.
  */
 import React from 'react';
 import { View, useWindowDimensions } from 'react-native';
 
 import { NewHeader } from '../frame/NewHeader';
+import { useFrameColours } from '../frame/useFrameColours';
 
 const NARROW_WIDTH = 390;
 
@@ -20,10 +23,12 @@ const layout = {
 export default function NewJournalHeader({ syncStatus, cloudButton, bellDot = false }) {
   const { width } = useWindowDimensions();
   const narrow = width < NARROW_WIDTH;
+  const colours = useFrameColours();
 
   return (
     <NewHeader
       title="Journal"
+      titleColour={colours.panel.text}
       bellDot={bellDot}
       extraItems={(
         <>

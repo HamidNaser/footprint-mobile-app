@@ -28,14 +28,25 @@ const layout = {
   tab: { flex: 1, minHeight: 32, paddingVertical: 7, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   label: { fontSize: 13 },
   badge: { borderRadius: 9, paddingHorizontal: 5, minWidth: 18, alignItems: 'center', justifyContent: 'center' },
+  quietBadge: { flexShrink: 0 },
+  // 102 T024 (FR-021): with `quietBadge` a long label wraps (large text, a 320 phone) rather than
+  // push the count badge out of its tab.
+  quietLabel: { flexShrink: 1, textAlign: 'center' },
   badgeText: { fontSize: 10, fontWeight: '700' },
   trailing: { paddingHorizontal: 8 },
   activeButton: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 };
 const ACTIVE_SLOP = { top: 6, bottom: 6, left: 6, right: 6 }; // 32 + 6 + 6 = 44
 
-export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = false }) {
-  const { panel, te, transparent } = useFrameColours();
+/**
+ * 102 T010: `quietBadge` (New Journal only) draws the underline tabs in the cover colour: the chosen
+ * label and line in `tabBar.activeLabel`, the others in the grey `tabBar.label`, and the count badge
+ * as a quiet cover tint (`tabBar.activeTint`) that has no fixed width, so a big count never clips.
+ * 102 T015: with `quietBadge` the count has a thousands separator ("1,248") on one line.
+ * Absent, nothing changes.
+ */
+export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = false, quietBadge = false }) {
+  const { panel, te, transparent, tabBar } = useFrameColours();
   return (
     <View testID="underline-tabs" style={[layout.row, { borderBottomColor: paleLine ? panel.tabLine : panel.line }]}>
       <View style={layout.tabs} accessibilityRole="tablist">
@@ -52,20 +63,24 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = f
               style={[
                 layout.tab,
                 chosen
-                  ? { borderBottomWidth: 2.5, borderBottomColor: panel.strong }
+                  ? { borderBottomWidth: 2.5, borderBottomColor: quietBadge ? tabBar.activeLabel : panel.strong }
                   : { borderBottomWidth: 2.5, borderBottomColor: transparent },
               ]}
             >
               <Text
                 testID={`underline-tab-label-${tab.id}`}
-                style={[layout.label, { color: panel.text, fontWeight: chosen ? '700' : '400' }]}
+                style={[layout.label, quietBadge ? layout.quietLabel : null, { color: quietBadge ? (chosen ? tabBar.activeLabel : tabBar.label) : panel.text, fontWeight: chosen ? '700' : '400' }]}
               >
                 {tab.label}
               </Text>
               {tab.count > 0 ? (
-                <View testID={`underline-tab-badge-${tab.id}`} style={[layout.badge, { backgroundColor: panel.strong }]}>
-                  <Text testID={`underline-tab-badge-text-${tab.id}`} style={[layout.badgeText, { color: te.onFilledPill }]}>
-                    {String(tab.count)}
+                <View testID={`underline-tab-badge-${tab.id}`} style={[layout.badge, quietBadge ? layout.quietBadge : null, { backgroundColor: quietBadge ? tabBar.activeTint : panel.strong }]}>
+                  <Text
+                    testID={`underline-tab-badge-text-${tab.id}`}
+                    style={[layout.badgeText, { color: quietBadge ? tabBar.activeLabel : te.onFilledPill }]}
+                    {...(quietBadge ? { numberOfLines: 1 } : null)}
+                  >
+                    {quietBadge ? tab.count.toLocaleString('en-US') : String(tab.count)}
                   </Text>
                 </View>
               ) : null}

@@ -7,6 +7,7 @@
  * Profile). `onBack` puts a back arrow ("Back") before the title. `extraItems` is drawn before the
  * calendar; `below` under the row. 9px between items, 8px below. Each item is 32px with a hit
  * slop that makes its touch area 44. There is no date control here (common.md section 10).
+ * 102 T007: an optional `titleColour` replaces the title's fixed blue; absent, it is unchanged.
  */
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -40,6 +41,7 @@ export function NewHeader({
   bellDot = false,
   extraItems,
   below,
+  titleColour,
 }) {
   const navigation = useNavigation();
   const colours = useFrameColours();
@@ -65,7 +67,7 @@ export function NewHeader({
           numberOfLines={1}
           accessibilityRole="header"
           testID="new-header-title"
-          style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}
+          style={[layout.title, { color: titleColour || colours.header.title, fontFamily: scriptFont }]}
         >
           {title}
         </Text>

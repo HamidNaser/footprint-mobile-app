@@ -144,7 +144,7 @@
  * text carries a `numberOfLines` that could cut a label off.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   Dimensions,
@@ -178,7 +178,7 @@ import { hour12Of, isPmHour, stepHour, stepMinute, toggleAmPmHour } from '../../
 // must not drift from the other two.
 import { memoriesLabel } from './CalendarListHeading';
 import { makeStyles } from '../../theme/makeStyles';
-import { useLook } from '../../theme/LookProvider';
+import { PaletteOverride, useLook } from '../../theme/LookProvider';
 import { palettes } from '../../theme/palettes';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -234,6 +234,43 @@ const VIEWS = [
 ];
 
 /**
+ * 102 T017 (FR-008): the New Journal's calendar offers a fourth view, "All time". It is a switch
+ * entry and not a view: choosing it picks `{kind: 'all'}` and the screen closes the sheet, so
+ * `state.view` is never `'all'`. Only `allowAll` adds it.
+ */
+const VIEWS_WITH_ALL = [...VIEWS, ['all', 'All time']];
+
+/**
+ * 102 T024 (FR-021): a view tab is about 31 high (14 text, 7 above and below); on the New
+ * Journal's sheet (`allowAll`) 7 more above and below take it to 44. Classic's tabs are unchanged.
+ */
+const ALL_VIEW_TAB_SLOP = { top: 7, bottom: 7 };
+
+/**
+ * 102 T017: the Journal's own colours (`screenStyleColours(...).calendar`) read as the palette keys
+ * this sheet's styles are built from. Surfaces, text and borders are the Journal's; the cover
+ * accent marks the chosen tab, the chosen day/month/year and today's ring.
+ */
+function palettedWith(palette, colours) {
+  return {
+    ...palette,
+    calendarPaper: colours.sheet,
+    calendarPaperShade: colours.line,
+    calendarTile: colours.soft,
+    calendarTileEmpty: colours.sheet,
+    calendarRule: colours.line,
+    calendarInk: colours.text,
+    calendarInkSoft: colours.quiet,
+    calendarFaded: colours.quiet,
+    calendarPicked: colours.accent,
+    calendarPickedSoft: colours.soft,
+    onPrimary: colours.onAccent,
+    calendarToday: colours.accent,
+    calendarGrab: colours.line,
+  };
+}
+
+/**
  * 041 T010: the same three slots with the Year tab reading "Age" -- `ageForm`'s own tabs
  * (contracts/calendar-sheet-age-form.md: "Tabs read Month and Age"). `viewsOffered` below also
  * drops Date from this one unconditionally: there is no single day in anybody's age, so it is
@@ -259,8 +296,8 @@ const VIEWS_AGE = [
  * and not as *offer no views at all*: a sheet with no view switch is one somebody could enter
  * and never leave, and a malformed prop is not a reason to build one.
  */
-function viewsOffered(views, ages) {
-  const source = ages ? VIEWS_AGE.filter(([view]) => view !== 'date') : VIEWS;
+function viewsOffered(views, ages, allowAll = false) {
+  const source = ages ? VIEWS_AGE.filter(([view]) => view !== 'date') : (allowAll ? VIEWS_WITH_ALL : VIEWS);
   if (!Array.isArray(views)) return source;
   const wanted = source.filter(([view]) => views.includes(view));
   return wanted.length ? wanted : source;
@@ -458,7 +495,7 @@ function countFor(map, key) {
   return typeof held === 'number' ? held : 0;
 }
 
-export const CalendarSheetBody = ({
+const CalendarSheetInner = ({
   visible,
   picked = null,
   index = null,
@@ -621,6 +658,17 @@ export const CalendarSheetBody = ({
    * has any use for it in; a caller wanting it on Month or Year view as well is not this task's.
    */
   dateFooter = null,
+  /**
+   * 102 T017 (FR-008): the Journal's own colours for this sheet -- `{sheet, text, quiet, line,
+   * soft, accent, onAccent}` -- replacing the parchment palette. Only the New Journal passes it;
+   * absent, the sheet is Classic's, byte for byte.
+   */
+  colours = null,
+  /**
+   * 102 T017 (FR-008): adds a fourth tab "All time", which calls `onPick({kind: 'all'})` (the
+   * screen closes the sheet, as for any pick). Only the New Journal passes it.
+   */
+  allowAll = false,
   // The two platform facts, defaulting to a phone's answers -- see this file's header.
   useNativeDriver = true,
   sheetStyle = null,
@@ -645,7 +693,7 @@ export const CalendarSheetBody = ({
 
   // Derived from props alone, and `VIEWS` itself when `views` says nothing and `ageForm` is
   // absent -- see `viewsOffered`.
-  const offered = viewsOffered(views, ages);
+  const offered = viewsOffered(views, ages, allowAll);
 
   // 041 T010: the twelve-at-a-time window is the sheet's own (`windowStartFor`/`stepWindow`); the
   // age form only additionally never starts or steps it below 0 -- there is no age -1.
@@ -1340,9 +1388,10 @@ export const CalendarSheetBody = ({
                     key={view}
                     testID={`calendar-view-${view}`}
                     style={[styles.viewTab, state.view === view && styles.viewTabCurrent]}
-                    onPress={() => switchView(view)}
+                    onPress={view === 'all' ? () => onPick({ kind: 'all' }) : () => switchView(view)}
+                    {...(allowAll ? { hitSlop: ALL_VIEW_TAB_SLOP } : null)}
                     accessibilityRole="button"
-                    accessibilityLabel={`${label} view`}
+                    accessibilityLabel={view === 'all' ? label : `${label} view`}
                     accessibilityState={{ selected: state.view === view }}
                   >
                     <Text
@@ -1742,5 +1791,24 @@ const useStyles = makeStyles((p) => {
   },
 };
 });
+
+/**
+ * 102 T017: with `colours`, the sheet is drawn under a palette carrying the Journal's own colours
+ * (`PaletteOverride`), so every style and icon below reads them through the one path it already
+ * uses; without it, this is the inner component alone -- Classic, unchanged.
+ */
+function ThemedInner(props) {
+  const { palette } = useLook();
+  const themed = useMemo(() => palettedWith(palette, props.colours), [palette, props.colours]);
+  return (
+    <PaletteOverride palette={themed}>
+      <CalendarSheetInner {...props} />
+    </PaletteOverride>
+  );
+}
+
+export const CalendarSheetBody = (props) => (
+  props.colours ? <ThemedInner {...props} /> : <CalendarSheetInner {...props} />
+);
 
 export default CalendarSheetBody;

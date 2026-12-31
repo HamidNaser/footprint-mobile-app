@@ -27,6 +27,7 @@
  * Pure; no React. The only place the frame's colour values and 'transparent' live.
  */
 import { DEFAULT_LOOK_COLOUR } from './lookColours';
+import { contrastRatio } from './journalLook';
 
 const WHITE = '#ffffff';
 const HEX6 = /^#[0-9a-f]{6}$/i;
@@ -66,6 +67,46 @@ function accentOf(hex) {
     [chroma, x, 0], [x, chroma, 0], [0, chroma, x], [0, x, chroma], [x, 0, chroma], [chroma, 0, x],
   ][sector];
   return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255];
+}
+
+
+/**
+ * 102 T002: `colour` moved toward black (`dir` -1) or white (`dir` 1), by the least amount (1%
+ * steps, rounded once) that reaches `target` contrast on every colour in `backgrounds`. Comes back
+ * untouched when it already does; the end of the line (black / white) when nothing does.
+ */
+function adapt(colour, backgrounds, target, dir) {
+  const end = dir > 0 ? WHITE : '#000000';
+  for (let n = 0; n <= 100; n += 1) {
+    const hex = n === 0 ? colour : mix(colour, end, n / 100);
+    if (backgrounds.every((bg) => contrastRatio(hex, bg) >= target)) return hex;
+  }
+  return end;
+}
+
+// Content-type marks (FR-015): muted, independent of the cover. Starting points are the designer's.
+const KIND_WHITE = { photo: '#397d58', text: '#486e9e', audio: '#85649c', video: '#ac792c' };
+const DARK_INK = '#0a1424';
+
+/**
+ * The kind colours must not move with the cover, so they are checked against the cards of twelve
+ * covers spread round the hue circle (the card is the one place the cover reaches them), not the
+ * person's own card. Computed once per look.
+ */
+const HUE_COVERS = ['#ff0000', '#ff8000', '#ffff00', '#80ff00', '#00ff00', '#00ff80',
+  '#00ffff', '#0080ff', '#0000ff', '#8000ff', '#ff00ff', '#ff0080'];
+const kindBackgrounds = {};
+function kindBackgroundsFor(dark) {
+  const key = dark ? 'dark' : 'white';
+  if (!kindBackgrounds[key]) {
+    kindBackgrounds[key] = HUE_COVERS.flatMap((hue) => {
+      const x = accentOf(hue);
+      return dark
+        ? [mix('#141a26', x, 0.154)]
+        : [mix(WHITE, x, 0.098), mix(WHITE, x, 0.21)];
+    });
+  }
+  return kindBackgrounds[key];
 }
 
 const shadow = (colour, opacity) => ({
@@ -141,6 +182,45 @@ export function screenStyleColours(look, c) {
     ? { row: panel.card[0], rowLine: panel.line, previewFill: panel.card[0], previewLine: PREVIEW_LINE, onButton: WHITE }
     : { row: WHITE, rowLine: ROW_LINE, previewFill: PREVIEW_FILL, previewLine: PREVIEW_LINE, onButton: WHITE };
 
+  // 102 T002: the New-only premium colours. Light looks darken a colour until it reads, Dark
+  // looks lighten it, so the cover's own hue is kept in both.
+  const dir = dark ? 1 : -1;
+  const kinds = {};
+  Object.keys(KIND_WHITE).forEach((k) => {
+    kinds[k] = adapt(dark ? mix(KIND_WHITE[k], WHITE, 0.3) : KIND_WHITE[k], kindBackgroundsFor(dark), 3, dir);
+  });
+  const sheet = panel.card[0];
+  const soft = mix(sheet, a, dark ? 0.3 : 0.2);
+  const quiet = adapt(dark ? '#9fb0c8' : mix('#4d4038', cover, 0.55), [sheet, soft], 4.5, dir);
+  let accent = adapt(mix(a, cover, 0.25), [sheet, soft], 3, dir);
+  // Words drawn on the accent: white or dark ink, whichever reads; move the accent until one does.
+  const onAccentOf = (x) => (contrastRatio(WHITE, x) >= contrastRatio(DARK_INK, x) ? WHITE : DARK_INK);
+  for (let i = 0; i < 100 && contrastRatio(onAccentOf(accent), accent) < 4.5; i += 1) {
+    accent = mix(accent, dark ? WHITE : '#000000', 0.03);
+  }
+  const calendar = {
+    sheet,
+    text: panel.text,
+    quiet,
+    line: panel.line,
+    soft,
+    accent,
+    onAccent: onAccentOf(accent),
+  };
+  const barBg = dark ? mix('#0a1424', a, 0.1) : mix(WHITE, a, 0.04);
+  const activeTint = mix(barBg, a, dark ? 0.3 : 0.2);
+  const barInk = adapt(accent, [barBg, activeTint], 4.5, dir);
+  const barQuiet = adapt(dark ? '#9fb0c8' : mix('#4d4038', cover, 0.55), [barBg], 4.5, dir);
+  const tabBar = {
+    background: barBg,
+    line: panel.line,
+    icon: barQuiet,
+    label: barQuiet,
+    activeIcon: barInk,
+    activeLabel: barInk,
+    activeTint,
+  };
+
   const title = HEADER[dark ? 'dark' : 'white'].title;
   return {
     page: dark ? mix('#0a1424', a, 0.07) : mix(WHITE, a, 0.154),
@@ -150,6 +230,9 @@ export function screenStyleColours(look, c) {
     panel,
     te,
     picker,
+    kinds,
+    calendar,
+    tabBar,
     header: { title, calendar: { ...CALENDAR }, bell: { ...BELL } },
   };
 }

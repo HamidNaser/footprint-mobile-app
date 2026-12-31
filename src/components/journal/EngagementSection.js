@@ -39,6 +39,8 @@ const DELETE_COMMENT_LABEL = 'Delete comment';
 // A 14px comment icon reaches 44 with 15 on each side; the 28px send button with 8.
 const COMMENT_ICON_SLOP = { top: 15, bottom: 15, left: 15, right: 15 };
 const SEND_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
+// 102 T020 (FR-017, FR-021): the premium Journal footer's Gallery icon.
+const OPEN_GALLERY_LABEL = 'Open gallery';
 
 /**
  * Format relative time for comments
@@ -294,11 +296,22 @@ export const EngagementSection = memo(({
   // 086 final review (FR-039). Optional `{ text }`: the New Home card's panel colours, for the
   // New row drawn with `likeSummary`. Without it that row uses today's palette greys.
   panelColours,
+  // 102 T020 (FR-017, FR-021; US4). Optional `{ text, quiet, onOpenGallery? }`, given only by the
+  // New Journal's premium card: today's collapsed row in the cover's colours (`text` for the
+  // counts, `quiet` for the icons), named buttons that reach 44, and -- with `onOpenGallery` -- an
+  // outlined Gallery icon first on the right, kept for read-only memories too. The expanded part
+  // is today's. Without it, the row is drawn exactly as before.
+  journalFooter,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
   const primaryInk = inkFor(palette, primaryColor);
+  // 102 T020: the premium footer's colours; today's greys without it.
+  const footCount = journalFooter ? { color: journalFooter.text } : null;
+  const footIcon = journalFooter ? journalFooter.quiet : palette.textSecondary;
+  const footArrow = journalFooter ? journalFooter.quiet : palette.textFaint;
+  const footButton = journalFooter ? styles.newActionButton : styles.actionButton;
   // 086 final review (FR-039): the New row's text and icon colour.
   const rowText = panelColours?.text || palette.textSecondary;
   // Internal expansion state if not controlled
@@ -514,7 +527,7 @@ export const EngagementSection = memo(({
                     ) : null;
                   })}
               </View>
-              <Text style={styles.countText}>
+              <Text style={[styles.countText, footCount]}>
                 {totalReactions}
               </Text>
             </View>
@@ -522,8 +535,8 @@ export const EngagementSection = memo(({
           
           {totalResponses > 0 && (
             <View style={styles.countItem}>
-              <Ionicons name="chatbubble-outline" size={16} color={palette.textSecondary} />
-              <Text style={styles.countText}>{totalResponses}</Text>
+              <Ionicons name="chatbubble-outline" size={16} color={footIcon} />
+              <Text style={[styles.countText, footCount]}>{totalResponses}</Text>
             </View>
           )}
           
@@ -531,40 +544,61 @@ export const EngagementSection = memo(({
             <Ionicons 
               name={isExpanded ? "chevron-up" : "chevron-down"} 
               size={16} 
-              color={palette.textFaint} 
+              color={footArrow} 
               style={styles.expandIcon}
             />
           )}
         </TouchableOpacity>
 
-        {/* Right side - quick actions */}
-        {!readOnly && (
+        {/* Right side - quick actions. 102 T020: on the premium footer, the outlined Gallery
+            icon comes first (also on a read-only memory, which can still be looked at). */}
+        {(!readOnly || typeof journalFooter?.onOpenGallery === 'function') && (
         <View style={styles.actionsRow}>
+          {typeof journalFooter?.onOpenGallery === 'function' && (
+            <TouchableOpacity
+              testID="memory-open-gallery"
+              style={footButton}
+              onPress={journalFooter.onOpenGallery}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={OPEN_GALLERY_LABEL}
+            >
+              <Ionicons name="images-outline" size={20} color={footIcon} />
+            </TouchableOpacity>
+          )}
+          {!readOnly && (
+          <>
           {/* React button */}
           <TouchableOpacity
-            style={styles.actionButton}
+            style={footButton}
             onPress={handleQuickReact}
             onLongPress={handleShowPicker}
             delayLongPress={300}
             activeOpacity={0.7}
+            {...(journalFooter
+              ? { accessibilityRole: 'button', accessibilityLabel: heartedByMe ? REMOVE_HEART_LABEL : HEART_LABEL }
+              : null)}
           >
             {userReaction ? (
               <Text style={styles.actionEmoji}>
                 {getReactionByKey(userReaction)?.emoji || '❤️'}
               </Text>
             ) : (
-              <Ionicons name="heart-outline" size={20} color={palette.textSecondary} />
+              <Ionicons name="heart-outline" size={20} color={footIcon} />
             )}
           </TouchableOpacity>
 
           {/* Comment button */}
           <TouchableOpacity
-            style={styles.actionButton}
+            style={footButton}
             onPress={handleToggle}
             activeOpacity={0.7}
+            {...(journalFooter ? { accessibilityRole: 'button', accessibilityLabel: COMMENTS_LABEL } : null)}
           >
-            <Ionicons name="chatbubble-outline" size={20} color={palette.textSecondary} />
+            <Ionicons name="chatbubble-outline" size={20} color={footIcon} />
           </TouchableOpacity>
+          </>
+          )}
         </View>
         )}
       </View>

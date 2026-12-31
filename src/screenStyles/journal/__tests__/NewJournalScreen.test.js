@@ -14,6 +14,7 @@
 
 let mockEntries = [];
 let mockDayEntries = [];
+const mockNavigate = jest.fn();
 // 090 T005: what `getEntriesByJournalId` (the "newest written" read behind FR-012) returns, and
 // the realtime hook's state, so a case can save a memory while away or raise the new-entries banner.
 let mockWritten = [];
@@ -130,7 +131,12 @@ jest.mock('../../../services/SettingsService', () => {
 jest.mock('../../../context', () => {
   const useRealtime = jest.fn(() => ({ isConnected: true, unreadNotificationCount: 0, notifications: [] }));
   const useSync = jest.fn(() => ({ pendingCount: 0, failedCount: 0, isSyncing: false, isOnline: true }));
-  return { __esModule: true, useRealtime, useSync, SyncState: { IDLE: 'idle' } };
+  return {
+    __esModule: true,
+    useRealtime,
+    useSync,
+    SyncState: { IDLE: 'idle', SYNCING: 'syncing', PAUSED: 'paused', ERROR: 'error', OFFLINE: 'offline', DISABLED: 'disabled' },
+  };
 });
 
 jest.mock('../../../context/AuthContext', () => ({
@@ -148,6 +154,21 @@ jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScr
 jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 // T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
+// 102 T024: the window width, so a case can draw the narrow (320 wide) phone. Everything else
+// (height, scale, fontScale) is the real hook's; with no width set, the real width too.
+let mockWindowWidth = null;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const actual = jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions');
+  const real = actual.default || actual;
+  return {
+    __esModule: true,
+    default: () => {
+      const dims = real();
+      return mockWindowWidth == null ? dims : { ...dims, width: mockWindowWidth };
+    },
+  };
+});
+
 jest.mock('../../../hooks/useStoryBacklogCount', () => {
   const useStoryBacklogCount = jest.fn(() => null);
   return { __esModule: true, useStoryBacklogCount, default: useStoryBacklogCount };
@@ -172,7 +193,7 @@ jest.mock('@react-navigation/native', () => {
   const React = require('react');
   const focused = new Map();
   return {
-    useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn() }),
+    useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }),
     useFocusEffect: (effect) => {
       React.useEffect(() => {
         focused.set(effect, effect());
@@ -571,6 +592,166 @@ describe('with newLook: the cloud button', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 102 T008: the quiet header (newLook.quietSync) -- no pill, a photo-with-plus button, no count
+// ---------------------------------------------------------------------------
+
+describe('102 T008: with newLook.quietSync', () => {
+  it('passes no sync status to the header', async () => {
+    const { tree } = await render(makeLook({ quietSync: true }));
+    expect(headerProps[headerProps.length - 1].syncStatus).toBeUndefined();
+    expect(textsAnywhere(byTestId(tree, 'fake-header-sync'))).toHaveLength(0);
+  });
+
+  it('draws the photo-with-plus button named "Add or share photos", with no badge and no cloud icon', async () => {
+    useStoryBacklogCount.mockReturnValue(3);
+    const { tree } = await render(makeLook({ quietSync: true }));
+    const control = byTestId(tree, 'journal-header-photos');
+    expect(control.props.accessibilityLabel).toBe('Add or share photos');
+    expect(control.props.accessibilityRole).toBe('button');
+    expect(textsAnywhere(control)).not.toContain('3');
+    const icons = iconsIn(control);
+    expect(icons.some((name) => name.startsWith('cloud-upload'))).toBe(false);
+    expect(icons.some((name) => name.startsWith('images'))).toBe(true);
+    expect(icons.some((name) => name.startsWith('add'))).toBe(true);
+  });
+
+  it('still opens the photos sheet, whose rows navigate as today', async () => {
+    const { tree, navigation } = await render(makeLook({ quietSync: true }));
+    expect(byTestId(tree, 'photos-sheet')).toBeUndefined();
+    await tap(tree, 'journal-header-photos');
+    expect(byTestId(tree, 'photos-sheet')).toBeDefined();
+    await tap(tree, 'photos-sheet-import');
+    expect(navigation.navigate).toHaveBeenCalledWith('Import');
+  });
+
+  it('asks for no count (the hook is turned off), while Classic-shaped looks leave it on', async () => {
+    useStoryBacklogCount.mockClear();
+    await render(makeLook({ quietSync: true }));
+    expect(useStoryBacklogCount).toHaveBeenCalled();
+    useStoryBacklogCount.mock.calls.forEach((call) => expect(call[1]).toEqual({ enabled: false }));
+    useStoryBacklogCount.mockClear();
+    await render(makeLook());
+    useStoryBacklogCount.mock.calls.forEach((call) => expect(call[1]?.enabled ?? true).toBe(true));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 102 T009: quiet banner, no quick bar, no background picture (newLook flags)
+// ---------------------------------------------------------------------------
+
+describe('102 T009: with newLook.quietSync / hideQuickCapture / hideBackground', () => {
+  const { useSync } = require('../../../context');
+  const quiet = (extra) => makeLook({ quietSync: true, hideQuickCapture: true, hideBackground: true, ...extra });
+  const syncValue = (o = {}) => ({
+    syncState: 'idle', pendingCount: 0, failedCount: 0, isSyncing: false, isOnline: true,
+    isInitialized: true, lastSyncTime: new Date(), refusedMemories: [], triggerSync: jest.fn(), ...o,
+  });
+  const bannerTexts = (tree) => textsAnywhere(tree.root.findByType(SyncStatusBadge));
+  afterEach(() => { useSync.mockReturnValue({ pendingCount: 0, failedCount: 0, isSyncing: false, isOnline: true }); });
+
+  it('synced shows no banner', async () => {
+    useSync.mockReturnValue(syncValue());
+    const { tree } = await render(quiet());
+    expect(tree.root.findByType(SyncStatusBadge).props.showLastSync).toBe(false);
+    expect(tree.root.findByType(SyncStatusBadge).findAll((n) => typeof n.type === 'string')).toHaveLength(0);
+    expect(bannerTexts(tree)).not.toContain('Synced');
+  });
+
+  it('without the flag the banner still shows "Synced" with the last sync, as today', async () => {
+    useSync.mockReturnValue(syncValue());
+    const { tree } = await render(makeLook());
+    expect(tree.root.findByType(SyncStatusBadge).props.showLastSync).toBe(true);
+    expect(bannerTexts(tree)).toContain('Synced');
+  });
+
+  it.each([
+    ['offline', { syncState: 'offline' }, 'Offline'],
+    ['sync error, with Retry', { syncState: 'error' }, 'Sync Error'],
+    ['sync turned off', { syncState: 'disabled' }, 'Sync Disabled'],
+    ['waiting', { pendingCount: 2 }, '2 pending'],
+    ['not sent', { failedCount: 3 }, '3 not sent'],
+  ])('still shows %s', async (_name, value, text) => {
+    useSync.mockReturnValue(syncValue(value));
+    const { tree } = await render(quiet());
+    expect(bannerTexts(tree)).toContain(text);
+    if (value.syncState === 'error' || value.failedCount) expect(bannerTexts(tree)).toContain('Retry');
+  });
+
+  it('hides the in-progress "Syncing..." line on New (FR-005), but still shows it without the flag', async () => {
+    useSync.mockReturnValue(syncValue({ syncState: 'syncing' }));
+    const quietTree = (await render(quiet())).tree;
+    expect(bannerTexts(quietTree)).not.toContain('Syncing...');
+    const plainTree = (await render(makeLook())).tree;
+    expect(bannerTexts(plainTree)).toContain('Syncing...');
+  });
+
+  it('still shows queued work while a sync runs on New', async () => {
+    useSync.mockReturnValue(syncValue({ syncState: 'syncing', pendingCount: 2 }));
+    const { tree } = await render(quiet());
+    // Work is still queued, so the line stays (it names the sync in progress and offers Retry).
+    expect(bannerTexts(tree)).toContain('Retry');
+  });
+
+  it('still shows the card\'s "Unfinished edit — continue" line', async () => {
+    const store = require('../../../services/CaptureDraftStore').default;
+    store.load.mockImplementation(async () => ({ entryLocalId: 'p-1' }));
+    try {
+      mockDayEntries = [photoOnly('p-1')];
+      const { tree } = await render(quiet());
+      // The card is a stand-in here; the screen drives its "Unfinished edit — continue" line by this prop.
+      const cards = tree.root.findAllByType(JournalEntryCard);
+      expect(cards.length).toBeGreaterThan(0);
+      expect(cards[0].props.hasUnfinishedEdit).toBe(true);
+    } finally {
+      store.load.mockImplementation(async () => null);
+    }
+  });
+
+  it('+ still opens capture with today\'s starting audience (none passed, so the capture screen\'s own)', () => {
+    const CaptureFab = require('../../../components/capture/CaptureFab').default;
+    mockNavigate.mockClear();
+    let fab;
+    act(() => { fab = create(<CaptureFab color="#000" />); });
+    mounted.push(fab);
+    const button = fab.root.findAll((n) => n.props.testID === 'capture-fab' && typeof n.props.onPress === 'function')[0];
+    act(() => { button.props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('Capture', { mode: 'new' });
+  });
+
+  it('still shows refused memories', async () => {
+    useSync.mockReturnValue(syncValue({ failedCount: 1, refusedMemories: [{ operationId: 'o1', title: 'A refused note', day: '2026-12-01' }] }));
+    const { tree } = await render(quiet());
+    expect(bannerTexts(tree).join(' ')).toContain('A refused note');
+  });
+
+  it('still shows the connection banner and the new entries line', async () => {
+    mockRealtime.hasNewEntries = true;
+    const { tree } = await render(quiet());
+    expect(tree.root.findAllByType(ConnectionStatusIndicator)).toHaveLength(1);
+    expect(textsAnywhere(tree.root).some((t) => t.includes('Tap to refresh'))).toBe(true);
+  });
+
+  it('draws no quick bar and no "Keeping that note…" row', async () => {
+    const { tree } = await render(quiet());
+    expect(tree.root.findAll((n) => typeof n.props.onSend === 'function' && n.props.placeholder === 'Message...')).toHaveLength(0);
+    expect(textsAnywhere(tree.root).some((t) => t.includes('Keeping that note'))).toBe(false);
+  });
+
+  it('draws no background picture, but the memories are still drawn', async () => {
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(quiet());
+    expect(tree.root.findAllByType(JournalBackground)).toHaveLength(0);
+    expect(tree.root.findAllByType(JournalEntryCard).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the quick bar and the background with only the sync flag set', async () => {
+    const { tree } = await render(makeLook({ quietSync: true }));
+    expect(tree.root.findAll((n) => typeof n.props.onSend === 'function' && n.props.placeholder === 'Message...').length).toBeGreaterThan(0);
+    expect(tree.root.findAllByType(JournalBackground)).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The date bar (FR-005, FR-019, FR-022)
 // ---------------------------------------------------------------------------
 
@@ -619,17 +800,29 @@ describe('with newLook: the plain date bar', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Entry cards get the frame (FR-019)
+// Entry cards get the premium journalLook (FR-019; 102 T011 replaces the 090 frame)
 // ---------------------------------------------------------------------------
 
 describe('entry cards', () => {
-  it('get frame { colors: panel.card, border: panel.line } and no newLook with newLook', async () => {
+  // 102 T011: was "get frame { colors: panel.card, border: panel.line } and no newLook with
+  // newLook". On New the card now gets `journalLook` (the New colours and their kind colours)
+  // instead of `frame` (research R2, contract).
+  it('get journalLook { colours, kindColours }, no frame and no newLook with newLook', async () => {
     mockDayEntries = [photoOnly('p-1')];
     const { tree } = await render(makeLook());
     const cards = tree.root.findAllByType(JournalEntryCard);
     expect(cards.length).toBeGreaterThan(0);
-    expect(cards[0].props.frame).toEqual({ colors: COLOURS.panel.card, border: COLOURS.panel.line });
+    expect(cards[0].props.journalLook).toEqual({ colours: COLOURS, kindColours: COLOURS.kinds });
+    expect('frame' in cards[0].props).toBe(false);
     expect(cards[0].props.newLook).toBeUndefined();
+  });
+
+  it('get no journalLook prop without newLook', async () => {
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(undefined);
+    const cards = tree.root.findAllByType(JournalEntryCard);
+    expect(cards.length).toBeGreaterThan(0);
+    expect('journalLook' in cards[0].props).toBe(false);
   });
 
   it('get no frame prop at all without newLook', async () => {
@@ -638,6 +831,47 @@ describe('entry cards', () => {
     const cards = tree.root.findAllByType(JournalEntryCard);
     expect(cards.length).toBeGreaterThan(0);
     expect('frame' in cards[0].props).toBe(false);
+  });
+});
+
+// 102 T012 (FR-019): on Dark, with two cover colours, the cards get the Dark New colours and
+// draw the Dark panel card, with the memory date reading on it.
+describe('102 T012: entry cards on Dark, with two cover colours', () => {
+  const { scan, unreadable, whiteLeft, renderLook, unmountAll } = require('../../../theme/testing/lookKit');
+
+  async function renderDark(cover) {
+    const colours = screenStyleColours('dark', cover);
+    const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
+    let tree;
+    await act(async () => {
+      tree = create(
+        <LookProvider initialLook="dark">
+          <JournalScreen navigation={navigation} newLook={makeLook({ useColours: () => colours })} />
+        </LookProvider>,
+      );
+    });
+    await flush();
+    mounted.push(tree);
+    return { tree, colours };
+  }
+
+  it.each(['#0066ad', '#c2185b'])('cover %s', async (cover) => {
+    mockDayEntries = [{ ...photoOnly('p-1'), syncStatus: 'synced' }];
+    const { tree, colours } = await renderDark(cover);
+    const card = tree.root.findAllByType(JournalEntryCard)[0];
+    expect(card.props.journalLook).toEqual({ colours, kindColours: colours.kinds });
+    // The card is a stand-in in this file, so the real one is drawn with the props the screen
+    // handed it, on Dark.
+    const { JournalEntryCard: RealCard } = jest.requireActual('../../../components/journal/JournalEntryCard');
+    const real = await renderLook(<RealCard {...card.props} />, 'dark');
+    const s = StyleSheet.flatten(real.toJSON().props.style);
+    expect(s.backgroundColor).toBe(colours.panel.card[0]);
+    expect(s.borderColor).toBe(colours.panel.line);
+    const found = scan(real, 'dark');
+    expect(found.texts.map((t) => t.text)).toContain('Jun 10, 2026');
+    expect(unreadable(found)).toEqual([]);
+    expect(whiteLeft(found)).toEqual([]);
+    await unmountAll();
   });
 });
 
@@ -655,6 +889,16 @@ describe('entry cards: the side inset', () => {
     const style = StyleSheet.flatten(feedList(tree).props.contentContainerStyle);
     expect(style.paddingHorizontal).toBe(10);
     expect(style.paddingTop).toBe(8);
+  });
+
+  // 102 T022 (FR-018): with the New bottom bar the last memory's controls stay reachable -- the
+  // feed's bottom padding is at least the New bar's height plus the + button (56) and its gap.
+  it('leaves room below the last memory for the New bar and the + button with newLook', async () => {
+    const { NEW_TAB_BAR_HEIGHT } = require('../../frame/newTabBarSize');
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(makeLook());
+    const style = StyleSheet.flatten(feedList(tree).props.contentContainerStyle);
+    expect(style.paddingBottom).toBeGreaterThanOrEqual(NEW_TAB_BAR_HEIGHT + 56);
   });
 
   it('is none without newLook', async () => {
@@ -926,14 +1170,14 @@ describe('NewJournalScreen', () => {
     expect(look.tab).toBe('today');
   });
 
-  it('shows the tabs Today and Untold moments, Today first and chosen on opening', async () => {
+  it('shows the tabs My Journal and Untold Stories, My Journal first and chosen on opening', async () => {
     const { tree } = await renderNew();
     const labels = tree.root
       .findAll((n) => typeof n.type === 'string' && /^underline-tab-label-/.test(n.props.testID || ''))
       .map((n) => [n.props.testID, n.props.children]);
     expect(labels).toEqual([
-      ['underline-tab-label-today', 'Today'],
-      ['underline-tab-label-untold', 'Untold moments'],
+      ['underline-tab-label-today', 'My Journal'],
+      ['underline-tab-label-untold', 'Untold Stories'],
     ]);
     expect(hostByTestId(tree, 'underline-tab-today').props.accessibilityState).toEqual({ selected: true });
     expect(hostByTestId(tree, 'underline-tab-untold').props.accessibilityState).toEqual({ selected: false });
@@ -968,7 +1212,7 @@ describe('NewJournalScreen', () => {
     const { tree } = await renderNew(look);
     const expected = screenStyleColours(look, '#0066ad');
     const label = hostByTestId(tree, 'underline-tab-label-today');
-    expect(StyleSheet.flatten(label.props.style).color).toBe(expected.panel.text);
+    expect(StyleSheet.flatten(label.props.style).color).toBe(expected.tabBar.activeLabel); // 102 T010: the chosen tab is in the cover colour
     const bar = StyleSheet.flatten(hostByTestId(tree, 'date-bar').props.style);
     expect(bar.backgroundColor).toBe(expected.transparent);
   });
@@ -1029,6 +1273,10 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
       );
     });
     await flush();
+    // 102 T015: Untold Stories follows the chosen period; this block's memories are dated 2026-09
+    // to 2026-11, so it runs under All time, where every one of them shows.
+    await act(async () => { tree.root.findByType(CalendarSheet).props.onPick({ kind: 'all' }); });
+    await flush();
     mounted.push(tree);
     return { tree, navigation };
   }
@@ -1056,13 +1304,13 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('Import');
   });
 
-  it('badge: the list\'s own count, not the cloud button\'s', async () => {
+  it('badge: the list\'s own count, not the photo button\'s', async () => {
     useStoryBacklogCount.mockReturnValue(9);
     getStoryBacklog.mockImplementation(async () => threeMemories());
     const { tree } = await renderNew();
     expect(badgeText(tree).props.children).toBe('3');
-    // The cloud icon keeps its own server count, as today.
-    expect(hostByTestId(tree, 'journal-header-photos').props.accessibilityLabel).toBe('Photos, 9');
+    // 102 T008 (changed on purpose): the New header's photo button no longer carries the server count.
+    expect(hostByTestId(tree, 'journal-header-photos').props.accessibilityLabel).toBe('Add or share photos');
   });
 
   it('badge: none at 0, none while loading, none when the list could not be read', async () => {
@@ -1224,7 +1472,7 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     expect(inUntold(tree, 'to-write-photo-o1-1')).toHaveLength(0);
   });
 
-  it('has no quick bar, no date bar and no background picture on Untold moments: they stay in Today\'s hidden area', async () => {
+  it('has no quick bar, no date bar and no background picture on Untold moments, and Today has the date bar but no quick bar or background (102 T009)', async () => {
     getStoryBacklog.mockImplementation(async () => threeMemories());
     const { tree } = await renderNew();
     await showUntold(tree);
@@ -1233,9 +1481,13 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     expect(quickBars(untoldArea(tree))).toHaveLength(0);
     expect(untoldArea(tree).findAll((n) => n.props.testID === 'date-bar')).toHaveLength(0);
     expect(untoldArea(tree).findAllByType(JournalBackground)).toHaveLength(0);
-    expect(quickBars(todayArea(tree)).length).toBeGreaterThan(0);
-    expect(todayArea(tree).findAll((n) => n.props.testID === 'date-bar').length).toBeGreaterThan(0);
-    expect(todayArea(tree).findAllByType(JournalBackground)).toHaveLength(1);
+    // 102 T009 (changed on purpose): New's Today has no quick bar and no background picture.
+    expect(quickBars(todayArea(tree))).toHaveLength(0);
+    // 102 T013 (changed on purpose): the date bar left Today's area for above the tabs, so it is in
+    // neither area and shows on both tabs.
+    expect(todayArea(tree).findAll((n) => n.props.testID === 'date-bar')).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props.testID === 'date-bar' && typeof n.type === 'string')).toHaveLength(1);
+    expect(todayArea(tree).findAllByType(JournalBackground)).toHaveLength(0);
     // The plain tinted page around both: the frame's NewPage.
     expect(tree.root.findByType(NewPage).findAll((n) => n.props.testID === 'journal-untold-area').length).toBeGreaterThan(0);
   });
@@ -1248,5 +1500,87 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     await act(async () => { await row.props.onPress(); });
     await flush();
     expect(navigation.navigate).toHaveBeenCalledWith('Capture', expect.objectContaining({ writeReturnTo: 'Journal' }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 102 T024: accessibility pass -- touch areas, spoken labels, large text, narrow phone (FR-021)
+// ---------------------------------------------------------------------------
+
+describe('102 T024: the New Journal header and tabs (FR-021, SC-007)', () => {
+  async function renderNew() {
+    const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
+    let tree;
+    await act(async () => {
+      tree = create(
+        <LookProvider initialLook="white">
+          <NewJournalScreen navigation={navigation} />
+        </LookProvider>,
+      );
+    });
+    await flush();
+    mounted.push(tree);
+    return tree;
+  }
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  const slop = (node, a, b) => ((node.props.hitSlop || {})[a] || 0) + ((node.props.hitSlop || {})[b] || 0);
+
+  afterEach(() => { mockWindowWidth = null; });
+
+  it('each tab reaches 44 high (32 drawn + the slop above and below) and is a named tab', async () => {
+    const tree = await renderNew();
+    ['today', 'untold'].forEach((id) => {
+      const tab = hostByTestId(tree, `underline-tab-${id}`);
+      expect(flat(tab).minHeight + slop(tab, 'top', 'bottom')).toBeGreaterThanOrEqual(44);
+      expect(tab.props.accessibilityRole).toBe('tab');
+    });
+  });
+
+  it('large text on a narrow phone: a tab label wraps rather than push the count badge out of its tab', async () => {
+    mockWindowWidth = 320;
+    // Dated today: the badge counts the period on screen, which opens on today.
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const many = Array.from({ length: 12 }, (_, i) => memory(`big-${i}`, today));
+    // ("1,248" itself is JournalScreen.premiumPeriod.test.js's case; a short list keeps this one quick.)
+    getStoryBacklog.mockImplementation(async () => backlogData({ count: 12, places: [{ placeId: 'p-big', placeName: 'Lenexa', memories: many }] }));
+    const tree = await renderNew();
+    ['today', 'untold'].forEach((id) => {
+      const label = hostByTestId(tree, `underline-tab-label-${id}`);
+      expect(flat(label).flexShrink).toBe(1);
+      expect(label.props.numberOfLines).toBeUndefined();
+      expect(label.props.allowFontScaling).not.toBe(false);
+    });
+    const badge = hostByTestId(tree, 'underline-tab-badge-untold');
+    expect(badge).toBeDefined();
+    expect(flat(badge).flexShrink).toBe(0);
+    expect(hostByTestId(tree, 'underline-tab-badge-text-untold').props.numberOfLines).toBe(1);
+    expect(hostByTestId(tree, 'underline-tab-badge-text-untold').props.children).toBe('12');
+  });
+
+  it('a narrow phone (320 wide): the header keeps the photo button, calendar, bell and picture, each reaching 44', async () => {
+    mockWindowWidth = 320;
+    const tree = await renderNew();
+    const title = hostByTestId(tree, 'new-header-title');
+    // The title gives way (one line, taking what is left), so no button is pushed off the row.
+    expect(flat(title).flex).toBe(1);
+    expect(title.props.numberOfLines).toBe(1);
+    const photo = hostByTestId(tree, 'journal-header-photos');
+    expect(photo.props.accessibilityLabel).toBe('Add or share photos');
+    const header = hostByTestId(tree, 'new-header');
+    const buttons = header.findAll((n) => typeof n.type === 'string' && n.props.accessibilityRole === 'button' && n.props.accessibilityLabel);
+    const labels = buttons.map((b) => b.props.accessibilityLabel);
+    expect(labels).toEqual(expect.arrayContaining(['Add or share photos', 'Events', 'Notifications', 'My Profile']));
+    buttons.forEach((b) => {
+      const s = flat(b);
+      const drawn = s.width ?? s.minWidth ?? (24 + 2 * (s.padding || 0));
+      const high = s.height ?? s.minHeight ?? (24 + 2 * (s.padding || 0));
+      expect(drawn + slop(b, 'left', 'right')).toBeGreaterThanOrEqual(44);
+      expect(high + slop(b, 'top', 'bottom')).toBeGreaterThanOrEqual(44);
+    });
+    // The date bar between its two 44-wide arrows, and its period shrinks to fit.
+    expect(flat(hostByTestId(tree, 'date-bar-previous')).minWidth).toBeGreaterThanOrEqual(44);
+    expect(flat(hostByTestId(tree, 'date-bar-next')).minWidth).toBeGreaterThanOrEqual(44);
+    expect(flat(hostByTestId(tree, 'date-bar-period')).flex).toBe(1);
   });
 });

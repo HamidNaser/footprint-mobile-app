@@ -294,3 +294,79 @@ describe('panel.tabLine (096 T015)', () => {
     expect(d.tabLine).toBe(d.line);
   });
 });
+
+// 102 T002: New-only premium colour keys (kinds, calendar, tabBar), White and Dark, from the cover.
+describe('premium look colours (102 T002)', () => {
+  const { contrastRatio } = require('../journalLook');
+  const COVERS = ['#5a3a26', '#0066ad', '#ffffff', '#fffde7', '#000000', '#0a0a1a', '#ffd400', '#00ff00', 'not a colour'];
+  const HEX = /^#[0-9a-f]{6}$/;
+  const cards = (g) => g.panel.card;
+
+  it('has exactly the contract keys', () => {
+    const g = screenStyleColours('white', '#5a3a26');
+    expect(Object.keys(g.kinds).sort()).toEqual(['audio', 'photo', 'text', 'video']);
+    expect(Object.keys(g.calendar).sort()).toEqual(['accent', 'line', 'onAccent', 'quiet', 'sheet', 'soft', 'text']);
+    expect(Object.keys(g.tabBar).sort()).toEqual(
+      ['activeIcon', 'activeLabel', 'activeTint', 'background', 'icon', 'label', 'line'],
+    );
+  });
+
+  it('leaves the existing keys alone (same set as before)', () => {
+    expect(Object.keys(screenStyleColours('dark', '#0066ad')).sort()).toEqual(
+      ['calendar', 'header', 'kinds', 'page', 'panel', 'picker', 'script', 'shadow', 'tabBar', 'te', 'transparent'],
+    );
+  });
+
+  describe.each(['white', 'dark'])('%s', (look) => {
+    describe.each(COVERS)('cover %s', (cover) => {
+      const g = screenStyleColours(look, cover);
+
+      it('every value is a solid #rrggbb', () => {
+        for (const set of [g.kinds, g.calendar, g.tabBar]) {
+          for (const v of Object.values(set)) expect(v).toMatch(HEX);
+        }
+      });
+
+      it('kind colours reach 3:1 on the card (both ends)', () => {
+        for (const v of Object.values(g.kinds)) {
+          for (const card of cards(g)) expect(contrastRatio(v, card)).toBeGreaterThanOrEqual(3);
+        }
+      });
+
+      it('kind colours do not depend on the cover', () => {
+        expect(g.kinds).toEqual(screenStyleColours(look, '#123456').kinds);
+      });
+
+      it('calendar: accent 3:1, text and quiet 4.5:1 on the sheet; onAccent 4.5:1 on the accent', () => {
+        const c = g.calendar;
+        expect(contrastRatio(c.accent, c.sheet)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(c.text, c.sheet)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(c.quiet, c.sheet)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(c.onAccent, c.accent)).toBeGreaterThanOrEqual(4.5);
+      });
+
+      it('tab bar: labels 4.5:1, icons 3:1, chosen tab readable on its highlight', () => {
+        const t = g.tabBar;
+        expect(contrastRatio(t.label, t.background)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(t.icon, t.background)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(t.activeLabel, t.activeTint)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(t.activeLabel, t.background)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(t.activeIcon, t.activeTint)).toBeGreaterThanOrEqual(3);
+      });
+    });
+  });
+
+  it('the accent follows the cover (different covers, different accents)', () => {
+    for (const look of ['white', 'dark']) {
+      expect(screenStyleColours(look, '#0066ad').calendar.accent)
+        .not.toBe(screenStyleColours(look, '#5a3a26').calendar.accent);
+    }
+  });
+
+  it('Dark kind colours are lighter than White ones', () => {
+    const w = screenStyleColours('white', '#5a3a26').kinds;
+    const d = screenStyleColours('dark', '#5a3a26').kinds;
+    const { relativeLuminance } = require('../journalLook');
+    for (const k of Object.keys(w)) expect(relativeLuminance(d[k])).toBeGreaterThan(relativeLuminance(w[k]));
+  });
+});

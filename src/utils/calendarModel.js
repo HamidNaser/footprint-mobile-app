@@ -698,6 +698,50 @@ function openSet(openMonths) {
 }
 
 /**
+ * 102 T006: All time -- every memory under one heading per year, newest year first (FR-010,
+ * US2 scenario 7).
+ *
+ * `{ kind: 'yearHeading', key: 'YYYY', label: 'YYYY', count, open }`. An open year is followed by
+ * exactly today's year layout (`yearRows`): its month headings, each collapsible, an open month
+ * followed by its own rows. Both levels read the **one** `openMonths` set the screen already
+ * holds -- a year by its `YYYY` key, a month by its `YYYY-MM` key -- so no second piece of state
+ * exists. A closed year builds nothing under it.
+ *
+ * `stickyIndices` holds the year headings only. There is **no "year not known" group**: every
+ * memory has at least a year (owner, 2026-12-30), and one whose date cannot be read at all is
+ * left out, as `buildRows` leaves it out.
+ */
+function allTimeRows(placed, open, compareInDay) {
+  const byYear = new Map();
+  placed.forEach((p) => {
+    if (p.precision !== 'day' && p.precision !== 'month' && p.precision !== 'year') return;
+    const year = Number(p.key.slice(0, 4));
+    if (!fourDigitYear(year)) return;
+    if (!byYear.has(year)) byYear.set(year, []);
+    byYear.get(year).push(p);
+  });
+
+  const rows = [];
+  const stickyIndices = [];
+  [...byYear.keys()].sort((a, b) => b - a).forEach((year) => {
+    const group = byYear.get(year);
+    const key = String(year);
+    const isOpen = open.has(key);
+    stickyIndices.push(rows.length);
+    rows.push({ kind: 'yearHeading', key, label: key, count: group.length, open: isOpen });
+    if (isOpen) rows.push(...yearRows(group, { year }, open, compareInDay).rows);
+  });
+
+  return { rows, stickyIndices };
+}
+
+/** The rows of the All time list: see `allTimeRows`. */
+export function buildAllTimeRows(entries, openMonths, compareInDay) {
+  const placed = (Array.isArray(entries) ? entries : []).map(place).filter(Boolean);
+  return allTimeRows(placed, openSet(openMonths), compareInDay);
+}
+
+/**
  * The flat rows of a month or year list (research R8), as `{ rows, stickyIndices }`.
  *
  * One flat list rather than a section list, because a card's map pin scrolls by row index
@@ -741,6 +785,7 @@ export function buildRows(entries, picked, openMonths, compareInDay) {
 
   if (picked.kind === 'month') return monthRows(placed, picked, compareInDay);
   if (picked.kind === 'year') return yearRows(placed, picked, openSet(openMonths), compareInDay);
+  if (picked.kind === 'all') return allTimeRows(placed, openSet(openMonths), compareInDay);
   return emptyRows();
 }
 

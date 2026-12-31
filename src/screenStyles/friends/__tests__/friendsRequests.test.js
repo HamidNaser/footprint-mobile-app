@@ -172,7 +172,8 @@ describe('092 T010: Requests inside the Friends tab, real navigators', () => {
   const textOf = (node) => [].concat(node.props.children).flat(3).filter((c) => typeof c === 'string').join('');
   const textsIn = (root) => root.findAllByType(require('react-native').Text).map(textOf);
 
-  const tabBar = () => tree.root.findByType(require('@react-navigation/bottom-tabs').BottomTabBar);
+  const tabBar = () => tree.root.findAll((n) => n.type === require('@react-navigation/bottom-tabs').BottomTabBar
+    || n.type === require('../../frame/NewTabBar').NewTabBar)[0]; // 102 T022: the New bar on a New screen
   const focusedTab = () => { const { state } = tabBar().props; return state.routes[state.index].name; };
   const friendsStack = () => {
     const friends = tabBar().props.state.routes.find((r) => r.name === 'Friends');

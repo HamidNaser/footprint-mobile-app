@@ -248,6 +248,16 @@ function draftFirstWords(draft) {
  * word through `calendarModel.isDescending`, so anything else means ascending anyway.)
  */
 function rangeFor(picked) {
+  // 102 T006: All time -- every memory, whatever its precision, oldest first like the others.
+  if (picked?.kind === 'all') {
+    return {
+      from: '0001-01-01',
+      to: '9999-12-31',
+      precisions: ['day', 'month', 'year'],
+      order: 'ASC',
+    };
+  }
+
   if (picked?.kind === 'year') {
     const { year } = picked;
     if (!fourDigitYear(year)) return null;
@@ -295,10 +305,30 @@ function rangeFor(picked) {
  * must not be allowed to disagree (fix round 1, finding A).
  */
 function periodLabel(picked) {
+  // 102 T013 (R13): All time is named in words of its own; it has no date to format. Only the New
+  // Journal can pick it (`handleCalendarPick`), so Classic never reaches this line.
+  if (picked?.kind === 'all') return ALL_TIME_LABEL;
   if (picked?.kind !== 'month' && picked?.kind !== 'year') return null;
   const range = rangeFor(picked);
   return range ? formatPeriodDate(range.from, picked.kind) : null;
 }
+
+/** 102 T013 (US2 scenario 1, R13): what the date bar reads under All time. */
+const ALL_TIME_LABEL = 'All time';
+
+/** 102 T013 (R13): the New Journal's long day -- "Wednesday, Dec 16, 2026". */
+const LONG_DAY_FORMAT = { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' };
+
+/**
+ * 102 T015: the date bar's words for a day on the New Journal, shared with the Untold list's
+ * empty-period line ("No untold stories on Wednesday, Dec 16, 2026."), so the two always agree.
+ */
+function longDayWords(date) {
+  return new Date(date).toLocaleDateString(undefined, LONG_DAY_FORMAT);
+}
+
+/** Today's short day -- "Wed, Dec 16" -- which Classic keeps. */
+const SHORT_DAY_FORMAT = { weekday: 'short', month: 'short', day: 'numeric' };
 
 /**
  * The newest civil day the journal holds a day-dated memory on, or null (016 FR-012).
@@ -390,17 +420,23 @@ const DateSelector = ({
   // an arrow at each edge (touch area 44), the date centred and semibold, in those colours.
   // Absent (Classic), the bar below is exactly today's.
   colours = null,
+  // 102 T013 (R13, FR-006): set by the New Journal with `newLook.datebarAbove` -- the long day
+  // ("Wednesday, Dec 16, 2026"), arrows named "Previous period" / "Next period", and an arrow
+  // that cannot move (All time, or the end of the journal) drawn greyed and refusing the tap.
+  // Absent (Classic, and New without the flag), the bar is exactly today's.
+  premiumPeriod = false,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const formattedDate = useMemo(() => {
-    const d = new Date(date);
-    return d.toLocaleDateString(undefined, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    });
-  }, [date]);
+    if (premiumPeriod) return longDayWords(date);
+    return new Date(date).toLocaleDateString(undefined, SHORT_DAY_FORMAT);
+  }, [date, premiumPeriod]);
+  const arrowNoun = premiumPeriod ? 'period' : periodKind;
+  const arrowColour = (enabled) => {
+    if (!colours) return palette.textSecondary;
+    return premiumPeriod && !enabled ? colours.muted : colours.text;
+  };
 
   // `memoriesLabel` answers '' for a count there is not one of, which is how "say nothing" and
   // "say 0 memories" stay two different outcomes.
@@ -428,14 +464,15 @@ const DateSelector = ({
         style={colours ? styles.dateArrowPlain : styles.dateArrow}
         onPress={onPrevious}
         accessibilityRole="button"
-        accessibilityLabel={`Previous ${periodKind}`}
+        accessibilityLabel={`Previous ${arrowNoun}`}
         accessibilityState={{ disabled: !hasPrevious }}
+        {...(premiumPeriod ? { disabled: !hasPrevious } : null)}
       >
-        <Ionicons name="chevron-back" size={20} color={colours ? colours.text : palette.textSecondary} />
+        <Ionicons name="chevron-back" size={20} color={arrowColour(hasPrevious)} />
       </TouchableOpacity>
       <TouchableOpacity
         testID="date-bar-period"
-        {...(colours ? { style: styles.datePeriodPlain } : null)}
+        {...(colours ? { style: premiumPeriod ? [styles.datePeriodPlain, styles.datePeriodPremium] : styles.datePeriodPlain } : null)}
         onPress={onDatePress}
         accessibilityRole="button"
         accessibilityLabel={periodAccessibilityLabel}
@@ -448,10 +485,11 @@ const DateSelector = ({
         style={colours ? styles.dateArrowPlain : styles.dateArrow}
         onPress={onNext}
         accessibilityRole="button"
-        accessibilityLabel={`Next ${periodKind}`}
+        accessibilityLabel={`Next ${arrowNoun}`}
         accessibilityState={{ disabled: !hasNext }}
+        {...(premiumPeriod ? { disabled: !hasNext } : null)}
       >
-        <Ionicons name="chevron-forward" size={20} color={colours ? colours.text : palette.textSecondary} />
+        <Ionicons name="chevron-forward" size={20} color={arrowColour(hasNext)} />
       </TouchableOpacity>
     </View>
   );
@@ -528,11 +566,28 @@ const EmptyFeed = () => {
 /** 090 T004: the stand-in for `newLook.useColours` on Classic -- no New colours, and no New code. */
 const useNoNewColours = () => null;
 
+/** 102 T016: the stand-in for `newLook.useUntoldIndex` on Classic (and New without it): none. */
+const useNoUntoldIndex = () => null;
+
+/**
+ * 102 T016: the Untold calendar while the backlog has not been read (or could not be): nothing
+ * dark and no arrow steps, rather than My Journal's marks standing in for untold stories.
+ */
+const EMPTY_UNTOLD_INDEX = buildIndex([]);
+
 /** 090 T005: the New tab areas -- shown fills the screen under the banners; hidden stays mounted. */
 const newAreaStyles = {
   shown: { flex: 1 },
   hidden: { flex: 1, display: 'none' },
 };
+
+/** 102 T008: the small plus on the New header's photo button (no colour here: it takes the text colour). */
+const photoPlusStyles = {
+  plus: { position: 'absolute', right: -2, bottom: -2 },
+};
+
+/** 102 T009: stands in for the background's own full-size container when it is not drawn. */
+const backgroundFillStyle = { flex: 1 };
 
 /**
  * 090 final review (FR-019): on New the framed cards sit 10 in from each screen edge, as the
@@ -563,10 +618,16 @@ export default function JournalScreen({ navigation, route, newLook }) {
   // 090 T005 (FR-003): Today's content is kept mounted and hidden while Untold moments shows.
   const todayHidden = isNew && newLook.tab === 'untold';
   const useNewColours = newLook?.useColours || useNoNewColours;
+  // 102 T016 (research R7): the Untold calendar index, from the New Journal's backlog read. A
+  // given mount always has the hook or never does (as `useColours`), so it is called on every
+  // render or on none.
+  const useUntoldIndex = newLook?.useUntoldIndex || useNoUntoldIndex;
+  const untoldIndex = useUntoldIndex();
   const newColours = useNewColours();
-  // FR-019: the entry card's frame and the plain date bar, in the New colours (none on Classic).
-  const cardFrame = useMemo(
-    () => (isNew && newColours ? { colors: newColours.panel.card, border: newColours.panel.line } : null),
+  // FR-019: the entry card's look and the plain date bar, in the New colours (none on Classic).
+  // 102 T011 (research R2): the premium card's `journalLook` replaces the 090 `frame` on New.
+  const cardLook = useMemo(
+    () => (isNew && newColours ? { colours: newColours, kindColours: newColours.kinds } : null),
     [isNew, newColours],
   );
   const dateBarColours = useMemo(
@@ -719,7 +780,9 @@ export default function JournalScreen({ navigation, route, newLook }) {
   // T026's own hook: `null` for "no number", never `0` -- coalesced below, right at the one
   // place `NotificationBadge`'s unrelated `unreadNotificationCount` default could otherwise
   // leak through.
-  const storyBacklogCount = useStoryBacklogCount(navigation);
+  // 102 T008: on New (`quietSync`) the header button has no number, so no count is requested.
+  const quietSync = !!newLook?.quietSync;
+  const storyBacklogCount = useStoryBacklogCount(navigation, { enabled: !quietSync });
   const handleImportPhotos = useCallback(() => {
     closePhotosSheet();
     navigation.navigate('Import');
@@ -1553,6 +1616,26 @@ export default function JournalScreen({ navigation, route, newLook }) {
     }
 
     const open = new Set([chosen.rows[chosen.stickyIndices[0]].key]);
+    const seeded = buildRows(displayEntries, picked, open);
+    if (picked.kind !== 'all') return { ...seeded, open };
+
+    /*
+     * 102 review fix (prototype phone-journal-alltime.png): under All time the newest year opens
+     * **with its newest month open**, so its newest memory is on screen at once. The open year's
+     * month headings follow its heading (oldest first, the Year view's order, with "month not
+     * known" last); the newest dated one is the greatest `YYYY-MM` key, and a year with nothing
+     * but rough memories opens its one heading. Once anybody taps, `openMonths` takes over above.
+     */
+    const monthHeadings = [];
+    for (let i = chosen.stickyIndices[0] + 1; i < seeded.rows.length; i += 1) {
+      const row = seeded.rows[i];
+      if (row.kind === 'yearHeading') break;
+      if (row.kind === 'monthHeading') monthHeadings.push(row.key);
+    }
+    const dated = monthHeadings.filter((key) => /^\d{4}-\d{2}$/.test(key)).sort();
+    const month = dated.length > 0 ? dated[dated.length - 1] : monthHeadings[0];
+    if (!month) return { ...seeded, open };
+    open.add(month);
     return { ...buildRows(displayEntries, picked, open), open };
   }, [picked, displayEntries, openMonths]);
 
@@ -1608,6 +1691,22 @@ export default function JournalScreen({ navigation, route, newLook }) {
   const periodName = useMemo(() => periodLabel(picked), [picked]);
 
   /**
+   * 102 T015 (research R6a): the period, as one object (`data-model.md` "Period"): the picked
+   * month, year or All time, else the open day. Reported up with `newLook.onPeriodChange` on every
+   * change and once on first open, so the New Journal can filter Untold Stories and its badge by
+   * it; this screen stays the only owner of the period. Classic has no `newLook`: nothing is told.
+   */
+  const currentPeriod = useMemo(
+    () => picked || { kind: 'day', date: selectedDateKey },
+    [picked, selectedDateKey],
+  );
+  useEffect(() => {
+    newLookRef.current?.onPeriodChange?.(currentPeriod);
+  }, [currentPeriod]);
+  /** 102 T015: the date bar's words for the period, for the Untold list's empty-period line. */
+  const currentPeriodWords = periodName || longDayWords(selectedDate);
+
+  /**
    * Sorted civil dates that have entries. Drives ◄ ► and the left/right swipe, which move to
    * the next/previous day that actually has entries rather than to the adjacent calendar day.
    *
@@ -1618,9 +1717,17 @@ export default function JournalScreen({ navigation, route, newLook }) {
    *
    * Empty until the index lands, as it was empty until the feed landed before.
    */
+  /**
+   * 102 T016 (FR-010, US2 scenario 6): which index the calendar marks and ◄ ► step through. On
+   * Untold Stories (New with `useUntoldIndex`), the untold stories' own index -- waiting stories
+   * only, Skipped left out; everywhere else (My Journal, Classic) the whole journal's, as today.
+   */
+  const onUntoldIndex = todayHidden && !!newLook?.useUntoldIndex;
+  const stepIndex = onUntoldIndex ? (untoldIndex || EMPTY_UNTOLD_INDEX) : calendarIndex;
+
   const datesWithEntries = useMemo(
-    () => (calendarIndex ? [...calendarIndex.days.keys()].sort() : NO_ENTRIES),
-    [calendarIndex],
+    () => (stepIndex ? [...stepIndex.days.keys()].sort() : NO_ENTRIES),
+    [stepIndex],
   );
 
   /**
@@ -1745,7 +1852,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
     // further month at all rather than wrapping round. FR-008: +1 is the later one, in a month
     // exactly as in a day.
     if (picked?.kind === 'month') {
-      const target = neighbourMonth(calendarIndex, picked, direction);
+      const target = neighbourMonth(stepIndex, picked, direction);
       if (target) setPicked(target);
       return;
     }
@@ -1753,7 +1860,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
     // functions answer for a period that is no longer in the index, which is what keeps ◄ ►
     // working from a month or a year that has just lost its last memory (spec Edge Cases).
     if (picked?.kind === 'year') {
-      const target = neighbourYear(calendarIndex, picked, direction);
+      const target = neighbourYear(stepIndex, picked, direction);
       if (target) setPicked(target);
       return;
     }
@@ -1768,7 +1875,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
       // date keeps the screen stable rather than jumping somewhere arbitrary.
       return target ? parseDateKey(target) : prev;
     });
-  }, [datesWithEntries, picked, calendarIndex]);
+  }, [datesWithEntries, picked, stepIndex]);
 
   /**
    * Whether a period with memories exists in each direction, so the swipe container can refuse
@@ -1777,14 +1884,14 @@ export default function JournalScreen({ navigation, route, newLook }) {
    */
   const hasNeighbour = useCallback((direction) => {
     if (picked?.kind === 'month') {
-      return neighbourMonth(calendarIndex, picked, direction) !== null;
+      return neighbourMonth(stepIndex, picked, direction) !== null;
     }
     if (picked?.kind === 'year') {
-      return neighbourYear(calendarIndex, picked, direction) !== null;
+      return neighbourYear(stepIndex, picked, direction) !== null;
     }
     if (picked) return false;
     return adjacentDateKey(datesWithEntries, selectedDateKey, direction) !== null;
-  }, [picked, calendarIndex, datesWithEntries, selectedDateKey]);
+  }, [picked, stepIndex, datesWithEntries, selectedDateKey]);
 
   const hasNextDate = useMemo(() => hasNeighbour(1), [hasNeighbour]);
   const hasPreviousDate = useMemo(() => hasNeighbour(-1), [hasNeighbour]);
@@ -1896,10 +2003,22 @@ export default function JournalScreen({ navigation, route, newLook }) {
     if (period?.kind === 'year' && rangeFor(period)) {
       setNoStoryOnly(false);
       setPicked({ kind: 'year', year: period.year });
+      return;
+    }
+
+    // 102 T013/T014 (FR-010, US2 scenario 2): All time -- the New Journal only. Classic's
+    // calendar never offers it, and a Classic screen handed one changes nothing, as for any
+    // other period it does not read.
+    if (period?.kind === 'all' && newLookRef.current) {
+      setNoStoryOnly(false);
+      setPicked({ kind: 'all' });
     }
   }, []);
 
   const closeCalendar = useCallback(() => setShowCalendarSheet(false), []);
+
+  /** 102 T015 (US2 scenario 5): "Show all N" on Untold Stories switches the date bar to All time. */
+  const showAllUntold = useCallback(() => handleCalendarPick({ kind: 'all' }), [handleCalendarPick]);
 
   /**
    * Handle gallery icon press on entry card - opens entry-specific gallery
@@ -2553,15 +2672,18 @@ export default function JournalScreen({ navigation, route, newLook }) {
   const pinnedHeadingHeight = useCallback((rowIndex) => {
     const rows = displayRows?.rows;
     if (!rows) return 0;
+    // 102 T014: under All time the pinned rows are the year headings (`stickyIndices`), not the
+    // month headings inside an open year.
+    const pinnedKind = picked?.kind === 'all' ? 'yearHeading' : 'monthHeading';
 
     for (let i = Math.min(rowIndex, rows.length - 1); i >= 0; i -= 1) {
-      if (rows[i]?.kind === 'monthHeading') {
+      if (rows[i]?.kind === pinnedKind) {
         const measured = headingHeightsRef.current.get(rows[i].key);
         return measured || lastHeadingHeightRef.current;
       }
     }
     return 0;
-  }, [displayRows]);
+  }, [displayRows, picked]);
 
   /**
    * Bring a piece into view, for a pin pressed on the card in row `index` (FR-025).
@@ -2649,15 +2771,16 @@ export default function JournalScreen({ navigation, route, newLook }) {
         isVisible={cardVisible}
         onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
         primaryColor={palette.primary}
-        // 090 T004 (FR-019): the New frame only -- Classic passes no `frame` prop at all.
-        {...(cardFrame ? { frame: cardFrame } : null)}
+        // 102 T011 (FR-013, FR-019): the premium card on New only -- Classic passes no
+        // `journalLook` (and, as before, no `frame`) at all.
+        {...(cardLook ? { journalLook: cardLook } : null)}
       />
     );
     // 090 T005: on New the card's photo and video tiles are told the same, through the nearest
     // TileVisibility (the list row's own says "on screen" even while the whole tab is hidden).
     // Always wrapped on New, so a tab change never remounts a card; Classic, the card alone.
     return isNew ? <TileVisibility visible={cardVisible}>{card}</TileVisibility> : card;
-  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleChangeAudience, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette, cardFrame, isNew, todayHidden]);
+  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleChangeAudience, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette, cardLook, isNew, todayHidden]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).
@@ -2674,11 +2797,14 @@ export default function JournalScreen({ navigation, route, newLook }) {
    * can resolve one from -- the rows themselves carry no `localId` (finding G1).
    */
   const renderRow = useCallback(({ item, index: rowIndex }) => {
-    if (item?.kind === 'dayHeading' || item?.kind === 'monthHeading') {
-      const isMonth = item.kind === 'monthHeading';
+    if (item?.kind === 'dayHeading' || item?.kind === 'monthHeading' || item?.kind === 'yearHeading') {
+      // 102 T014 (FR-010, US2 scenario 7): All time's year heading opens and closes, and is
+      // pinned, exactly as a year's month heading -- so it is drawn as one, by the same
+      // component, toggled in the same `openMonths` set by its 'YYYY' key.
+      const isMonth = item.kind === 'monthHeading' || item.kind === 'yearHeading';
       return (
         <CalendarListHeading
-          kind={item.kind}
+          kind={isMonth ? 'monthHeading' : item.kind}
           label={item.label}
           count={item.count}
           open={item.open}
@@ -2736,12 +2862,47 @@ export default function JournalScreen({ navigation, route, newLook }) {
     );
   }
 
+  // 102 T009 (FR-011, FR-012): New leaves out the quick capture bar and the background picture.
+  // The Journal look setting is still read (`accountLook`), so the cards keep its font, size,
+  // colour and cover colour; only the picture and its label are not drawn.
+  const hideQuickCapture = !!newLook?.hideQuickCapture;
+  const BackgroundShell = newLook?.hideBackground ? View : JournalBackground;
+  const backgroundShellProps = newLook?.hideBackground
+    ? { style: backgroundFillStyle }
+    : { journalType: accountLook.journalType, backgroundId: accountLook.backgroundId };
   const Shell = isNew ? newLook.Page : SafeAreaView;
   const shellProps = isNew ? null : { style: styles.container, edges: ['top'] };
   const TodayArea = isNew ? View : React.Fragment;
+  // 102 T013 (FR-006, FR-009): on New with `datebarAbove` the one date bar sits above the tabs,
+  // outside Today's area, so it shows on both tabs; otherwise it stays inside Today, as today.
+  const datebarAbove = isNew && !!newLook.datebarAbove;
   const todayAreaProps = isNew
     ? { testID: 'journal-today-area', style: todayHidden ? newAreaStyles.hidden : newAreaStyles.shown }
     : null;
+
+  /*
+    FR-007: with a month picked the bar names the period and its count ("March 2026",
+    "4 memories") instead of a day. The count is the memories really read for it, not the
+    calendar index's tally -- so it is what is on screen beneath it, and it is `null` until
+    the read lands, which is how a month nobody could read says nothing rather than "0".
+  */
+  const dateBar = (
+    <DateSelector
+      date={selectedDate}
+      label={periodName}
+      // 102 T013 fix round 1: the count is My Journal's, so it is not said while Untold Stories
+      // shows the bar (it would disagree with the Untold badge). Classic and My Journal: today's.
+      count={picked && listAnswered && !(datebarAbove && todayHidden) ? displayEntries.length : null}
+      periodKind={picked?.kind || 'day'}
+      hasPrevious={hasPreviousDate}
+      hasNext={hasNextDate}
+      onPrevious={() => navigateDate(-1)}
+      onNext={() => navigateDate(1)}
+      onDatePress={openCalendar}
+      {...(dateBarColours ? { colours: dateBarColours } : null)}
+      {...(datebarAbove ? { premiumPeriod: true } : null)}
+    />
+  );
 
   return (
     // 090 T004: New draws inside the wrapper's tinted page; Classic inside today's SafeAreaView.
@@ -2752,14 +2913,33 @@ export default function JournalScreen({ navigation, route, newLook }) {
           {/* 090 T004 (FR-002): the New header -- today's sync status and cloud button (same
               sheet, badge and testID, now named), then the frame's calendar, bell and picture. */}
           <newLook.Header
-            syncStatus={(
+            syncStatus={quietSync ? undefined : (
               <SyncStatusIndicator
                 pendingCount={pendingCount}
                 failedCount={failedCount}
                 isOnline={isOnline}
               />
             )}
-            cloudButton={(
+            cloudButton={quietSync ? (
+              /* 102 T008 (FR-004): a photo-with-plus button, no number, still today's Import
+                 photos / Share photos sheet. */
+              <TouchableOpacity
+                testID="journal-header-photos"
+                style={styles.headerIcon}
+                onPress={openPhotosSheet}
+                hitSlop={NEW_HEADER_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Add or share photos"
+              >
+                <Ionicons name="images-outline" size={24} color={newColours?.panel.text ?? palette.text} />
+                <Ionicons
+                  name="add-circle"
+                  size={12}
+                  color={newColours?.panel.text ?? palette.text}
+                  style={photoPlusStyles.plus}
+                />
+              </TouchableOpacity>
+            ) : (
               <TouchableOpacity
                 testID="journal-header-photos"
                 style={styles.headerIcon}
@@ -2774,6 +2954,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
             )}
             bellDot={unreadNotificationCount > 0}
           />
+          {/* 102 T013: the date bar above the tabs, on both tabs (`datebarAbove`). */}
+          {datebarAbove ? dateBar : null}
           {/* Today / Untold moments. No "No story yet" chip on New (FR-017 item 2). */}
           {newLook.Tabs ? <newLook.Tabs tab={newLook.tab} onTabChange={handleTabChange} /> : null}
         </>
@@ -2848,7 +3030,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
       {/* Sync Status Badge - shows syncing/error states */}
       <SyncStatusBadge 
         variant="banner" 
-        showLastSync
+        showLastSync={!quietSync}
+        hideSyncing={quietSync}
         showRetryButton
       />
 
@@ -2868,25 +3051,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
       {/* 090 T005 (FR-003): on New, Today's content in one view, hidden (not unmounted) while
           Untold moments shows. Classic: a Fragment, so today's tree is unchanged. */}
       <TodayArea {...todayAreaProps}>
-      {/* Date Selector */}
-      {/*
-        FR-007: with a month picked the bar names the period and its count ("March 2026",
-        "4 memories") instead of a day. The count is the memories really read for it, not the
-        calendar index's tally -- so it is what is on screen beneath it, and it is `null` until
-        the read lands, which is how a month nobody could read says nothing rather than "0".
-      */}
-      <DateSelector
-        date={selectedDate}
-        label={periodName}
-        count={picked && listAnswered ? displayEntries.length : null}
-        periodKind={picked?.kind || 'day'}
-        hasPrevious={hasPreviousDate}
-        hasNext={hasNextDate}
-        onPrevious={() => navigateDate(-1)}
-        onNext={() => navigateDate(1)}
-        onDatePress={openCalendar}
-        {...(dateBarColours ? { colours: dateBarColours } : null)}
-      />
+      {/* Date Selector (built above as `dateBar`) */}
+      {datebarAbove ? null : dateBar}
 
       {/* Content - Journal Entries Feed */}
       <DateSwipeContainer
@@ -2899,7 +3065,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
         {/* 073 T010 (FR-008, US2): the account's background picture around the cards below, with
             the "Type · Background" label -- falls back to plain on its own, silently, so it never
             changes what shows here while the journal is still loading or once it has. */}
-        <JournalBackground journalType={accountLook.journalType} backgroundId={accountLook.backgroundId}>
+        <BackgroundShell {...backgroundShellProps}>
           {isInitializing || loading ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color={palette.primaryText} />
@@ -2952,7 +3118,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
               ListEmptyComponent={listAnswered ? <EmptyFeed /> : null}
             />
           )}
-        </JournalBackground>
+        </BackgroundShell>
       </DateSwipeContainer>
 
       {/*
@@ -2974,19 +3140,21 @@ export default function JournalScreen({ navigation, route, newLook }) {
       >
         {/* The one sign that a sent note is still being dealt with. Above the bar rather than
             inside it, because the bar has already cleared itself (see `KEEPING_NOTE`). */}
-        {keepingNote && (
+        {keepingNote && !hideQuickCapture && (
           <View style={styles.keepingNoteRow}>
             <ActivityIndicator size="small" color={palette.primaryText} />
             <Text style={styles.keepingNoteText}>{KEEPING_NOTE}</Text>
           </View>
         )}
-        <QuickCaptureBar
-          onSend={handleSendMessage}
-          onCameraPress={(visibility) => openCapture(visibility, 'camera')}
-          onMicPress={openCapture}
-          placeholder="Message..."
-          primaryColor={palette.primary}
-        />
+        {hideQuickCapture ? null : (
+          <QuickCaptureBar
+            onSend={handleSendMessage}
+            onCameraPress={(visibility) => openCapture(visibility, 'camera')}
+            onMicPress={openCapture}
+            placeholder="Message..."
+            primaryColor={palette.primary}
+          />
+        )}
       </KeyboardAvoidingView>
       </TodayArea>
 
@@ -2994,7 +3162,16 @@ export default function JournalScreen({ navigation, route, newLook }) {
           first show and hidden on Today; until it is given, the area is an empty slot. */}
       {isNew ? (
         <View testID="journal-untold-area" style={todayHidden ? newAreaStyles.shown : newAreaStyles.hidden}>
-          {newLook.Untold ? <newLook.Untold navigation={navigation} active={todayHidden} /> : null}
+          {/* 102 T015 (R6a): the period, its words, and "Show all", which only this screen can do. */}
+          {newLook.Untold ? (
+            <newLook.Untold
+              navigation={navigation}
+              active={todayHidden}
+              period={currentPeriod}
+              periodLabel={currentPeriodWords}
+              onShowAll={showAllUntold}
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -3060,7 +3237,11 @@ export default function JournalScreen({ navigation, route, newLook }) {
       <CalendarSheet
         visible={showCalendarSheet}
         picked={picked || { kind: 'day', date: selectedDateKey }}
-        index={calendarIndex}
+        // 102 T016: on Untold Stories, the untold stories' index (`stepIndex`); else today's.
+        index={stepIndex}
+        // 102 T017 (FR-008): New only -- the Journal's own colours and the "All time" tab.
+        colours={isNew ? newColours?.calendar : undefined}
+        allowAll={isNew}
         onPick={handleCalendarPick}
         onClose={closeCalendar}
       />
@@ -3208,6 +3389,12 @@ const useStyles = makeStyles((p) => ({
   },
   datePeriodPlain: {
     flex: 1,
+  },
+  // 102 T024 (FR-021): with `premiumPeriod`, the period (which opens the calendar) reaches 44 high
+  // like the arrows beside it, its words centred in that height.
+  datePeriodPremium: {
+    minHeight: 44,
+    justifyContent: 'center',
   },
   dateText: {
     fontSize: 16,

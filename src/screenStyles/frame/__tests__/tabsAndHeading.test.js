@@ -48,6 +48,40 @@ const tabs = [
   { id: 'd', label: 'Other', count: null },
 ];
 
+describe.each(['white', 'dark'])('UnderlineTabs quiet badge style (102 T010, %s)', (look) => {
+  const tb = () => screenStyleColours(look, mockCover).tabBar;
+  const quietTabs = [
+    { id: 'a', label: 'My Journal' },
+    { id: 'b', label: 'Untold Stories', count: 1248 },
+    { id: 'c', label: 'Hidden', count: 0 },
+  ];
+  beforeEach(() => { mockLook = look; });
+
+  it('chosen label and line in the cover colour, the other grey; badge a quiet tint', () => {
+    const tree = mount(<UnderlineTabs tabs={quietTabs} activeId="b" onChange={() => {}} quietBadge />);
+    expect(flat(byId(tree, 'underline-tab-label-b')[0].props.style).color).toBe(tb().activeLabel);
+    expect(flat(byId(tree, 'underline-tab-label-a')[0].props.style).color).toBe(tb().label);
+    expect(flat(byId(tree, 'underline-tab-b')[0].props.style).borderBottomColor).toBe(tb().activeLabel);
+    expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style).backgroundColor).toBe(tb().activeTint);
+    expect(flat(byId(tree, 'underline-tab-badge-text-b')[0].props.style).color).toBe(tb().activeLabel);
+  });
+
+  it('grows with a large count (no fixed width) and is hidden at 0', () => {
+    const tree = mount(<UnderlineTabs tabs={quietTabs} activeId="a" onChange={() => {}} quietBadge />);
+    const badge = flat(byId(tree, 'underline-tab-badge-b')[0].props.style);
+    expect(badge.width).toBeUndefined();
+    expect(badge.flexShrink).toBe(0);
+    expect(textOf(byId(tree, 'underline-tab-badge-b')[0])).toBe('1,248'); // 102 T015: thousands separator on the New path
+    expect(byId(tree, 'underline-tab-badge-c')).toHaveLength(0);
+  });
+
+  it('without the prop the badge and labels are as before', () => {
+    const tree = mount(<UnderlineTabs tabs={quietTabs} activeId="b" onChange={() => {}} />);
+    expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style).backgroundColor)
+      .toBe(screenStyleColours(look, mockCover).panel.strong);
+  });
+});
+
 describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
   const c = () => screenStyleColours(look, mockCover).panel;

@@ -1,4 +1,4 @@
-// 090 T011: New Journal's picker preview. 74 x 104, drawn with the real New parts and invented
+// 090 T011, 102 T023: New Journal's picker preview. 74 x 104, drawn with the real New parts and invented
 // memories; no request, no timer, no network picture. Registered as `getNewScreen('journal')`.
 jest.setTimeout(30000);
 import React from 'react';
@@ -65,19 +65,43 @@ describe('NewJournalPreview', () => {
     expect(box.props.pointerEvents).toBe('none');
   });
 
-  it('draws the header, the two tabs with Today chosen, and two framed entry cards', async () => {
+  // 102 T023 (FR-022): changed on purpose -- the tabs are now "My Journal" / "Untold Stories" (the
+  // 090 "Today" / "Untold moments" are gone) and there is one premium (`journalLook`) card, not two
+  // framed ones.
+  it('draws the header, the two tabs with My Journal chosen, and one premium entry card', async () => {
     await draw(<NewJournalPreview width={74} height={104} />);
     expect(byId('new-journal-preview')).toHaveLength(1);
     expect(texts()).toContain('Journal');
     expect(byId('underline-tabs')).toHaveLength(1);
-    expect(tree.root.findByType(UnderlineTabs).props.activeId).toBe('today');
-    expect(texts()).toEqual(expect.arrayContaining(['Today', 'Untold moments']));
+    const tabs = tree.root.findByType(UnderlineTabs);
+    expect(tabs.props.activeId).toBe('today');
+    expect(tabs.props.quietBadge).toBe(true);
+    expect(texts()).toEqual(expect.arrayContaining(['My Journal', 'Untold Stories']));
+    expect(texts()).not.toContain('Today');
+    expect(texts()).not.toContain('Untold moments');
     const cards = cardsIn();
-    expect(cards).toHaveLength(2);
-    cards.forEach((c) => {
-      expect(c.props.frame).toEqual({ colors: expect.any(Array), border: expect.any(String) });
-    });
-    expect(tree.root.findAllByType(Gradient).length).toBeGreaterThanOrEqual(2);
+    expect(cards).toHaveLength(1);
+    const { screenStyleColours } = require('../../../theme/screenStyleColours');
+    const colours = screenStyleColours('white', '#0066ad');
+    expect(cards[0].props.journalLook).toEqual({ colours, kindColours: colours.kinds });
+    expect(cards[0].props.frame).toBeUndefined();
+    // The premium card has a solid surface, no gradient.
+    expect(tree.root.findAllByType(Gradient).filter((g) => g.props.testID === 'frame-gradient')).toHaveLength(0);
+  });
+
+  // 102 review fix (FR-004): the title is drawn in the text colour, as the real New Journal header
+  // (`NewJournalHeader` gives `NewHeader` `titleColour={colours.panel.text}`), on White and Dark.
+  it.each(['white', 'dark'])('draws the "Journal" title in the text colour on %s', async (look) => {
+    mockLook = look;
+    try {
+      await draw(<NewJournalPreview width={74} height={104} />);
+      const { screenStyleColours } = require('../../../theme/screenStyleColours');
+      const colours = screenStyleColours(look, '#0066ad');
+      const title = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Journal');
+      expect(flat(title.props.style).color).toBe(colours.panel.text);
+    } finally {
+      mockLook = 'white';
+    }
   });
 
   it('shows no network picture', async () => {
@@ -113,7 +137,8 @@ describe('NewJournalPreview', () => {
     mockLook = 'dark';
     try {
       await draw(<NewJournalPreview width={74} height={104} />);
-      expect(cardsIn()).toHaveLength(2);
+      expect(cardsIn()).toHaveLength(1);
+      expect(cardsIn()[0].props.journalLook.colours.panel).toBeTruthy();
     } finally {
       mockLook = 'white';
     }

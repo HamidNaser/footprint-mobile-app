@@ -212,6 +212,22 @@ describe('NewPage refresh', () => {
   });
 });
 
+describe('102 T007: titleColour', () => {
+  it('draws the title in the given colour when titleColour is passed', () => {
+    const tree = mount(<NewHeader title="Journal" titleColour="#123456" />);
+    const style = flat(tree.root.findByProps({ testID: 'new-header-title' }).props.style);
+    expect(style.color).toBe('#123456');
+    expect(style).toMatchObject({ fontSize: 34, lineHeight: 30, fontFamily: 'DancingScript' });
+  });
+
+  it.each(['white', 'dark'])('keeps today\'s fixed blue when titleColour is absent (%s)', (look) => {
+    mockLook = look;
+    const tree = mount(<NewHeader title="Family" />);
+    const style = flat(tree.root.findByProps({ testID: 'new-header-title' }).props.style);
+    expect(style.color).toBe(screenStyleColours(look, '#0066ad').header.title);
+  });
+});
+
 describe('the frame does not import the registry', () => {
   const fs = require('fs');
   const path = require('path');
