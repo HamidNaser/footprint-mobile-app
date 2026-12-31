@@ -1152,7 +1152,9 @@ const JournalEntryCardBody = ({
    * each row's box in the pieces, the map slot, and the line's own box -- so it is in state (the
    * line is drawn from it); every other card never sets it.
    */
-  const showLine = !!premium && pieceCount >= 2;
+  // The line follows what is drawn: `pieceCount` also counts blocks of a type the card draws nothing
+  // for, so a card needs at least one drawn row as well (two photos in one row are two pieces).
+  const showLine = !!premium && pieceCount >= 2 && (premiumRows?.rows.length ?? 0) >= 1;
   const [lineLayout, setLineLayout] = useState(NO_LINE_LAYOUT);
   const measureLine = useCallback((part, y) => {
     setLineLayout((prev) => (prev[part] === y ? prev : { ...prev, [part]: y }));
@@ -1814,6 +1816,7 @@ const JournalEntryCardBody = ({
  */
 const MemoryLine = ({ rows, badges, layout, hasMap, colours, kindColours, onLayout }) => {
   const { overlay, pieces, map } = layout;
+  if (!rows || rows.length === 0) return null; // nothing drawn to connect (never crash on it)
   const ready = overlay != null && pieces != null;
   const inLine = (y) => y - overlay;
   const marks = rows.map((row, i) => {

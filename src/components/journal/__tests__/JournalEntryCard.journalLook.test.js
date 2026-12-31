@@ -860,6 +860,12 @@ describe('103 T008: the connecting line', () => {
       expect(byId(tree, 'memory-line-node-0')).toBeDefined();
     });
 
+    it('final review: blocks of an unknown type are counted as pieces but draw no rows, so no line and no crash', async () => {
+      const tree = await card([{ type: 'sticker', content: 'a' }, { type: 'sticker', content: 'b' }]);
+      expect(line(tree)).toBeUndefined();
+      expect(hostsMatching(tree, /^memory-line/)).toHaveLength(0);
+    });
+
     it('pieces without a place still count', async () => {
       expect(line(await card([UNPLACED_NOTE, PHOTOS(['p1'], null)]))).toBeDefined();
     });
