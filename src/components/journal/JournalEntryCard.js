@@ -290,6 +290,8 @@ const PieceSlot = ({
   // 103 T007: the piece draws its number itself (`InlineBadge`); the slot still measures it and
   // rings it.
   hideBadge = false,
+  // 103 T008: the slot's own layout, always (numbered or not), for the New Journal's line.
+  onSlotLayout,
   children,
 }) => {
   const styles = useStyles();
@@ -301,15 +303,18 @@ const PieceSlot = ({
     <PieceBadge number={badge.number} kind={badge.kind} style={badgeStyle} />
   ) : null;
 
+  const measurePiece = anchor === null || !onMeasure
+    ? null
+    : (event) => mine.forEach((number) => onMeasure(number, event.nativeEvent.layout.y));
+  const onLayout = measurePiece && onSlotLayout
+    ? (event) => { measurePiece(event); onSlotLayout(event); }
+    : measurePiece || onSlotLayout || undefined;
+
   return (
     <View
       style={style}
       testID={anchor === null ? undefined : `memory-piece-${anchor}`}
-      onLayout={
-        anchor === null || !onMeasure
-          ? undefined
-          : (event) => mine.forEach((number) => onMeasure(number, event.nativeEvent.layout.y))
-      }
+      onLayout={onLayout}
     >
       {badgeAbove && marks}
       {children}
@@ -408,6 +413,9 @@ const TextBlock = memo(({
   spacing, linkColour,
   // 103 T007: the New Journal card's number, inline at the start of the first line.
   inlineBadge = false,
+  // 103 T008: ({ y, height, markY }) for the line -- markY the middle of the first line, where
+  // the number sits.
+  onRowLayout,
 }) => {
   const styles = useStyles();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -424,6 +432,10 @@ const TextBlock = memo(({
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
       hideBadge={inlineBadge}
+      onSlotLayout={onRowLayout ? (event) => {
+        const { y, height } = event.nativeEvent.layout;
+        onRowLayout({ y, height, markY: firstLineMiddle([styles.textContent, textStyle]) });
+      } : undefined}
     >
       {/* The account's look (FR-006), on the entry's words only -- `styles.textContent` stays the
           base (today's size 15/22 and `p.textLabel`), and `textStyle` overrides exactly the three
@@ -495,9 +507,10 @@ const PhotoImage = ({ media, style, onPress, failed }) =>
  * where the Hub will serve a 7 KB rendition -- and the person opening the photograph
  * properly gets the display copy, because the viewer picks its own source.
  */
-const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLayout, testID, newLook, spacing }) => {
+const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLayout, testID, newLook, spacing, onRowLayout }) => {
   const styles = useStyles();
   const { onBlockLayout, onTileLayout } = useTileOffsets(onPieceLayout);
+  const onLayout = rowLayoutWith(onBlockLayout, onRowLayout);
 
   if (!Array.isArray(photos) || photos.length === 0) return null;
 
@@ -611,7 +624,7 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
   );
 
   return (
-    <View testID={testID} style={spacing || styles.mediaBlock} onLayout={onBlockLayout}>
+    <View testID={testID} style={spacing || styles.mediaBlock} onLayout={onLayout}>
       {photos.length === 1 && renderSinglePhoto()}
       {photos.length === 2 && renderTwoPhotos()}
       {photos.length === 3 && renderThreePhotos()}
@@ -623,14 +636,15 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
 /**
  * Video block - displays video thumbnails
  */
-const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLayout, testID, newLook, spacing }) => {
+const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLayout, testID, newLook, spacing, onRowLayout }) => {
   const styles = useStyles();
   const { onBlockLayout, onTileLayout } = useTileOffsets(onPieceLayout);
+  const onLayout = rowLayoutWith(onBlockLayout, onRowLayout);
 
   if (!Array.isArray(videos) || videos.length === 0) return null;
 
   return (
-    <View testID={testID} style={spacing || styles.mediaBlock} onLayout={onBlockLayout}>
+    <View testID={testID} style={spacing || styles.mediaBlock} onLayout={onLayout}>
       <View style={styles.videoGrid}>
         {videos.slice(0, VISIBLE_MEDIA_TILES).map((video, index) => {
           const { badge, numbers } = slotNumbersFor(badges, index, videos.length);
@@ -679,11 +693,24 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
  * `journalBlocks.js` puts a clip's levels. The item is what the old code read
  * (`waveformData={audio.waveform}`), which was always `undefined`.
  */
-const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn, spacing, inlineBadge = false }) => {
+const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn, spacing, inlineBadge = false, onRowLayout }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const primaryInk = inkFor(palette, primaryColor);
+  // 103 T008: the clip's box and its player row's, for the line: the dot sits level with the
+  // number, in the middle of the row. Reported once both are known.
+  const slotBox = useRef(null);
+  const rowBox = useRef(null);
   if (!audio) return null;
+  const reportRow = () => {
+    if (!onRowLayout || !slotBox.current || !rowBox.current) return;
+    const { y, height } = slotBox.current;
+    onRowLayout({ y, height, markY: rowBox.current.y + rowBox.current.height / 2 });
+  };
+  const keep = (box) => (event) => {
+    box.current = event.nativeEvent.layout;
+    reportRow();
+  };
 
   return (
     <PieceSlot
@@ -694,8 +721,9 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
       hideBadge={inlineBadge}
+      onSlotLayout={onRowLayout ? keep(slotBox) : undefined}
     >
-      <View style={styles.audioWrapper}>
+      <View style={styles.audioWrapper} onLayout={onRowLayout ? keep(rowBox) : undefined}>
         {/* 103 T007: the New Journal's number, first in the row; the microphone, play and time
             keep their sizes and the waveform gives up the room. */}
         {inlineBadge && badge ? <InlineBadge badge={badge} placement={INLINE_BADGE.inRow} /> : null}
@@ -1027,7 +1055,7 @@ const JournalEntryCardBody = ({
    * `toNumberedPieces` is pure and cheap and giving the map the entry means a caller cannot
    * hand it groups that disagree with the badges (T048's second decision).
    */
-  const { badges, mediaBadges, hasPlaces, withoutPlace } = useMemo(() => {
+  const { badges, mediaBadges, hasPlaces, withoutPlace, pieceCount } = useMemo(() => {
     const byPiece = new Map();
     // One array per media block, aligned with its `media`, built **here** rather than per
     // render: a fresh array each time made `PhotoBlock`'s and `VideoBlock`'s `memo` useless, so
@@ -1061,6 +1089,8 @@ const JournalEntryCardBody = ({
       // Whether the mounted map will also show its "k pieces without a place" line, which
       // makes the slot taller -- so the placeholder has to know too (FR-026, round-1 item 1).
       withoutPlace: withoutPlaceCount > 0,
+      // 103 T008: every piece, numbered or not -- the line is drawn for two or more (FR-007).
+      pieceCount: pieces.length,
     };
   }, [entry]);
 
@@ -1097,9 +1127,36 @@ const JournalEntryCardBody = ({
    */
   const offsets = useRef({ content: null, pieces: new Map() });
 
+  /**
+   * 103 T008 (FR-007, FR-009, FR-010; research R3): the connecting line, on the New Journal card
+   * only and only for two or more pieces. Where it runs is measured -- the pieces' box in the card,
+   * each row's box in the pieces, the map slot, and the line's own box -- so it is in state (the
+   * line is drawn from it); every other card never sets it.
+   */
+  const showLine = !!premium && pieceCount >= 2;
+  const [lineLayout, setLineLayout] = useState(NO_LINE_LAYOUT);
+  const measureLine = useCallback((part, y) => {
+    setLineLayout((prev) => (prev[part] === y ? prev : { ...prev, [part]: y }));
+  }, []);
+  const rowLayoutHandlers = useMemo(() => (
+    showLine && premiumRows
+      ? premiumRows.rows.map((_, i) => (box) => setLineLayout((prev) => {
+        const was = prev.rows[i];
+        if (was && was.y === box.y && was.height === box.height && was.markY === box.markY) return prev;
+        return { ...prev, rows: { ...prev.rows, [i]: box } };
+      }))
+      : null
+  ), [showLine, premiumRows]);
+  const rowLayoutFor = (blockIndex, mediaIndex) => (
+    rowLayoutHandlers ? rowLayoutHandlers[premiumRows.rowOf.get(pieceKey(blockIndex, mediaIndex))] : undefined
+  );
+  const onLineLayout = useCallback((event) => measureLine('overlay', event.nativeEvent.layout.y), [measureLine]);
+  const onMapSlotLayout = useCallback((event) => measureLine('map', event.nativeEvent.layout.y), [measureLine]);
+
   const onContentLayout = useCallback((event) => {
     offsets.current.content = event.nativeEvent.layout.y;
-  }, []);
+    if (showLine) measureLine('pieces', event.nativeEvent.layout.y);
+  }, [showLine, measureLine]);
 
   const onPieceLayout = useCallback((number, y) => {
     offsets.current.pieces.set(number, y);
@@ -1174,6 +1231,7 @@ const JournalEntryCardBody = ({
             spacing={spacingFor(index, null)}
             linkColour={premium ? premium.colours.panel.strong : undefined}
             inlineBadge={!!premium}
+            onRowLayout={rowLayoutFor(index, null)}
           />
         );
 
@@ -1187,6 +1245,7 @@ const JournalEntryCardBody = ({
             highlighted={highlighted}
             onPieceLayout={onPieceLayout}
             spacing={spacingFor(index, null)}
+            onRowLayout={rowLayoutFor(index, null)}
             testID={`memory-piece-block-${index}`}
             {...(newLook ? { newLook: true } : null)}
           />
@@ -1202,6 +1261,7 @@ const JournalEntryCardBody = ({
             highlighted={highlighted}
             onPieceLayout={onPieceLayout}
             spacing={spacingFor(index, null)}
+            onRowLayout={rowLayoutFor(index, null)}
             testID={`memory-piece-block-${index}`}
             {...(newLook ? { newLook: true } : null)}
           />
@@ -1227,6 +1287,7 @@ const JournalEntryCardBody = ({
               onMeasure={onPieceLayout}
               spacing={spacingFor(index, audioIndex)}
               inlineBadge={!!premium}
+              onRowLayout={rowLayoutFor(index, audioIndex)}
               // Two clips in one memory are two players, so each needs its own testID.
               testID={`memory-voice-player-${index}-${audioIndex}`}
             />
@@ -1601,7 +1662,11 @@ const JournalEntryCardBody = ({
           requirement rather than an optimisation: the height is `MemoryRouteMap`'s own export,
           so the two cannot drift and a card does not jump as it scrolls into view. */}
       {hasPlaces && (
-        <View style={newLook ? newStyles.inset : [styles.mapSlot, inset]}>
+        <View
+          style={newLook ? newStyles.inset : [styles.mapSlot, inset]}
+          {...(premium ? { testID: 'memory-map-slot' } : null)}
+          onLayout={showLine ? onMapSlotLayout : undefined}
+        >
           {isVisible ? (
             <MemoryRouteMap
               entry={entry}
@@ -1620,6 +1685,19 @@ const JournalEntryCardBody = ({
             />
           )}
         </View>
+      )}
+
+      {/* 103 T008: the connecting line, in the card's left padding, over nothing. */}
+      {showLine && (
+        <MemoryLine
+          rows={premiumRows.rows}
+          badges={badges}
+          layout={lineLayout}
+          hasMap={hasPlaces}
+          colours={premium.colours}
+          kindColours={premium.kindColours}
+          onLayout={onLineLayout}
+        />
       )}
 
       {/* Engagement Section - Reactions & Responses */}
@@ -1702,6 +1780,80 @@ const JournalEntryCardBody = ({
   ) : card;
 };
 
+/**
+ * 103 T008 (FR-007, FR-009; research R3): the New Journal card's connecting line, drawn in the
+ * card's 12 left padding so no content moves or narrows. Positions are measured (`layout`), in the
+ * card, and made relative to the line's own box; a mark not measured yet is not shown.
+ *
+ * - A hollow mark per photo/video row, its top level with the row's top, and one at the map.
+ * - A dot in the content colour level with each note's / voice clip's number; a note or clip with
+ *   no number has nothing to sit level with, so it gets a hollow mark where its number would be.
+ * - The line runs from the first row's mark to the map's mark, or to the last row's bottom.
+ */
+const MemoryLine = ({ rows, badges, layout, hasMap, colours, kindColours, onLayout }) => {
+  const { overlay, pieces, map } = layout;
+  const ready = overlay != null && pieces != null;
+  const inLine = (y) => y - overlay;
+  const marks = rows.map((row, i) => {
+    const box = layout.rows[i];
+    const numbered = row.kind === 'text' || row.kind === 'audio';
+    return {
+      i,
+      badge: numbered ? badges.get(pieceKey(row.blockIndex, row.mediaIndex)) || null : null,
+      box,
+      centre: ready && box ? inLine(pieces + box.y + box.markY) : null,
+    };
+  });
+  const mapCentre = hasMap && overlay != null && map != null
+    ? inLine(map + MEMORY_ROUTE_MAP_GAP + LINE_MAP_MARK_TOP)
+    : null;
+  const last = marks[marks.length - 1];
+  const start = marks[0].centre;
+  const end = hasMap ? mapCentre : (ready && last.box ? inLine(pieces + last.box.y + last.box.height) : null);
+  const hollow = { borderColor: colours.panel.connector, backgroundColor: colours.panel.card[0] };
+  const at = (centre, size) => (centre == null ? LINE.hidden : { top: centre - size / 2 });
+
+  return (
+    <View testID="memory-line" pointerEvents="none" style={LINE.overlay} onLayout={onLayout}>
+      {start != null && end != null && end > start && (
+        <View
+          testID="memory-line-stroke"
+          style={[LINE.stroke, { top: start, height: end - start, backgroundColor: colours.panel.connector }]}
+        />
+      )}
+      {marks.map(({ i, badge, centre }) => (badge ? (
+        <View
+          key={`dot-${i}`}
+          testID={`memory-line-dot-${badge.number}`}
+          style={[LINE.dot, { backgroundColor: kindColours?.[badge.kind] || colours.panel.connector }, at(centre, LINE_DOT)]}
+        />
+      ) : (
+        <View key={`node-${i}`} testID={`memory-line-node-${i}`} style={[LINE.node, hollow, at(centre, LINE_NODE)]} />
+      )))}
+      {hasMap && (
+        <View testID="memory-line-node-map" style={[LINE.node, hollow, at(mapCentre, LINE_NODE)]} />
+      )}
+    </View>
+  );
+};
+
+/** 103 T008: the middle of a text's first line, from its style (today's 22 line by default). */
+function firstLineMiddle(style) {
+  const s = StyleSheet.flatten(style) || {};
+  const lineHeight = s.lineHeight ?? ((s.fontSize ?? 15) * 22) / 15;
+  return lineHeight / 2;
+}
+
+/** 103 T008: a media block's layout handler, also reporting its row (mark at the row's top). */
+function rowLayoutWith(onBlockLayout, onRowLayout) {
+  if (!onRowLayout) return onBlockLayout;
+  return (event) => {
+    onBlockLayout(event);
+    const { y, height } = event.nativeEvent.layout;
+    onRowLayout({ y, height, markY: LINE_NODE / 2 });
+  };
+}
+
 /** 086 T006: a New-look card, with the frame's colours read here and nowhere else. */
 const NewLookCard = (props) => {
   const frame = useFrameColours();
@@ -1753,6 +1905,36 @@ const INLINE_BADGE = StyleSheet.create({
   inRow: { marginRight: 8 },
 });
 const INLINE_BADGE_SPACE = '\u00A0\u00A0';
+// 103 T008 (FR-007, FR-009; data-model "Card measures"; research R3): the connecting line, in the
+// card's 12 left padding, x measured from the card's inner edge: the line 5.25-6.75, hollow marks
+// 2.5-9.5, dots 2-10. Content stays at 12.
+const LINE_CENTRE = 6;
+const LINE_WIDTH = 1.5;
+const LINE_NODE = 7;
+const LINE_DOT = 8;
+// The map's mark sits 10 below the map's top.
+const LINE_MAP_MARK_TOP = 10;
+const NO_LINE_LAYOUT = Object.freeze({ overlay: null, pieces: null, map: null, rows: Object.freeze({}) });
+const LINE = StyleSheet.create({
+  overlay: { position: 'absolute', top: 0, bottom: 0, left: 0, width: PREMIUM_PADDING },
+  stroke: { position: 'absolute', left: LINE_CENTRE - LINE_WIDTH / 2, width: LINE_WIDTH },
+  node: {
+    position: 'absolute',
+    left: LINE_CENTRE - LINE_NODE / 2,
+    width: LINE_NODE,
+    height: LINE_NODE,
+    borderRadius: LINE_NODE / 2,
+    borderWidth: LINE_WIDTH,
+  },
+  dot: {
+    position: 'absolute',
+    left: LINE_CENTRE - LINE_DOT / 2,
+    width: LINE_DOT,
+    height: LINE_DOT,
+    borderRadius: LINE_DOT / 2,
+  },
+  hidden: { display: 'none' },
+});
 const PIECE_SPACING = StyleSheet.create({
   first: { marginTop: 0, marginBottom: 0 },
   next: { marginTop: PIECE_GAP, marginBottom: 0 },
