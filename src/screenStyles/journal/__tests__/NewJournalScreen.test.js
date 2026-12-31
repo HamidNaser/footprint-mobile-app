@@ -149,9 +149,7 @@ jest.mock('../../../hooks/useJournalRealtime', () => ({
 }));
 
 // 090 T005: the frame's own parts, mounted for real by the wrapper cases.
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 // T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
 // 102 T024: the window width, so a case can draw the narrow (320 wide) phone. Everything else
@@ -834,13 +832,13 @@ describe('entry cards', () => {
   });
 });
 
-// 102 T012 (FR-019): on Dark, with two cover colours, the cards get the Dark New colours and
+// 102 T012 (FR-019): on Dark, fixed per look, the cards get the Dark New colours and
 // draw the Dark panel card, with the memory date reading on it.
-describe('102 T012: entry cards on Dark, with two cover colours', () => {
+describe('102 T012: entry cards on Dark', () => {
   const { scan, unreadable, whiteLeft, renderLook, unmountAll } = require('../../../theme/testing/lookKit');
 
-  async function renderDark(cover) {
-    const colours = screenStyleColours('dark', cover);
+  async function renderDark() {
+    const colours = screenStyleColours('dark');
     const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
     let tree;
     await act(async () => {
@@ -855,9 +853,9 @@ describe('102 T012: entry cards on Dark, with two cover colours', () => {
     return { tree, colours };
   }
 
-  it.each(['#0066ad', '#c2185b'])('cover %s', async (cover) => {
+  it('draws the Dark card', async () => {
     mockDayEntries = [{ ...photoOnly('p-1'), syncStatus: 'synced' }];
-    const { tree, colours } = await renderDark(cover);
+    const { tree, colours } = await renderDark();
     const card = tree.root.findAllByType(JournalEntryCard)[0];
     expect(card.props.journalLook).toEqual({ colours, kindColours: colours.kinds });
     // The card is a stand-in in this file, so the real one is drawn with the props the screen
@@ -883,11 +881,12 @@ const feedList = (tree) =>
   )[0];
 
 describe('entry cards: the side inset', () => {
-  it('is 10 on each side with newLook', async () => {
+  // 103 T006 (FR-012): the feed's side margin is 12 (was 10).
+  it('is 12 on each side with newLook', async () => {
     mockDayEntries = [photoOnly('p-1')];
     const { tree } = await render(makeLook());
     const style = StyleSheet.flatten(feedList(tree).props.contentContainerStyle);
-    expect(style.paddingHorizontal).toBe(10);
+    expect(style.paddingHorizontal).toBe(12);
     expect(style.paddingTop).toBe(8);
   });
 
@@ -1124,6 +1123,13 @@ describe('with newLook: what selects Today (FR-003)', () => {
     expect(look.onTabChange).not.toHaveBeenCalled();
   });
 
+  it('103 T011: Classic feed has no onScroll and no throttle', async () => {
+    const { tree } = await render(undefined);
+    const list = tree.root.findAllByType(require('react-native').FlatList)[0];
+    expect(list.props.onScroll).toBeUndefined();
+    expect(list.props.scrollEventThrottle).toBeUndefined();
+  });
+
   it('Classic is untouched: the banner only refreshes and no tab is told anything', async () => {
     mockRealtime.hasNewEntries = true;
     mockRealtime.newEntryCount = 1;
@@ -1158,6 +1164,60 @@ describe('NewJournalScreen', () => {
     mounted.push(tree);
     return { tree, navigation };
   }
+
+  it('103 T011: newLook.onScroll feeds the + button, newLook.onFocus brings it back', async () => {
+    const fab = require('../fabScroll');
+    fab.resetFab();
+    const { tree } = await renderNew();
+    const look = tree.root.findByType(JournalScreen).props.newLook;
+    expect(typeof look.onScroll).toBe('function');
+    expect(typeof look.onFocus).toBe('function');
+    const ev = (y) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    look.onScroll(ev(300));
+    expect(fab.getFabVisible()).toBe(false);
+    look.onFocus();
+    expect(fab.getFabVisible()).toBe(true);
+    // Back at the offset the list kept (300): scrolling up shows, it does not read as a big move down.
+    look.onScroll(ev(280));
+    expect(fab.getFabVisible()).toBe(true);
+    look.onScroll(ev(400));
+    expect(fab.getFabVisible()).toBe(false);
+  });
+
+  it('103 final review: changing tab shows the + button again, and My Journal keeps its offset', async () => {
+    const fab = require('../fabScroll');
+    fab.resetFab();
+    const { tree } = await renderNew();
+    const look = () => tree.root.findByType(JournalScreen).props.newLook;
+    const ev = (y) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    await act(async () => { look().onScroll(ev(300)); });
+    expect(fab.getFabVisible()).toBe(false);
+    await act(async () => { look().onTabChange('untold'); });
+    expect(look().tab).toBe('untold');
+    expect(fab.getFabVisible()).toBe(true);
+    await act(async () => { look().onTabChange('today'); });
+    expect(look().tab).toBe('today');
+    expect(fab.getFabVisible()).toBe(true);
+    // Measured from the kept 300: a small scroll up stays shown, a big one down hides.
+    await act(async () => { look().onScroll(ev(280)); });
+    expect(fab.getFabVisible()).toBe(true);
+    await act(async () => { look().onScroll(ev(400)); });
+    expect(fab.getFabVisible()).toBe(false);
+  });
+
+  it('103 T011: the feed gets onScroll with a 16 ms throttle, and coming back to the screen resets the + button', async () => {
+    const fab = require('../fabScroll');
+    const { tree } = await renderNew();
+    const list = tree.root.findAllByType(require('react-native').FlatList)[0];
+    expect(typeof list.props.onScroll).toBe('function');
+    expect(list.props.scrollEventThrottle).toBe(16);
+    await act(async () => {
+      list.props.onScroll({ nativeEvent: { contentOffset: { y: 300 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    });
+    expect(fab.getFabVisible()).toBe(false);
+    await act(async () => { require('@react-navigation/native').__focus(); });
+    expect(fab.getFabVisible()).toBe(true);
+  });
 
   it('draws JournalScreen with a newLook of the frame parts', async () => {
     const { tree } = await renderNew();

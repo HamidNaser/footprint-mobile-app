@@ -6,7 +6,7 @@
  * screens keep the default `BottomTabBar`.
  *
  * - The navigator's tabs in its own order (Home · Journal · Family · Friends · Places · Timeline),
- *   each an outlined icon over a compact label. The chosen tab is drawn in the cover colour
+ *   each an outlined icon over a compact label. The chosen tab is drawn in the look's accent
  *   (`tabBar.activeIcon` / `activeLabel`) on a soft tint (`tabBar.activeTint`); the others are quiet.
  * - A solid background (`tabBar.background`) with a hairline (`tabBar.line`) on top, in flow below
  *   the screen, so the screen and its + button end above it. It pads itself by the safe areas.

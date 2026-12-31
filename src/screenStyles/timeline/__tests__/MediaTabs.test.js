@@ -1,12 +1,10 @@
 // 094 T018 (FR-017): New Timeline's Photos / Map switch -- the frame's UnderlineTabs, `tab` roles,
 // the chosen tab selected, a tap reporting the tab's id, today's words.
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';

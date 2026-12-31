@@ -7,12 +7,10 @@ import { screenStyleColours } from '../../../theme/screenStyleColours';
 
 const mockNavigate = jest.fn();
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u', name: 'Me' } }) }));
 jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('@expo/vector-icons', () => {
   const { Text: T } = require('react-native');
@@ -32,7 +30,7 @@ const press = (n) => act(() => n.props.onPress());
 
 describe.each(['white', 'dark'])('shared New parts (%s)', (look) => {
   beforeEach(() => { mockLook = look; mockNavigate.mockClear(); });
-  const panel = () => screenStyleColours(look, mockCover).panel;
+  const panel = () => screenStyleColours(look).panel;
 
   it('circle: 32px by default, 26 when small, picture else initials', () => {
     const big = mount(<NewInitialsCircle name="Sarah K. Naser" />);

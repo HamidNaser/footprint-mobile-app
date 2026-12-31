@@ -18,7 +18,6 @@ import { NewPage } from '../frame/NewPage';
 import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { useFrameColours } from '../frame/useFrameColours';
 import { useScriptFont } from '../../theme/scriptFont';
-import { useCoverColour } from '../../hooks/useCoverColour';
 import { PaletteOverride, useLook } from '../../theme/LookProvider';
 import { newTimelinePalette } from '../../theme/newTimelinePalette';
 import { TIMELINE_TRAVEL_TO_A_YEAR_TEXT } from '../../components/timeline/timelineWording';
@@ -107,11 +106,10 @@ function PreviewBody() {
 
 export default function NewTimelinePreview() {
   const { look } = useLook();
-  const cover = useCoverColour();
   return (
     <View style={layout.box} testID="new-timeline-preview-box" pointerEvents="none">
       <View style={layout.full}>
-        <PaletteOverride palette={newTimelinePalette(look, cover)}>
+        <PaletteOverride palette={newTimelinePalette(look)}>
           <PreviewBody />
         </PaletteOverride>
       </View>

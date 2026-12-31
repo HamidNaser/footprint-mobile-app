@@ -14,12 +14,10 @@ import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { palettes } from '../../../theme/palettes';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 const { FaceRow } = require('../FaceRow');
 const FaceRowDefault = require('../FaceRow').default;
@@ -40,7 +38,7 @@ const pressable = (t, id) => {
   expect(found.length).toBeGreaterThan(0);
   return found[0];
 };
-const te = () => screenStyleColours(mockLook, mockCover).te;
+const te = () => screenStyleColours(mockLook).te;
 const textOf = (node) => node.findAll((n) => n.type === Text)
   .map((n) => [].concat(n.props.children).flat(3).filter((c) => typeof c === 'string' || typeof c === 'number').join(''))
   .join('|');
@@ -112,7 +110,7 @@ describe('FaceRow: Generations', () => {
     expect(styleOf(otherFace)).toMatchObject({ width: 52, height: 52, borderWidth: 2, borderColor: palettes.white.onMedia });
     expect(styleOf(one(t, 'face-row-initials-0'))).toMatchObject({ width: 48, height: 48, borderRadius: 24 });
     expect(styleOf(one(t, 'people-rail-ring-1')).borderColor).toBe(te().chosenEdge);
-    expect(styleOf(one(t, 'people-rail-ring-0')).borderColor).toBe(screenStyleColours(mockLook, mockCover).transparent);
+    expect(styleOf(one(t, 'people-rail-ring-0')).borderColor).toBe(screenStyleColours(mockLook).transparent);
     one(t, 'people-rail-tick-1');
     none(t, 'people-rail-tick-0');
     none(t, 'people-rail-tick-2');
@@ -216,7 +214,7 @@ describe('FaceRow: Generations', () => {
       expect(mother.props.accessibilityState).toMatchObject({ selected: true, disabled: false });
       expect(father.props.accessibilityState).toMatchObject({ selected: false });
       expect(styleOf(one(t, 'face-row-switch-mother-0')).backgroundColor).toBe(te().filledPill);
-      expect(styleOf(one(t, 'face-row-switch-father-0')).backgroundColor).toBe(screenStyleColours(mockLook, mockCover).transparent);
+      expect(styleOf(one(t, 'face-row-switch-father-0')).backgroundColor).toBe(screenStyleColours(mockLook).transparent);
       const defaults = mount(generations());
       expect(pressable(defaults, 'people-rail-father-0').props.accessibilityState).toMatchObject({ selected: true });
     });

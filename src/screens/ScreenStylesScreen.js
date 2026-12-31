@@ -229,7 +229,7 @@ export default function ScreenStylesScreen({ navigation }) {
     useCallback(() => {
       if (!ownerUserId) return;
       ScreenStylesService.fetchPlacesStyle(ownerUserId).catch(() => {});
-      // Once a New exists the page is a NewPage, which refreshes the cover colour on focus.
+      // Once a New exists the page is a NewPage, whose colours are fixed per look.
     }, [ownerUserId]),
   );
 

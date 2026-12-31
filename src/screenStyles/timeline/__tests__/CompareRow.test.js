@@ -22,12 +22,10 @@ import { SameYearGapKind } from '../../../components/timeline/sameYear/sameYearM
 import { SameAgeGapKind } from '../../../components/timeline/sameAge/sameAgeModel';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../components/media/DerivativeImage', () => {
   const actual = jest.requireActual('../../../components/media/DerivativeImage');
   const R = require('react');
@@ -43,7 +41,7 @@ const styleOf = (node) => StyleSheet.flatten(node.props.style) || {};
 const hosts = (t, id) => t.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
 const one = (t, id) => { const found = hosts(t, id); expect(found).toHaveLength(1); return found[0]; };
 const textsIn = (node) => node.findAll((n) => n.type === Text).map((n) => [].concat(n.props.children).join(''));
-const te = () => screenStyleColours(mockLook, mockCover).te;
+const te = () => screenStyleColours(mockLook).te;
 // The innermost element with this testID and an onPress (the touchable; wrappers also match).
 const tappable = (t, id) => t.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function').pop();
 

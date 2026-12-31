@@ -6,7 +6,6 @@
 jest.setTimeout(30000);
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 let mockNav;
 const mockStar = { fn: null };
 
@@ -28,7 +27,6 @@ jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, use
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn(), clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
@@ -85,7 +83,7 @@ const press = (node) => act(async () => { node.props.onPress(); });
 describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
   let tree;
   let starred;
-  const colours = () => screenStyleColours(look, mockCover);
+  const colours = () => screenStyleColours(look);
 
   const treeState = (over = {}) => ({
     branchData: { branches: [] }, listData: { families: [] }, peopleData: TREE, unplacedData: [], truncated: false,

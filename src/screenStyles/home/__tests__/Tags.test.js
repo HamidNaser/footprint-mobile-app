@@ -13,7 +13,6 @@ import renderer, { act } from 'react-test-renderer';
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: 'white', palette: require('../../../theme/palettes').palettes.white }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 
 const { Tags } = require('../Tags');
 const { filterTags } = require('../filterModel');

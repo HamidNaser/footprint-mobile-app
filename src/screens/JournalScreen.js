@@ -590,10 +590,11 @@ const photoPlusStyles = {
 const backgroundFillStyle = { flex: 1 };
 
 /**
- * 090 final review (FR-019): on New the framed cards sit 10 in from each screen edge, as the
+ * 090 final review (FR-019): on New the framed cards sit 12 (103 T006; 090 had 10) in from each screen edge, as the
  * approved picture, New Home's list and the preview have them. Classic's feed has no side padding.
  */
-const NEW_FEED_INSET = { paddingHorizontal: 10 };
+// 103 T006 (FR-012): 12 from each screen edge (090 had 10).
+const NEW_FEED_INSET = { paddingHorizontal: 12 };
 
 /** 090 T004: the touch area around the New header's cloud button (32 + 6 + 6 = 44, FR-022). */
 const NEW_HEADER_SLOP = { top: 6, bottom: 6, left: 6, right: 6 };
@@ -2217,6 +2218,13 @@ export default function JournalScreen({ navigation, route, newLook }) {
    * on arriving at the Journal would be noise over somebody's memories. Where a failure *is*
    * said is `openEdit` below, which is an explicit action with something to lose.
    */
+  // 103 T011: New only -- on opening and on every return, the + button is shown again.
+  useFocusEffect(
+    useCallback(() => {
+      newLookRef.current?.onFocus?.();
+    }, []),
+  );
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
@@ -2863,8 +2871,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
   }
 
   // 102 T009 (FR-011, FR-012): New leaves out the quick capture bar and the background picture.
-  // The Journal look setting is still read (`accountLook`), so the cards keep its font, size,
-  // colour and cover colour; only the picture and its label are not drawn.
+  // The Journal look setting is still read (`accountLook`), so the cards keep its font, size
+  // and colour; only the picture and its label are not drawn.
   const hideQuickCapture = !!newLook?.hideQuickCapture;
   const BackgroundShell = newLook?.hideBackground ? View : JournalBackground;
   const backgroundShellProps = newLook?.hideBackground
@@ -3094,6 +3102,9 @@ export default function JournalScreen({ navigation, route, newLook }) {
               stickyHeaderIndices={displayRows ? displayRows.stickyIndices : undefined}
               onViewableItemsChanged={onViewableItemsChanged}
               onScrollToIndexFailed={handleScrollToIndexFailed}
+              // 103 T011: New only -- the list's scroll drives the + button (Classic: no handler).
+              onScroll={newLook?.onScroll}
+              scrollEventThrottle={newLook?.onScroll ? 16 : undefined}
               contentContainerStyle={feedContentStyle}
               showsVerticalScrollIndicator={false}
               refreshControl={

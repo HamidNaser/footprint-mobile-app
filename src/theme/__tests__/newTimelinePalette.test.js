@@ -137,28 +137,37 @@ describe('newTimelinePalette', () => {
     expect(contrastRatio(p.calendarPicked, p.onPrimary)).toBeGreaterThanOrEqual(3);
   });
 
-  it('the picked colour is the filled pill on White and a lightened one on Dark', () => {
+  // 103 T002: the accent is fixed and already reads on the fixed card in both looks, so the picked
+  // colour is the filled pill (the accent) on Light and on Dark, whatever the cover.
+  it('the picked colour is the filled pill (the fixed accent) on White and on Dark', () => {
     for (const c of COVERS) {
+      expect(newTimelinePalette('white', c).calendarPicked).toBe('#875333');
+      expect(newTimelinePalette('dark', c).calendarPicked).toBe('#d3a477');
       expect(newTimelinePalette('white', c).calendarPicked).toBe(screenStyleColours('white', c).te.filledPill);
-      expect(newTimelinePalette('dark', c).calendarPicked).not.toBe(screenStyleColours('dark', c).te.filledPill);
-      expect(relativeLuminance(newTimelinePalette('dark', c).calendarPicked))
-        .toBeGreaterThan(relativeLuminance(screenStyleColours('dark', c).te.filledPill));
+      expect(newTimelinePalette('dark', c).calendarPicked).toBe(screenStyleColours('dark', c).te.filledPill);
     }
   });
 
-  it('the contrast rule picks the edge on brown White and falls back to the text elsewhere', () => {
-    const edge = (look, c) => screenStyleColours(look, c).te.chosenEdge;
-    const text = (look, c) => screenStyleColours(look, c).te.text;
-    expect(newTimelinePalette('white', '#5a3a26').primaryText).toBe(edge('white', '#5a3a26'));
-    // #0066ad's edge is 3.17:1 on the card's top but 2.69:1 on its bottom: it fails.
-    expect(newTimelinePalette('white', '#0066ad').primaryText).toBe(text('white', '#0066ad'));
-    expect(newTimelinePalette('dark', '#5a3a26').primaryText).toBe(text('dark', '#5a3a26'));
-    expect(newTimelinePalette('dark', '#0066ad').primaryText).toBe(text('dark', '#0066ad'));
+  // 103 T002: the fixed accent reaches 3:1 on the fixed card in both looks, so links and today's mark
+  // use the chosen edge (the accent) for every cover.
+  it('links and areas use the accent edge in both looks, whatever the cover', () => {
+    for (const c of ['#5a3a26', '#0066ad']) {
+      expect(newTimelinePalette('white', c).primaryText).toBe('#875333');
+      expect(newTimelinePalette('dark', c).primaryText).toBe('#d3a477');
+    }
+  });
+
+  it('103 T003: takes the look alone; a second argument changes nothing', () => {
+    ['white', 'dark'].forEach((look) => {
+      expect(newTimelinePalette(look)).toBe(newTimelinePalette(look, '#5a3a26'));
+      expect(newTimelinePalette(look, '#0066ad')).toBe(newTimelinePalette(look));
+      expect(newTimelinePalette(look).primaryText).toBe(screenStyleColours(look).te.chosenEdge);
+      expect(newTimelinePalette(look).timelinePage).toBe(screenStyleColours(look).page);
+    });
   });
 
   it('is one stable object per look and cover colour', () => {
     expect(newTimelinePalette('white', '#5a3a26')).toBe(newTimelinePalette('white', '#5a3a26'));
-    expect(newTimelinePalette('white', '#5a3a26')).not.toBe(newTimelinePalette('white', '#0066ad'));
     expect(newTimelinePalette('white', '#5a3a26')).not.toBe(newTimelinePalette('dark', '#5a3a26'));
     expect(newTimelinePalette('white', '#5a3a26')).not.toBe(palettes.white);
   });
@@ -242,6 +251,8 @@ describe('Timeline role guard (SC-004, US3-1)', () => {
     const p = newTimelinePalette('dark', c);
     const light = readRoles
       .filter((r) => !NEW_TIMELINE_UNCHANGED.includes(r))
+      // 103 T002: Dark's accent (#d3a477) is a light fill by design (buttons, the chosen mark), not a card.
+      .filter((r) => p[r] !== screenStyleColours('dark', c).te.filledPill)
       // `on*` roles are words and icons on a filled pill or a photo: white there is not a card.
       .filter((r) => (!/^on[A-Z]/.test(r) && WHITE_SURFACES.has(p[r]))
         || (SURFACE.test(r) && relativeLuminance(solid(p[r])) > 0.15))

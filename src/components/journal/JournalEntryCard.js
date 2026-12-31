@@ -72,6 +72,8 @@ import { isFontAvailable, useFontsReady } from '../../theme/fonts';
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
 // 102 T011: the premium card's header date, built from the memory's own civil date.
 import { formatMemoryDate } from './formatMemoryDate';
+// 103 T009: a note's direction from its first letter, on the New Journal card.
+import { isRtlText } from './isRtlText';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -144,6 +146,29 @@ const UNFINISHED_EDIT_LINE = 'Unfinished edit — continue';
 const pieceKey = (blockIndex, mediaIndex) => `${blockIndex}:${mediaIndex ?? ''}`;
 
 /**
+ * 103 T006: the rows the New Journal card draws, in order -- one per note, one per photo or video
+ * block (its tiles side by side as today), one per voice clip. A block that draws nothing (no
+ * media) is no row. `{ blockIndex, mediaIndex, kind }`; `mediaIndex` is the clip's, else null.
+ */
+function pieceRows(contentBlocks) {
+  const rows = [];
+  (contentBlocks || []).forEach((block, blockIndex) => {
+    const kind = block?.type;
+    if (kind === 'text') {
+      rows.push({ blockIndex, mediaIndex: null, kind });
+    } else if (kind === 'photos' || kind === 'video') {
+      if (Array.isArray(block.media) && block.media.length > 0) rows.push({ blockIndex, mediaIndex: null, kind });
+    } else if (kind === 'audio') {
+      const clips = Array.isArray(block.media) ? block.media : [block.media];
+      clips.forEach((clip, mediaIndex) => {
+        if (clip) rows.push({ blockIndex, mediaIndex, kind });
+      });
+    }
+  });
+  return rows;
+}
+
+/**
  * How many tiles a photo or video grid shows, however many items the block holds.
  *
  * Pre-existing and not this feature's to change: the fourth tile carries a `+N` overlay for
@@ -214,15 +239,43 @@ const PieceBadge = ({ number, kind, style }) => {
     testID={`piece-badge-${number}`}
     style={[
       styles.pieceBadge,
+      // 103 T007 (FR-008): on the New Journal card one size everywhere -- 22 round, whatever
+      // the number -- so a note's inline number is a fixed-size box the words wrap after.
+      premium ? INLINE_BADGE.round : null,
       { backgroundColor: kindColour || pinColour(kind) },
       kindColour ? { borderColor: premium.ink } : null,
       style,
     ]}
   >
-    <Text style={[styles.pieceBadgeText, kindColour ? { color: premium.ink } : null]}>{String(number)}</Text>
+    <Text
+      style={[styles.pieceBadgeText, kindColour ? { color: premium.ink } : null]}
+      // The New Journal circle is a fixed 22 (2 edge): cap the number's growth so two digits stay
+      // inside it at large text sizes. Classic's badge is unchanged.
+      maxFontSizeMultiplier={premium ? 1.15 : undefined}
+    >
+      {String(number)}
+    </Text>
   </View>
 );
   };
+
+/**
+ * 103 T007 (FR-008, research R4): a note's or a voice clip's number on the New Journal card, in
+ * the piece itself rather than in a row above it. `placement` is where: nested first in the
+ * note's text (`INLINE_BADGE.inText`) or first in the voice player's row (`INLINE_BADGE.inRow`).
+ */
+const InlineBadge = ({ badge, placement }) => (
+  <View
+    testID={`memory-inline-badge-${badge.number}`}
+    style={placement}
+    // Decorative: the number matches a pin on the map. Hidden from screen readers so a stray digit
+    // is not read glued to the note's first word (or ahead of the voice player).
+    importantForAccessibility="no-hide-descendants"
+    accessibilityElementsHidden
+  >
+    <PieceBadge number={badge.number} kind={badge.kind} style={INLINE_BADGE.inPlace} />
+  </View>
+);
 
 /**
  * One piece of a saved memory: the view the card measures, the badge that matches its pin, and
@@ -250,6 +303,11 @@ const PieceSlot = ({
   style,
   badgeAbove = false,
   badgeStyle,
+  // 103 T007: the piece draws its number itself (`InlineBadge`); the slot still measures it and
+  // rings it.
+  hideBadge = false,
+  // 103 T008: the slot's own layout, always (numbered or not), for the New Journal's line.
+  onSlotLayout,
   children,
 }) => {
   const styles = useStyles();
@@ -257,19 +315,22 @@ const PieceSlot = ({
   // Which number names this view, for a test id and for the ring. The tile's own when it has
   // one, so `memory-piece-4` stays on the fourth tile whatever else it answers for.
   const anchor = mine.length === 0 ? null : mine[0];
-  const marks = badge ? (
+  const marks = badge && !hideBadge ? (
     <PieceBadge number={badge.number} kind={badge.kind} style={badgeStyle} />
   ) : null;
+
+  const measurePiece = anchor === null || !onMeasure
+    ? null
+    : (event) => mine.forEach((number) => onMeasure(number, event.nativeEvent.layout.y));
+  const onLayout = measurePiece && onSlotLayout
+    ? (event) => { measurePiece(event); onSlotLayout(event); }
+    : measurePiece || onSlotLayout || undefined;
 
   return (
     <View
       style={style}
       testID={anchor === null ? undefined : `memory-piece-${anchor}`}
-      onLayout={
-        anchor === null || !onMeasure
-          ? undefined
-          : (event) => mine.forEach((number) => onMeasure(number, event.nativeEvent.layout.y))
-      }
+      onLayout={onLayout}
     >
       {badgeAbove && marks}
       {children}
@@ -361,33 +422,59 @@ const SyncStatusBadge = ({ status }) => {
 /**
  * Text block component
  */
-const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater, textStyle }) => {
+const TextBlock = memo(({
+  content, isFirst, badge, highlighted, onMeasure, addedLater, textStyle,
+  // 103 T006: the New Journal card's own spacing (replaces the margins below) and its accent for
+  // "Read more". Absent everywhere else, so those cards are today's.
+  spacing, linkColour,
+  // 103 T007: the New Journal card's number, inline at the start of the first line.
+  inlineBadge = false,
+  // 103 T008: ({ y, height, markY }) for the line -- markY the middle of the first line, where
+  // the number sits.
+  onRowLayout,
+  // 103 T009 (FR-011): on the New Journal card a note written in Arabic or Hebrew reads right to
+  // left, right-aligned, with "Read more" on the right. Off, every note is today's.
+  followsDirection = false,
+}) => {
   const styles = useStyles();
   const [isExpanded, setIsExpanded] = useState(false);
   const MAX_LENGTH = 300;
   const shouldTruncate = content.length > MAX_LENGTH;
   const displayText = isExpanded ? content : content.slice(0, MAX_LENGTH);
+  const rtl = followsDirection && isRtlText(content);
 
   return (
     <PieceSlot
-      style={[styles.textBlock, !isFirst && styles.textBlockSpacing]}
+      style={spacing || [styles.textBlock, !isFirst && styles.textBlockSpacing]}
       badge={badge}
       highlighted={highlighted}
       onMeasure={onMeasure}
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
+      hideBadge={inlineBadge}
+      onSlotLayout={onRowLayout ? (event) => {
+        const { y, height } = event.nativeEvent.layout;
+        onRowLayout({ y, height, markY: firstLineMiddle([styles.textContent, textStyle]) });
+      } : undefined}
     >
       {/* The account's look (FR-006), on the entry's words only -- `styles.textContent` stays the
           base (today's size 15/22 and `p.textLabel`), and `textStyle` overrides exactly the three
           fields `getJournalTextStyle` decides. Nothing else about this block -- its spacing, the
           badge, "Read more" -- is touched (FR-012). */}
-      <Text style={[styles.textContent, textStyle]}>
+      {/* 103 T009: direction and alignment only, after the person's own look, which they never
+          override (font, size and colour stay). The number stays first in logical order, so a
+          right-to-left note shows it at the start, on the right. */}
+      <Text style={rtl ? [styles.textContent, textStyle, RTL_NOTE.text] : [styles.textContent, textStyle]}>
+        {/* 103 T007: first in the text, so the words wrap after it and later lines start at the
+            content edge; the non-breaking spaces keep it on the first word's line. */}
+        {inlineBadge && badge ? <InlineBadge badge={badge} placement={INLINE_BADGE.inText} /> : null}
+        {inlineBadge && badge ? INLINE_BADGE_SPACE : null}
         {displayText}
         {shouldTruncate && !isExpanded && '...'}
       </Text>
       {shouldTruncate && (
-        <TouchableOpacity onPress={() => setIsExpanded(!isExpanded)}>
-          <Text style={styles.readMore}>
+        <TouchableOpacity onPress={() => setIsExpanded(!isExpanded)} style={rtl ? RTL_NOTE.readMore : undefined}>
+          <Text style={linkColour ? [styles.readMore, { color: linkColour }] : styles.readMore}>
             {isExpanded ? 'Show less' : 'Read more'}
           </Text>
         </TouchableOpacity>
@@ -443,9 +530,10 @@ const PhotoImage = ({ media, style, onPress, failed }) =>
  * where the Hub will serve a 7 KB rendition -- and the person opening the photograph
  * properly gets the display copy, because the viewer picks its own source.
  */
-const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLayout, testID, newLook }) => {
+const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLayout, testID, newLook, spacing, onRowLayout }) => {
   const styles = useStyles();
   const { onBlockLayout, onTileLayout } = useTileOffsets(onPieceLayout);
+  const onLayout = rowLayoutWith(onBlockLayout, onRowLayout);
 
   if (!Array.isArray(photos) || photos.length === 0) return null;
 
@@ -559,7 +647,7 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
   );
 
   return (
-    <View testID={testID} style={styles.mediaBlock} onLayout={onBlockLayout}>
+    <View testID={testID} style={spacing || styles.mediaBlock} onLayout={onLayout}>
       {photos.length === 1 && renderSinglePhoto()}
       {photos.length === 2 && renderTwoPhotos()}
       {photos.length === 3 && renderThreePhotos()}
@@ -571,14 +659,15 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
 /**
  * Video block - displays video thumbnails
  */
-const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLayout, testID, newLook }) => {
+const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLayout, testID, newLook, spacing, onRowLayout }) => {
   const styles = useStyles();
   const { onBlockLayout, onTileLayout } = useTileOffsets(onPieceLayout);
+  const onLayout = rowLayoutWith(onBlockLayout, onRowLayout);
 
   if (!Array.isArray(videos) || videos.length === 0) return null;
 
   return (
-    <View testID={testID} style={styles.mediaBlock} onLayout={onBlockLayout}>
+    <View testID={testID} style={spacing || styles.mediaBlock} onLayout={onLayout}>
       <View style={styles.videoGrid}>
         {videos.slice(0, VISIBLE_MEDIA_TILES).map((video, index) => {
           const { badge, numbers } = slotNumbersFor(badges, index, videos.length);
@@ -627,22 +716,40 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
  * `journalBlocks.js` puts a clip's levels. The item is what the old code read
  * (`waveformData={audio.waveform}`), which was always `undefined`.
  */
-const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn }) => {
+const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn, spacing, inlineBadge = false, onRowLayout }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const primaryInk = inkFor(palette, primaryColor);
+  // 103 T008: the clip's box and its player row's, for the line: the dot sits level with the
+  // number, in the middle of the row. Reported once both are known.
+  const slotBox = useRef(null);
+  const rowBox = useRef(null);
   if (!audio) return null;
+  const reportRow = () => {
+    if (!onRowLayout || !slotBox.current || !rowBox.current) return;
+    const { y, height } = slotBox.current;
+    onRowLayout({ y, height, markY: rowBox.current.y + rowBox.current.height / 2 });
+  };
+  const keep = (box) => (event) => {
+    box.current = event.nativeEvent.layout;
+    reportRow();
+  };
 
   return (
     <PieceSlot
-      style={styles.audioBlock}
+      style={spacing || styles.audioBlock}
       badge={badge}
       highlighted={highlighted}
       onMeasure={onMeasure}
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
+      hideBadge={inlineBadge}
+      onSlotLayout={onRowLayout ? keep(slotBox) : undefined}
     >
-      <View style={styles.audioWrapper}>
+      <View style={styles.audioWrapper} onLayout={onRowLayout ? keep(rowBox) : undefined}>
+        {/* 103 T007: the New Journal's number, first in the row; the microphone, play and time
+            keep their sizes and the waveform gives up the room. */}
+        {inlineBadge && badge ? <InlineBadge badge={badge} placement={INLINE_BADGE.inRow} /> : null}
         <View style={styles.audioIcon}>
           <Ionicons name="mic" size={18} color={palette.onPrimary} />
         </View>
@@ -799,7 +906,7 @@ const JournalEntryCardBody = ({
   // The frame colours, given by `NewLookCard` only (never by a screen).
   frame,
   // 102 T011 (FR-013, FR-014, FR-015, FR-019; research R2): the New Journal's premium card,
-  // `{ colours, kindColours }` -- `colours` is `screenStyleColours(look, cover)`. It gives the card
+  // `{ colours, kindColours }` -- `colours` is `screenStyleColours(look)`. It gives the card
   // the memory-date header, the owner/other rules, a solid surface with no gradient and the
   // premium number markers. Given only by the New Journal; absent, today's card exactly.
   journalLook,
@@ -813,7 +920,7 @@ const JournalEntryCardBody = ({
   // preview, draws a `journalLook` card); `frame` is now only `NewLookCard`'s colour set.
   const premium = !newLook && journalLook && journalLook.colours ? journalLook : null;
   // 102 T011: the premium card's surface (design section 5): solid panel card, a thin line, 14
-  // corners, 10 between cards and the minimal shadow the frame uses. No gradient.
+  // corners, 12 between cards (103 T006) and the minimal shadow the frame uses. No gradient.
   const premiumStyle = useMemo(() => (premium ? {
     backgroundColor: premium.colours.panel.card[0],
     borderWidth: 1,
@@ -898,11 +1005,14 @@ const JournalEntryCardBody = ({
     onReact?.(entry.id, reactionKey);
   }, [entry.id, onHeart, onReact]);
 
-  // 102 T020 (FR-017, US4): the premium footer -- today's summary and buttons in the cover's
+  // 102 T020 (FR-017, US4): the premium footer -- today's summary and buttons in the look's
   // colours, with the outlined Gallery icon only when the memory has photos or video. It opens
   // the same Gallery route the filled circle opens today.
   const openGallery = useCallback(() => onGalleryPress?.(entryRef.current), [onGalleryPress]);
   const premiumQuiet = premium ? (premium.colours.calendar?.quiet ?? premium.colours.panel.text) : null;
+  // 103 T015 (FR-017): the share and edit status lines on a New card -- the New Journal's and
+  // Home's -- read in the fixed New colours, 4.5:1 on the card; Classic keeps today's palette.
+  const statusColours = premium ? premium.colours : (newLook && frame ? frame : null);
   const journalFooter = useMemo(() => (premium ? {
     text: premium.colours.panel.text,
     quiet: premiumQuiet,
@@ -971,7 +1081,7 @@ const JournalEntryCardBody = ({
    * `toNumberedPieces` is pure and cheap and giving the map the entry means a caller cannot
    * hand it groups that disagree with the badges (T048's second decision).
    */
-  const { badges, mediaBadges, hasPlaces, withoutPlace } = useMemo(() => {
+  const { badges, mediaBadges, hasPlaces, withoutPlace, pieceCount } = useMemo(() => {
     const byPiece = new Map();
     // One array per media block, aligned with its `media`, built **here** rather than per
     // render: a fresh array each time made `PhotoBlock`'s and `VideoBlock`'s `memo` useless, so
@@ -1005,6 +1115,8 @@ const JournalEntryCardBody = ({
       // Whether the mounted map will also show its "k pieces without a place" line, which
       // makes the slot taller -- so the placeholder has to know too (FR-026, round-1 item 1).
       withoutPlace: withoutPlaceCount > 0,
+      // 103 T008: every piece, numbered or not -- the line is drawn for two or more (FR-007).
+      pieceCount: pieces.length,
     };
   }, [entry]);
 
@@ -1012,6 +1124,22 @@ const JournalEntryCardBody = ({
   // 102 T019: the premium map has no heading, so its slot is shorter; on web the sibling ignores
   // `premium` (its heading stays) and its slot height ignores it too, so the two still agree.
   const slotHeight = memoryRouteMapSlotHeight({ withoutPlace, premium: !!premium });
+
+  /**
+   * 103 T006 (FR-012): on the New Journal card each row's spacing is the card's own -- 10 above
+   * every row but the first, nothing below (the map keeps its own 12 above it). Keyed like the
+   * badges. Null off this path, so every other card keeps today's margins.
+   */
+  const premiumRows = useMemo(() => {
+    if (!premium) return null;
+    const rows = pieceRows(entry.contentBlocks);
+    const rowOf = new Map(rows.map((row, i) => [pieceKey(row.blockIndex, row.mediaIndex), i]));
+    return { rows, rowOf };
+  }, [premium, entry]);
+  const spacingFor = (blockIndex, mediaIndex) => {
+    if (!premiumRows) return undefined;
+    return premiumRows.rowOf.get(pieceKey(blockIndex, mediaIndex)) === 0 ? PIECE_SPACING.first : PIECE_SPACING.next;
+  };
 
   /**
    * Where each numbered piece sits: the piece list's offset in the card, and each piece's
@@ -1025,9 +1153,38 @@ const JournalEntryCardBody = ({
    */
   const offsets = useRef({ content: null, pieces: new Map() });
 
+  /**
+   * 103 T008 (FR-007, FR-009, FR-010; research R3): the connecting line, on the New Journal card
+   * only and only for two or more pieces. Where it runs is measured -- the pieces' box in the card,
+   * each row's box in the pieces, the map slot, and the line's own box -- so it is in state (the
+   * line is drawn from it); every other card never sets it.
+   */
+  // The line follows what is drawn: `pieceCount` also counts blocks of a type the card draws nothing
+  // for, so a card needs at least one drawn row as well (two photos in one row are two pieces).
+  const showLine = !!premium && pieceCount >= 2 && (premiumRows?.rows.length ?? 0) >= 1;
+  const [lineLayout, setLineLayout] = useState(NO_LINE_LAYOUT);
+  const measureLine = useCallback((part, y) => {
+    setLineLayout((prev) => (prev[part] === y ? prev : { ...prev, [part]: y }));
+  }, []);
+  const rowLayoutHandlers = useMemo(() => (
+    showLine && premiumRows
+      ? premiumRows.rows.map((_, i) => (box) => setLineLayout((prev) => {
+        const was = prev.rows[i];
+        if (was && was.y === box.y && was.height === box.height && was.markY === box.markY) return prev;
+        return { ...prev, rows: { ...prev.rows, [i]: box } };
+      }))
+      : null
+  ), [showLine, premiumRows]);
+  const rowLayoutFor = (blockIndex, mediaIndex) => (
+    rowLayoutHandlers ? rowLayoutHandlers[premiumRows.rowOf.get(pieceKey(blockIndex, mediaIndex))] : undefined
+  );
+  const onLineLayout = useCallback((event) => measureLine('overlay', event.nativeEvent.layout.y), [measureLine]);
+  const onMapSlotLayout = useCallback((event) => measureLine('map', event.nativeEvent.layout.y), [measureLine]);
+
   const onContentLayout = useCallback((event) => {
     offsets.current.content = event.nativeEvent.layout.y;
-  }, []);
+    if (showLine) measureLine('pieces', event.nativeEvent.layout.y);
+  }, [showLine, measureLine]);
 
   const onPieceLayout = useCallback((number, y) => {
     offsets.current.pieces.set(number, y);
@@ -1099,6 +1256,11 @@ const JournalEntryCardBody = ({
             onMeasure={onPieceLayout}
             addedLater={pieceIsAddedLater(block, entry)}
             textStyle={journalTextStyle}
+            spacing={spacingFor(index, null)}
+            linkColour={premium ? premium.colours.panel.strong : undefined}
+            inlineBadge={!!premium}
+            onRowLayout={rowLayoutFor(index, null)}
+            followsDirection={!!premium}
           />
         );
 
@@ -1111,6 +1273,8 @@ const JournalEntryCardBody = ({
             badges={mediaBadges.get(index)}
             highlighted={highlighted}
             onPieceLayout={onPieceLayout}
+            spacing={spacingFor(index, null)}
+            onRowLayout={rowLayoutFor(index, null)}
             testID={`memory-piece-block-${index}`}
             {...(newLook ? { newLook: true } : null)}
           />
@@ -1125,6 +1289,8 @@ const JournalEntryCardBody = ({
             badges={mediaBadges.get(index)}
             highlighted={highlighted}
             onPieceLayout={onPieceLayout}
+            spacing={spacingFor(index, null)}
+            onRowLayout={rowLayoutFor(index, null)}
             testID={`memory-piece-block-${index}`}
             {...(newLook ? { newLook: true } : null)}
           />
@@ -1148,6 +1314,9 @@ const JournalEntryCardBody = ({
               isOwn={isOwnEntry}
               // A voice clip's own view is its block, so it reports straight to the card.
               onMeasure={onPieceLayout}
+              spacing={spacingFor(index, audioIndex)}
+              inlineBadge={!!premium}
+              onRowLayout={rowLayoutFor(index, audioIndex)}
               // Two clips in one memory are two players, so each needs its own testID.
               testID={`memory-voice-player-${index}-${audioIndex}`}
             />
@@ -1444,8 +1613,8 @@ const JournalEntryCardBody = ({
           accessibilityLabel={SHARE_LINES[ShareState.REFUSED]}
           activeOpacity={0.7}
         >
-          <Ionicons name="eye-off-outline" size={14} color={palette.textAmber} />
-          <Text style={[styles.shareLineText, styles.shareLineRefused]}>
+          <Ionicons name="eye-off-outline" size={14} color={statusColours ? statusColours.panel.warnText : palette.textAmber} />
+          <Text style={[styles.shareLineText, styles.shareLineRefused, statusColours ? { color: statusColours.panel.warnText } : null]}>
             {SHARE_LINES[ShareState.REFUSED]}
           </Text>
         </TouchableOpacity>
@@ -1455,8 +1624,8 @@ const JournalEntryCardBody = ({
           audience for a memory whose first one has not been answered. */}
       {shareState === ShareState.WAITING && (
         <View style={newLook ? [styles.shareLine, newStyles.inset] : [styles.shareLine, inset]}>
-          <Ionicons name="time-outline" size={14} color={palette.textMuted} />
-          <Text style={styles.shareLineText}>{SHARE_LINES[ShareState.WAITING]}</Text>
+          <Ionicons name="time-outline" size={14} color={statusColours ? statusColours.calendar.quiet : palette.textMuted} />
+          <Text style={statusColours ? [styles.shareLineText, { color: statusColours.calendar.quiet }] : styles.shareLineText}>{SHARE_LINES[ShareState.WAITING]}</Text>
         </View>
       )}
 
@@ -1480,8 +1649,8 @@ const JournalEntryCardBody = ({
           accessibilityLabel={UNFINISHED_EDIT_LINE}
           activeOpacity={0.7}
         >
-          <Ionicons name="create-outline" size={14} color={primaryInk} />
-          <Text style={[styles.shareLineText, { color: primaryInk }]}>
+          <Ionicons name="create-outline" size={14} color={statusColours ? statusColours.panel.strong : primaryInk} />
+          <Text style={[styles.shareLineText, { color: statusColours ? statusColours.panel.strong : primaryInk }]}>
             {UNFINISHED_EDIT_LINE}
           </Text>
         </TouchableOpacity>
@@ -1501,7 +1670,10 @@ const JournalEntryCardBody = ({
       {/* Content Blocks - Rendered in sequence (threaded) */}
       <View
         testID="memory-pieces"
-        style={newLook ? newStyles.inset : [styles.contentContainer, inset]}
+        style={newLook
+          ? newStyles.inset
+          // 103 T006: with no map under them, the New Journal's pieces keep 12 below the last one.
+          : [styles.contentContainer, inset, premium && !hasPlaces ? premiumStyles.piecesEnd : null]}
         onLayout={onContentLayout}
       >
         {entry.contentBlocks?.map((block, index) => renderContentBlock(block, index))}
@@ -1519,7 +1691,11 @@ const JournalEntryCardBody = ({
           requirement rather than an optimisation: the height is `MemoryRouteMap`'s own export,
           so the two cannot drift and a card does not jump as it scrolls into view. */}
       {hasPlaces && (
-        <View style={newLook ? newStyles.inset : [styles.mapSlot, inset]}>
+        <View
+          style={newLook ? newStyles.inset : [styles.mapSlot, inset]}
+          {...(premium ? { testID: 'memory-map-slot' } : null)}
+          onLayout={showLine ? onMapSlotLayout : undefined}
+        >
           {isVisible ? (
             <MemoryRouteMap
               entry={entry}
@@ -1530,6 +1706,8 @@ const JournalEntryCardBody = ({
               {...(premium
                 ? { premium: true, kindColours: premium.kindColours, dark: theme === 'dark' }
                 : null)}
+              // 103 T013 (FR-015): on New screens (Journal and Home) the zoom buttons sit top-left.
+              {...(premium || newLook ? { zoomSide: 'left' } : null)}
             />
           ) : (
             <View
@@ -1538,6 +1716,19 @@ const JournalEntryCardBody = ({
             />
           )}
         </View>
+      )}
+
+      {/* 103 T008: the connecting line, in the card's left padding, over nothing. */}
+      {showLine && (
+        <MemoryLine
+          rows={premiumRows.rows}
+          badges={badges}
+          layout={lineLayout}
+          hasMap={hasPlaces}
+          colours={premium.colours}
+          kindColours={premium.kindColours}
+          onLayout={onLineLayout}
+        />
       )}
 
       {/* Engagement Section - Reactions & Responses */}
@@ -1620,6 +1811,81 @@ const JournalEntryCardBody = ({
   ) : card;
 };
 
+/**
+ * 103 T008 (FR-007, FR-009; research R3): the New Journal card's connecting line, drawn in the
+ * card's 12 left padding so no content moves or narrows. Positions are measured (`layout`), in the
+ * card, and made relative to the line's own box; a mark not measured yet is not shown.
+ *
+ * - A hollow mark per photo/video row, its top level with the row's top, and one at the map.
+ * - A dot in the content colour level with each note's / voice clip's number; a note or clip with
+ *   no number has nothing to sit level with, so it gets a hollow mark where its number would be.
+ * - The line runs from the first row's mark to the map's mark, or to the last row's bottom.
+ */
+const MemoryLine = ({ rows, badges, layout, hasMap, colours, kindColours, onLayout }) => {
+  const { overlay, pieces, map } = layout;
+  if (!rows || rows.length === 0) return null; // nothing drawn to connect (never crash on it)
+  const ready = overlay != null && pieces != null;
+  const inLine = (y) => y - overlay;
+  const marks = rows.map((row, i) => {
+    const box = layout.rows[i];
+    const numbered = row.kind === 'text' || row.kind === 'audio';
+    return {
+      i,
+      badge: numbered ? badges.get(pieceKey(row.blockIndex, row.mediaIndex)) || null : null,
+      box,
+      centre: ready && box ? inLine(pieces + box.y + box.markY) : null,
+    };
+  });
+  const mapCentre = hasMap && overlay != null && map != null
+    ? inLine(map + MEMORY_ROUTE_MAP_GAP + LINE_MAP_MARK_TOP)
+    : null;
+  const last = marks[marks.length - 1];
+  const start = marks[0].centre;
+  const end = hasMap ? mapCentre : (ready && last.box ? inLine(pieces + last.box.y + last.box.height) : null);
+  const hollow = { borderColor: colours.panel.connector, backgroundColor: colours.panel.card[0] };
+  const at = (centre, size) => (centre == null ? LINE.hidden : { top: centre - size / 2 });
+
+  return (
+    <View testID="memory-line" pointerEvents="none" style={LINE.overlay} onLayout={onLayout}>
+      {start != null && end != null && end > start && (
+        <View
+          testID="memory-line-stroke"
+          style={[LINE.stroke, { top: start, height: end - start, backgroundColor: colours.panel.connector }]}
+        />
+      )}
+      {marks.map(({ i, badge, centre }) => (badge ? (
+        <View
+          key={`dot-${i}`}
+          testID={`memory-line-dot-${badge.number}`}
+          style={[LINE.dot, { backgroundColor: kindColours?.[badge.kind] || colours.panel.connector }, at(centre, LINE_DOT)]}
+        />
+      ) : (
+        <View key={`node-${i}`} testID={`memory-line-node-${i}`} style={[LINE.node, hollow, at(centre, LINE_NODE)]} />
+      )))}
+      {hasMap && (
+        <View testID="memory-line-node-map" style={[LINE.node, hollow, at(mapCentre, LINE_NODE)]} />
+      )}
+    </View>
+  );
+};
+
+/** 103 T008: the middle of a text's first line, from its style (today's 22 line by default). */
+function firstLineMiddle(style) {
+  const s = StyleSheet.flatten(style) || {};
+  const lineHeight = s.lineHeight ?? ((s.fontSize ?? 15) * 22) / 15;
+  return lineHeight / 2;
+}
+
+/** 103 T008: a media block's layout handler, also reporting its row (mark at the row's top). */
+function rowLayoutWith(onBlockLayout, onRowLayout) {
+  if (!onRowLayout) return onBlockLayout;
+  return (event) => {
+    onBlockLayout(event);
+    const { y, height } = event.nativeEvent.layout;
+    onRowLayout({ y, height, markY: LINE_NODE / 2 });
+  };
+}
+
 /** 086 T006: a New-look card, with the frame's colours read here and nowhere else. */
 const NewLookCard = (props) => {
   const frame = useFrameColours();
@@ -1649,8 +1915,67 @@ const OPEN_GALLERY_LABEL = 'Open gallery';
 
 // 102 T011 (design section 5): the premium Journal card's sizes.
 const PREMIUM_RADIUS = 14;
-const PREMIUM_GAP = 10;
+// 103 T006 (FR-012): 12 between New Journal cards (102 had 10).
+const PREMIUM_GAP = 12;
 const PREMIUM_PADDING = 12;
+// 103 T006 (FR-012, data-model "Card measures"): between two rows of a New Journal card (the last
+// photo row to the note text, and every other pair). Under the last with no map: PREMIUM_PADDING.
+const PIECE_GAP = 10;
+// 103 T007 (FR-008, data-model "Card measures"; research R4): the New Journal card's numbers.
+const BADGE_SIZE = 22;
+const INLINE_BADGE = StyleSheet.create({
+  round: { width: BADGE_SIZE, minWidth: BADGE_SIZE, height: BADGE_SIZE, borderRadius: BADGE_SIZE / 2, paddingHorizontal: 0 },
+  // Inside its holder, not laid over a picture.
+  inPlace: { position: 'relative', top: 0, left: 0 },
+  // A view nested in text sits with its bottom on the baseline: nudged to sit centred on the
+  // note's first line (about 5 on iOS and Android); the web centres it itself.
+  inText: Platform.select({
+    web: { verticalAlign: 'middle', marginTop: -3 },
+    default: { transform: [{ translateY: 5 }] },
+  }),
+  // Voice badge -> microphone gap.
+  inRow: { marginRight: 8 },
+});
+const INLINE_BADGE_SPACE = '\u00A0\u00A0';
+// 103 T008 (FR-007, FR-009; data-model "Card measures"; research R3): the connecting line, in the
+// card's 12 left padding, x measured from the card's inner edge: the line 5.25-6.75, hollow marks
+// 2.5-9.5, dots 2-10. Content stays at 12.
+const LINE_CENTRE = 6;
+const LINE_WIDTH = 1.5;
+const LINE_NODE = 7;
+const LINE_DOT = 8;
+// The map's mark sits 10 below the map's top.
+const LINE_MAP_MARK_TOP = 10;
+const NO_LINE_LAYOUT = Object.freeze({ overlay: null, pieces: null, map: null, rows: Object.freeze({}) });
+const LINE = StyleSheet.create({
+  overlay: { position: 'absolute', top: 0, bottom: 0, left: 0, width: PREMIUM_PADDING },
+  stroke: { position: 'absolute', left: LINE_CENTRE - LINE_WIDTH / 2, width: LINE_WIDTH },
+  node: {
+    position: 'absolute',
+    left: LINE_CENTRE - LINE_NODE / 2,
+    width: LINE_NODE,
+    height: LINE_NODE,
+    borderRadius: LINE_NODE / 2,
+    borderWidth: LINE_WIDTH,
+  },
+  dot: {
+    position: 'absolute',
+    left: LINE_CENTRE - LINE_DOT / 2,
+    width: LINE_DOT,
+    height: LINE_DOT,
+    borderRadius: LINE_DOT / 2,
+  },
+  hidden: { display: 'none' },
+});
+// 103 T009 (FR-011): a right-to-left note on the New Journal card.
+const RTL_NOTE = StyleSheet.create({
+  text: { writingDirection: 'rtl', textAlign: 'right' },
+  readMore: { alignSelf: 'flex-end' },
+});
+const PIECE_SPACING = StyleSheet.create({
+  first: { marginTop: 0, marginBottom: 0 },
+  next: { marginTop: PIECE_GAP, marginBottom: 0 },
+});
 // The sync marks that say something is wrong (waiting, conflict, phone-only); safely sent -- or on
 // its way -- shows none (FR-013).
 // 'failed' (not sent) kept a mark before 102 and keeps one (review fix).
@@ -1659,12 +1984,13 @@ const PREMIUM_WARNING_STATUSES = new Set(['pending', 'conflict', 'local_only', '
 const PREMIUM_CHIP_HEIGHT = 30;
 const PREMIUM_CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 };
 
-/** 102 T011: the premium card's inner layout (colours are the cover's, inline). */
+/** 102 T011: the premium card's inner layout (colours are the look's, inline). */
 const premiumStyles = StyleSheet.create({
   header: {
     paddingHorizontal: PREMIUM_PADDING,
     paddingTop: PREMIUM_PADDING,
-    paddingBottom: 8,
+    // 103 T006 (FR-012): 6 under the header (102 had 8).
+    paddingBottom: 6,
   },
   ownHeader: {
     flexDirection: 'row',
@@ -1721,6 +2047,9 @@ const premiumStyles = StyleSheet.create({
   },
   inset: {
     paddingHorizontal: PREMIUM_PADDING,
+  },
+  piecesEnd: {
+    paddingBottom: PREMIUM_PADDING,
   },
 });
 const NEW_LOOK_PADDING = 10;

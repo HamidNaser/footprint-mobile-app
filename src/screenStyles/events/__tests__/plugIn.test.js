@@ -55,7 +55,6 @@ jest.mock('@react-navigation/native', () => ({
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: 'white', palette: require('../../../theme/palettes').palettes.white }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-1', name: 'Hana' } }) }));

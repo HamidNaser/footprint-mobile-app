@@ -7,7 +7,6 @@ let mockLook = 'white';
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ accessToken: 'tok' }) }));
 jest.mock('../../../services/busyRegistry', () => ({ useBusyWhile: jest.fn() }));
 jest.mock('../../../services/RequestsService', () => ({

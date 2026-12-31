@@ -13,6 +13,7 @@
  * can never break local journaling.
  */
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../api/ApiClient';
 import { JournalApi } from '../api/JournalApi';
 import { SyncEngine } from './SyncEngine';
@@ -25,7 +26,19 @@ import * as CaptureDraftStore from '../services/CaptureDraftStore';
 // AsyncStorage key. Both wipes below clear it; see `LookService.clear`.
 import { LookService } from '../services/LookService';
 import { ScreenStylesService } from '../services/ScreenStylesService';
-import { CoverColourService } from '../services/CoverColourService';
+
+// 103 T004 retired the cover colour; versions before it stored the account's choice under this key.
+// Removing it on sign-out and account switch leaves nothing of it on the phone.
+const RETIRED_COVER_COLOUR_KEY = '@footprint/cover_colour';
+
+/** Removes the key older versions stored the cover colour under. Never throws. */
+async function clearRetiredCoverColour() {
+  try {
+    await AsyncStorage.removeItem(RETIRED_COVER_COLOUR_KEY);
+  } catch (error) {
+    console.warn('[SyncBootstrap] removing the retired cover colour key failed:', error?.message);
+  }
+}
 
 let _started = false;
 /** Bumped by every stopSync; a start that sees it change stops (042-Q1 item 4). */
@@ -125,8 +138,7 @@ async function ensureFreshLocalStore(userId) {
     await LookService.clear();
     // And their Places screen style (082): its own cache, same reasoning as the look.
     await ScreenStylesService.clear();
-    // And their cover colour (084): the New screen frame is tinted by it, so it goes with the choice.
-    await CoverColourService.clear();
+    await clearRetiredCoverColour();
   }
   // Record the current owner of the local store -- only once it is really theirs.
   await SettingsService.setUserId(userId);
@@ -242,7 +254,7 @@ export async function teardownLocalData() {
   // itself and never throws, like every other step of a sign-out.
   await LookService.clear();
   await ScreenStylesService.clear(); // 082: the Places screen style belongs to the account too.
-  await CoverColourService.clear(); // 084: and so does the cover colour that tints the New frame.
+  await clearRetiredCoverColour();
   try {
     await DatabaseService.clearLocalData();
   } catch (error) {

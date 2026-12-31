@@ -14,7 +14,6 @@ let mockLook = 'white';
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('@expo/vector-icons', () => {
   const Ionicons = () => null;
   return { Ionicons };
@@ -33,8 +32,7 @@ const { EVENT_TEMPLATES } = require('../../../data/eventsData');
 const { NewEventCard } = require('../NewEventCard');
 const { Gradient } = require('../../frame/Gradient');
 
-const COVER = '#0066ad';
-const te = () => screenStyleColours(mockLook, COVER).te;
+const te = () => screenStyleColours(mockLook).te;
 
 const mount = (el) => { let t; act(() => { t = renderer.create(el); }); return t; };
 const styleOf = (node) => StyleSheet.flatten(node.props.style) || {};
@@ -226,7 +224,7 @@ describe.each(['white', 'dark'])('NewEventCard (%s)', (look) => {
     expect(onPress).toHaveBeenCalledWith(full);
   });
 
-  it('has the card\'s sizes: 10 sides, 7x9 padding, 7 below, gap 10, 1.5 border, 11 corners, shadow of c at 18% (FR-018)', () => {
+  it('has the card\'s sizes: 10 sides, 7x9 padding, 7 below, gap 10, 1.5 border, 11 corners, shadow black at 6% Light / 30% Dark (103 T002)', () => {
     const t = mount(<NewEventCard event={full} tab="invites" />);
     const s = styleOf(t.root.findByType(TouchableOpacity));
     expect(s).toMatchObject({
@@ -241,8 +239,8 @@ describe.each(['white', 'dark'])('NewEventCard (%s)', (look) => {
       borderRadius: 11,
     });
     expect(s.borderColor).toBe(te().border);
-    expect(s.shadowColor).toBe(COVER);
-    expect(s.shadowOpacity).toBe(0.18);
+    expect(s.shadowColor).toBe('#000000');
+    expect(s.shadowOpacity).toBe(mockLook === 'dark' ? 0.3 : 0.06);
     expect(s.shadowOffset).toEqual({ width: 0, height: 1 });
     expect(s.shadowRadius).toBe(3);
   });

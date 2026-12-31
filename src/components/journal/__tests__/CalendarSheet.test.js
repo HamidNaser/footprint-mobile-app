@@ -2148,7 +2148,7 @@ describe('CalendarSheet in the real White and Dark Journal colours (102 T017 fix
   for (const look of ['white', 'dark']) {
     for (const cover of ['#5a3a26', '#0066ad']) {
       it(`${look} / ${cover}: sheet, text and accent roles are drawn, and faded text reads (>= 4.5:1)`, async () => {
-        const c = screenStyleColours(look, cover).calendar;
+        const c = screenStyleColours(look).calendar;
         const tree = await mount(Sheet, { colours: c });
         expect(StyleSheet.flatten(anyNode(tree, 'calendar-sheet').props.style).backgroundColor).toBe(c.sheet);
         expect(StyleSheet.flatten(textStyleIn(control(tree, dayId('2026-11-12')))).color).toBe(c.text);

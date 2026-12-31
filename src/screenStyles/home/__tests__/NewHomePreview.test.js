@@ -12,7 +12,6 @@ jest.mock('../../../theme/LookProvider', () => {
     PaletteOverride: ({ children }) => ReactLib.createElement(ReactLib.Fragment, null, children),
   };
 });
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }) => children,
   SafeAreaProvider: ({ children }) => children,
