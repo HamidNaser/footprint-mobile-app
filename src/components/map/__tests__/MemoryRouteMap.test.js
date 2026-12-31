@@ -287,6 +287,41 @@ describe('the map it draws on', () => {
     expect(map(tree).props.scrollEnabled).toBe(false);
   });
 
+  describe('103 T013: which side the + and - buttons sit on', () => {
+    const entry = { contentBlocks: [text('a', { location: BUS })] };
+    const { StyleSheet } = require('react-native');
+    const group = (tree) => {
+      const button = tree.root.findAll((n) => n.props.testID === 'memory-route-map-zoom-in' && typeof n.type !== 'string')[0];
+      let node = button;
+      while (node && !(StyleSheet.flatten(node.props.style) || {}).position) node = node.parent;
+      return StyleSheet.flatten(node.props.style);
+    };
+
+    it('sits at the top-right by default, as today', () => {
+      const tree = render({ entry });
+      expect(group(tree)).toMatchObject({ position: 'absolute', top: 8, right: 8 });
+      expect(group(tree)).not.toHaveProperty('left');
+    });
+
+    it("zoomSide 'right' is the same as the default", () => {
+      const tree = render({ entry, zoomSide: 'right' });
+      expect(group(tree)).toMatchObject({ position: 'absolute', top: 8, right: 8 });
+    });
+
+    it("zoomSide 'left' puts them at the top-left, same size, gap and behaviour", () => {
+      const tree = render({ entry, zoomSide: 'left' });
+      expect(group(tree)).toMatchObject({ position: 'absolute', top: 8, left: 8 });
+      expect(group(tree)).not.toHaveProperty('right');
+      const zoomIn = tree.root.findAllByProps({ testID: 'memory-route-map-zoom-in' })[0];
+      const zoomOut = tree.root.findAllByProps({ testID: 'memory-route-map-zoom-out' })[0];
+      expect(StyleSheet.flatten(zoomIn.props.style)).toMatchObject({ width: 36, height: 36 });
+      expect(StyleSheet.flatten(zoomOut.props.style)).toMatchObject({ width: 36, height: 36, marginTop: 8 });
+      const opening = map(tree).props.region;
+      act(() => zoomIn.props.onPress());
+      expect(map(tree).props.region.latitudeDelta).toBeCloseTo(opening.latitudeDelta / 2);
+    });
+  });
+
   describe('the + and - buttons act from the region on screen', () => {
     const entry = { contentBlocks: [text('a', { location: BUS })] };
     const setup = () => {

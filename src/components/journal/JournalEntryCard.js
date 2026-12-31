@@ -1687,6 +1687,8 @@ const JournalEntryCardBody = ({
               {...(premium
                 ? { premium: true, kindColours: premium.kindColours, dark: theme === 'dark' }
                 : null)}
+              // 103 T013 (FR-015): on New screens (Journal and Home) the zoom buttons sit top-left.
+              {...(premium || newLook ? { zoomSide: 'left' } : null)}
             />
           ) : (
             <View
