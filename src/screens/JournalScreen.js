@@ -547,6 +547,8 @@ const newAreaStyles = {
 /** 102 T008: the small plus on the New header's photo button (no colour here: it takes the text colour). */
 const photoPlusStyles = {
   plus: { position: 'absolute', right: -2, bottom: -2 },
+  /** 102 T009: stands in for the background's own full-size container when it is not drawn. */
+  fill: { flex: 1 },
 };
 
 /**
@@ -2753,6 +2755,14 @@ export default function JournalScreen({ navigation, route, newLook }) {
     );
   }
 
+  // 102 T009 (FR-011, FR-012): New leaves out the quick capture bar and the background picture.
+  // The Journal look setting is still read (`accountLook`), so the cards keep its font, size,
+  // colour and cover colour; only the picture and its label are not drawn.
+  const hideQuickCapture = !!newLook?.hideQuickCapture;
+  const BackgroundShell = newLook?.hideBackground ? View : JournalBackground;
+  const backgroundShellProps = newLook?.hideBackground
+    ? { style: photoPlusStyles.fill }
+    : { journalType: accountLook.journalType, backgroundId: accountLook.backgroundId };
   const Shell = isNew ? newLook.Page : SafeAreaView;
   const shellProps = isNew ? null : { style: styles.container, edges: ['top'] };
   const TodayArea = isNew ? View : React.Fragment;
@@ -2884,7 +2894,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
       {/* Sync Status Badge - shows syncing/error states */}
       <SyncStatusBadge 
         variant="banner" 
-        showLastSync
+        showLastSync={!quietSync}
         showRetryButton
       />
 
@@ -2935,7 +2945,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
         {/* 073 T010 (FR-008, US2): the account's background picture around the cards below, with
             the "Type · Background" label -- falls back to plain on its own, silently, so it never
             changes what shows here while the journal is still loading or once it has. */}
-        <JournalBackground journalType={accountLook.journalType} backgroundId={accountLook.backgroundId}>
+        <BackgroundShell {...backgroundShellProps}>
           {isInitializing || loading ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color={palette.primaryText} />
@@ -2988,7 +2998,7 @@ export default function JournalScreen({ navigation, route, newLook }) {
               ListEmptyComponent={listAnswered ? <EmptyFeed /> : null}
             />
           )}
-        </JournalBackground>
+        </BackgroundShell>
       </DateSwipeContainer>
 
       {/*
@@ -3010,19 +3020,21 @@ export default function JournalScreen({ navigation, route, newLook }) {
       >
         {/* The one sign that a sent note is still being dealt with. Above the bar rather than
             inside it, because the bar has already cleared itself (see `KEEPING_NOTE`). */}
-        {keepingNote && (
+        {keepingNote && !hideQuickCapture && (
           <View style={styles.keepingNoteRow}>
             <ActivityIndicator size="small" color={palette.primaryText} />
             <Text style={styles.keepingNoteText}>{KEEPING_NOTE}</Text>
           </View>
         )}
-        <QuickCaptureBar
-          onSend={handleSendMessage}
-          onCameraPress={(visibility) => openCapture(visibility, 'camera')}
-          onMicPress={openCapture}
-          placeholder="Message..."
-          primaryColor={palette.primary}
-        />
+        {hideQuickCapture ? null : (
+          <QuickCaptureBar
+            onSend={handleSendMessage}
+            onCameraPress={(visibility) => openCapture(visibility, 'camera')}
+            onMicPress={openCapture}
+            placeholder="Message..."
+            primaryColor={palette.primary}
+          />
+        )}
       </KeyboardAvoidingView>
       </TodayArea>
 

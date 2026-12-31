@@ -23,6 +23,10 @@
  * `UntoldBacklogContext`, not through `newLook`, so `newLook` stays the same object on a re-read.
  * JournalScreen mounts it from the first show and hides it on Today, outside Today's area, so it
  * has no date bar, no quick bar and no background picture: the plain tinted page.
+ *
+ * 102 T008/T009: the flags `quietSync` (no sync pill, no "last sync" line, a photo-with-plus
+ * header button), `hideQuickCapture` and `hideBackground` are read by JournalScreen. They are set
+ * here, once, inside the same memoised object.
  */
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
@@ -76,6 +80,9 @@ export default function NewJournalScreen({ navigation, route }) {
     useColours: useFrameColours,
     // 102 T008: no sync pill, and the header photo button has no count.
     quietSync: true,
+    // 102 T009: no quick capture bar and no background picture (the look setting still applies).
+    hideQuickCapture: true,
+    hideBackground: true,
   }), [tab]);
 
   return (

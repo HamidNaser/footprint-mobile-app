@@ -130,7 +130,12 @@ jest.mock('../../../services/SettingsService', () => {
 jest.mock('../../../context', () => {
   const useRealtime = jest.fn(() => ({ isConnected: true, unreadNotificationCount: 0, notifications: [] }));
   const useSync = jest.fn(() => ({ pendingCount: 0, failedCount: 0, isSyncing: false, isOnline: true }));
-  return { __esModule: true, useRealtime, useSync, SyncState: { IDLE: 'idle' } };
+  return {
+    __esModule: true,
+    useRealtime,
+    useSync,
+    SyncState: { IDLE: 'idle', SYNCING: 'syncing', PAUSED: 'paused', ERROR: 'error', OFFLINE: 'offline', DISABLED: 'disabled' },
+  };
 });
 
 jest.mock('../../../context/AuthContext', () => ({
@@ -611,6 +616,82 @@ describe('102 T008: with newLook.quietSync', () => {
     useStoryBacklogCount.mockClear();
     await render(makeLook());
     useStoryBacklogCount.mock.calls.forEach((call) => expect(call[1]?.enabled ?? true).toBe(true));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 102 T009: quiet banner, no quick bar, no background picture (newLook flags)
+// ---------------------------------------------------------------------------
+
+describe('102 T009: with newLook.quietSync / hideQuickCapture / hideBackground', () => {
+  const { useSync } = require('../../../context');
+  const quiet = (extra) => makeLook({ quietSync: true, hideQuickCapture: true, hideBackground: true, ...extra });
+  const syncValue = (o = {}) => ({
+    syncState: 'idle', pendingCount: 0, failedCount: 0, isSyncing: false, isOnline: true,
+    isInitialized: true, lastSyncTime: new Date(), refusedMemories: [], triggerSync: jest.fn(), ...o,
+  });
+  const bannerTexts = (tree) => textsAnywhere(tree.root.findByType(SyncStatusBadge));
+  afterEach(() => { useSync.mockReturnValue({ pendingCount: 0, failedCount: 0, isSyncing: false, isOnline: true }); });
+
+  it('synced shows no banner', async () => {
+    useSync.mockReturnValue(syncValue());
+    const { tree } = await render(quiet());
+    expect(tree.root.findByType(SyncStatusBadge).props.showLastSync).toBe(false);
+    expect(tree.root.findByType(SyncStatusBadge).findAll((n) => typeof n.type === 'string')).toHaveLength(0);
+    expect(bannerTexts(tree)).not.toContain('Synced');
+  });
+
+  it('without the flag the banner still shows "Synced" with the last sync, as today', async () => {
+    useSync.mockReturnValue(syncValue());
+    const { tree } = await render(makeLook());
+    expect(tree.root.findByType(SyncStatusBadge).props.showLastSync).toBe(true);
+    expect(bannerTexts(tree)).toContain('Synced');
+  });
+
+  it.each([
+    ['offline', { syncState: 'offline' }, 'Offline'],
+    ['syncing', { syncState: 'syncing' }, 'Syncing...'],
+    ['sync error, with Retry', { syncState: 'error' }, 'Sync Error'],
+    ['sync turned off', { syncState: 'disabled' }, 'Sync Disabled'],
+    ['waiting', { pendingCount: 2 }, '2 pending'],
+    ['not sent', { failedCount: 3 }, '3 not sent'],
+  ])('still shows %s', async (_name, value, text) => {
+    useSync.mockReturnValue(syncValue(value));
+    const { tree } = await render(quiet());
+    expect(bannerTexts(tree)).toContain(text);
+    if (value.syncState === 'error' || value.failedCount) expect(bannerTexts(tree)).toContain('Retry');
+  });
+
+  it('still shows refused memories', async () => {
+    useSync.mockReturnValue(syncValue({ failedCount: 1, refusedMemories: [{ operationId: 'o1', title: 'A refused note', day: '2026-12-01' }] }));
+    const { tree } = await render(quiet());
+    expect(bannerTexts(tree).join(' ')).toContain('A refused note');
+  });
+
+  it('still shows the connection banner and the new entries line', async () => {
+    mockRealtime.hasNewEntries = true;
+    const { tree } = await render(quiet());
+    expect(tree.root.findAllByType(ConnectionStatusIndicator)).toHaveLength(1);
+    expect(textsAnywhere(tree.root).some((t) => t.includes('Tap to refresh'))).toBe(true);
+  });
+
+  it('draws no quick bar and no "Keeping that note…" row', async () => {
+    const { tree } = await render(quiet());
+    expect(tree.root.findAll((n) => typeof n.props.onSend === 'function' && n.props.placeholder === 'Message...')).toHaveLength(0);
+    expect(textsAnywhere(tree.root).some((t) => t.includes('Keeping that note'))).toBe(false);
+  });
+
+  it('draws no background picture, but the memories are still drawn', async () => {
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(quiet());
+    expect(tree.root.findAllByType(JournalBackground)).toHaveLength(0);
+    expect(tree.root.findAllByType(JournalEntryCard).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the quick bar and the background with only the sync flag set', async () => {
+    const { tree } = await render(makeLook({ quietSync: true }));
+    expect(tree.root.findAll((n) => typeof n.props.onSend === 'function' && n.props.placeholder === 'Message...').length).toBeGreaterThan(0);
+    expect(tree.root.findAllByType(JournalBackground)).toHaveLength(1);
   });
 });
 
@@ -1268,7 +1349,7 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     expect(inUntold(tree, 'to-write-photo-o1-1')).toHaveLength(0);
   });
 
-  it('has no quick bar, no date bar and no background picture on Untold moments: they stay in Today\'s hidden area', async () => {
+  it('has no quick bar, no date bar and no background picture on Untold moments, and Today has the date bar but no quick bar or background (102 T009)', async () => {
     getStoryBacklog.mockImplementation(async () => threeMemories());
     const { tree } = await renderNew();
     await showUntold(tree);
@@ -1277,9 +1358,10 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     expect(quickBars(untoldArea(tree))).toHaveLength(0);
     expect(untoldArea(tree).findAll((n) => n.props.testID === 'date-bar')).toHaveLength(0);
     expect(untoldArea(tree).findAllByType(JournalBackground)).toHaveLength(0);
-    expect(quickBars(todayArea(tree)).length).toBeGreaterThan(0);
+    // 102 T009 (changed on purpose): New's Today has no quick bar and no background picture.
+    expect(quickBars(todayArea(tree))).toHaveLength(0);
     expect(todayArea(tree).findAll((n) => n.props.testID === 'date-bar').length).toBeGreaterThan(0);
-    expect(todayArea(tree).findAllByType(JournalBackground)).toHaveLength(1);
+    expect(todayArea(tree).findAllByType(JournalBackground)).toHaveLength(0);
     // The plain tinted page around both: the frame's NewPage.
     expect(tree.root.findByType(NewPage).findAll((n) => n.props.testID === 'journal-untold-area').length).toBeGreaterThan(0);
   });
