@@ -26,7 +26,8 @@
  *
  * 102 T008/T009: the flags `quietSync` (no sync pill, no "last sync" line, a photo-with-plus
  * header button), `hideQuickCapture` and `hideBackground` are read by JournalScreen. They are set
- * here, once, inside the same memoised object.
+ * here, once, inside the same memoised object. 102 T013 adds `datebarAbove` there too: the date
+ * bar moves above the tabs, so Untold Stories shows it as well.
  */
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
@@ -83,6 +84,8 @@ export default function NewJournalScreen({ navigation, route }) {
     // 102 T009: no quick capture bar and no background picture (the look setting still applies).
     hideQuickCapture: true,
     hideBackground: true,
+    // 102 T013: the date bar above the tabs, on both tabs, with the long day and period arrows.
+    datebarAbove: true,
   }), [tab]);
 
   return (

@@ -305,10 +305,22 @@ function rangeFor(picked) {
  * must not be allowed to disagree (fix round 1, finding A).
  */
 function periodLabel(picked) {
+  // 102 T013 (R13): All time is named in words of its own; it has no date to format. Only the New
+  // Journal can pick it (`handleCalendarPick`), so Classic never reaches this line.
+  if (picked?.kind === 'all') return ALL_TIME_LABEL;
   if (picked?.kind !== 'month' && picked?.kind !== 'year') return null;
   const range = rangeFor(picked);
   return range ? formatPeriodDate(range.from, picked.kind) : null;
 }
+
+/** 102 T013 (US2 scenario 1, R13): what the date bar reads under All time. */
+const ALL_TIME_LABEL = 'All time';
+
+/** 102 T013 (R13): the New Journal's long day -- "Wednesday, Dec 16, 2026". */
+const LONG_DAY_FORMAT = { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' };
+
+/** Today's short day -- "Wed, Dec 16" -- which Classic keeps. */
+const SHORT_DAY_FORMAT = { weekday: 'short', month: 'short', day: 'numeric' };
 
 /**
  * The newest civil day the journal holds a day-dated memory on, or null (016 FR-012).
@@ -400,17 +412,23 @@ const DateSelector = ({
   // an arrow at each edge (touch area 44), the date centred and semibold, in those colours.
   // Absent (Classic), the bar below is exactly today's.
   colours = null,
+  // 102 T013 (R13, FR-006): set by the New Journal with `newLook.datebarAbove` -- the long day
+  // ("Wednesday, Dec 16, 2026"), arrows named "Previous period" / "Next period", and an arrow
+  // that cannot move (All time, or the end of the journal) drawn greyed and refusing the tap.
+  // Absent (Classic, and New without the flag), the bar is exactly today's.
+  premiumPeriod = false,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const formattedDate = useMemo(() => {
     const d = new Date(date);
-    return d.toLocaleDateString(undefined, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    });
-  }, [date]);
+    return d.toLocaleDateString(undefined, premiumPeriod ? LONG_DAY_FORMAT : SHORT_DAY_FORMAT);
+  }, [date, premiumPeriod]);
+  const arrowNoun = premiumPeriod ? 'period' : periodKind;
+  const arrowColour = (enabled) => {
+    if (!colours) return palette.textSecondary;
+    return premiumPeriod && !enabled ? colours.muted : colours.text;
+  };
 
   // `memoriesLabel` answers '' for a count there is not one of, which is how "say nothing" and
   // "say 0 memories" stay two different outcomes.
@@ -438,10 +456,11 @@ const DateSelector = ({
         style={colours ? styles.dateArrowPlain : styles.dateArrow}
         onPress={onPrevious}
         accessibilityRole="button"
-        accessibilityLabel={`Previous ${periodKind}`}
+        accessibilityLabel={`Previous ${arrowNoun}`}
         accessibilityState={{ disabled: !hasPrevious }}
+        {...(premiumPeriod ? { disabled: !hasPrevious } : null)}
       >
-        <Ionicons name="chevron-back" size={20} color={colours ? colours.text : palette.textSecondary} />
+        <Ionicons name="chevron-back" size={20} color={arrowColour(hasPrevious)} />
       </TouchableOpacity>
       <TouchableOpacity
         testID="date-bar-period"
@@ -458,10 +477,11 @@ const DateSelector = ({
         style={colours ? styles.dateArrowPlain : styles.dateArrow}
         onPress={onNext}
         accessibilityRole="button"
-        accessibilityLabel={`Next ${periodKind}`}
+        accessibilityLabel={`Next ${arrowNoun}`}
         accessibilityState={{ disabled: !hasNext }}
+        {...(premiumPeriod ? { disabled: !hasNext } : null)}
       >
-        <Ionicons name="chevron-forward" size={20} color={colours ? colours.text : palette.textSecondary} />
+        <Ionicons name="chevron-forward" size={20} color={arrowColour(hasNext)} />
       </TouchableOpacity>
     </View>
   );
@@ -1917,6 +1937,15 @@ export default function JournalScreen({ navigation, route, newLook }) {
     if (period?.kind === 'year' && rangeFor(period)) {
       setNoStoryOnly(false);
       setPicked({ kind: 'year', year: period.year });
+      return;
+    }
+
+    // 102 T013/T014 (FR-010, US2 scenario 2): All time -- the New Journal only. Classic's
+    // calendar never offers it, and a Classic screen handed one changes nothing, as for any
+    // other period it does not read.
+    if (period?.kind === 'all' && newLookRef.current) {
+      setNoStoryOnly(false);
+      setPicked({ kind: 'all' });
     }
   }, []);
 
@@ -2769,9 +2798,34 @@ export default function JournalScreen({ navigation, route, newLook }) {
   const Shell = isNew ? newLook.Page : SafeAreaView;
   const shellProps = isNew ? null : { style: styles.container, edges: ['top'] };
   const TodayArea = isNew ? View : React.Fragment;
+  // 102 T013 (FR-006, FR-009): on New with `datebarAbove` the one date bar sits above the tabs,
+  // outside Today's area, so it shows on both tabs; otherwise it stays inside Today, as today.
+  const datebarAbove = isNew && !!newLook.datebarAbove;
   const todayAreaProps = isNew
     ? { testID: 'journal-today-area', style: todayHidden ? newAreaStyles.hidden : newAreaStyles.shown }
     : null;
+
+  /*
+    FR-007: with a month picked the bar names the period and its count ("March 2026",
+    "4 memories") instead of a day. The count is the memories really read for it, not the
+    calendar index's tally -- so it is what is on screen beneath it, and it is `null` until
+    the read lands, which is how a month nobody could read says nothing rather than "0".
+  */
+  const dateBar = (
+    <DateSelector
+      date={selectedDate}
+      label={periodName}
+      count={picked && listAnswered ? displayEntries.length : null}
+      periodKind={picked?.kind || 'day'}
+      hasPrevious={hasPreviousDate}
+      hasNext={hasNextDate}
+      onPrevious={() => navigateDate(-1)}
+      onNext={() => navigateDate(1)}
+      onDatePress={openCalendar}
+      {...(dateBarColours ? { colours: dateBarColours } : null)}
+      {...(datebarAbove ? { premiumPeriod: true } : null)}
+    />
+  );
 
   return (
     // 090 T004: New draws inside the wrapper's tinted page; Classic inside today's SafeAreaView.
@@ -2823,6 +2877,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
             )}
             bellDot={unreadNotificationCount > 0}
           />
+          {/* 102 T013: the date bar above the tabs, on both tabs (`datebarAbove`). */}
+          {datebarAbove ? dateBar : null}
           {/* Today / Untold moments. No "No story yet" chip on New (FR-017 item 2). */}
           {newLook.Tabs ? <newLook.Tabs tab={newLook.tab} onTabChange={handleTabChange} /> : null}
         </>
@@ -2918,25 +2974,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
       {/* 090 T005 (FR-003): on New, Today's content in one view, hidden (not unmounted) while
           Untold moments shows. Classic: a Fragment, so today's tree is unchanged. */}
       <TodayArea {...todayAreaProps}>
-      {/* Date Selector */}
-      {/*
-        FR-007: with a month picked the bar names the period and its count ("March 2026",
-        "4 memories") instead of a day. The count is the memories really read for it, not the
-        calendar index's tally -- so it is what is on screen beneath it, and it is `null` until
-        the read lands, which is how a month nobody could read says nothing rather than "0".
-      */}
-      <DateSelector
-        date={selectedDate}
-        label={periodName}
-        count={picked && listAnswered ? displayEntries.length : null}
-        periodKind={picked?.kind || 'day'}
-        hasPrevious={hasPreviousDate}
-        hasNext={hasNextDate}
-        onPrevious={() => navigateDate(-1)}
-        onNext={() => navigateDate(1)}
-        onDatePress={openCalendar}
-        {...(dateBarColours ? { colours: dateBarColours } : null)}
-      />
+      {/* Date Selector (built above as `dateBar`) */}
+      {datebarAbove ? null : dateBar}
 
       {/* Content - Journal Entries Feed */}
       <DateSwipeContainer

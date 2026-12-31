@@ -1454,7 +1454,10 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     expect(untoldArea(tree).findAllByType(JournalBackground)).toHaveLength(0);
     // 102 T009 (changed on purpose): New's Today has no quick bar and no background picture.
     expect(quickBars(todayArea(tree))).toHaveLength(0);
-    expect(todayArea(tree).findAll((n) => n.props.testID === 'date-bar').length).toBeGreaterThan(0);
+    // 102 T013 (changed on purpose): the date bar left Today's area for above the tabs, so it is in
+    // neither area and shows on both tabs.
+    expect(todayArea(tree).findAll((n) => n.props.testID === 'date-bar')).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props.testID === 'date-bar' && typeof n.type === 'string')).toHaveLength(1);
     expect(todayArea(tree).findAllByType(JournalBackground)).toHaveLength(0);
     // The plain tinted page around both: the frame's NewPage.
     expect(tree.root.findByType(NewPage).findAll((n) => n.props.testID === 'journal-untold-area').length).toBeGreaterThan(0);

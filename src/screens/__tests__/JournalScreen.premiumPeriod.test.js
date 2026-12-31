@@ -1,0 +1,595 @@
+/**
+ * 102 T013 / T014 (FR-006, FR-009, FR-010; US2 scenarios 1, 3, 7, 8; SC-004): the period on the
+ * New Journal.
+ *
+ * T013: with `newLook.datebarAbove` (set by `NewJournalScreen`) the date bar sits above the tabs,
+ * outside Today's area, on both tabs; the day reads "Wednesday, Dec 16, 2026", All time reads
+ * "All time" with both arrows disabled, and the arrows are "Previous period" / "Next period".
+ * Switching tabs never changes the period; a second tap on My Journal still returns to today; the
+ * first period on opening still follows today's rule.
+ *
+ * T014: All time on My Journal -- `handleCalendarPick({kind:'all'})`, read with `rangeFor`'s
+ * whole-journal range, drawn under collapsible year headings, newest year first.
+ *
+ * The mocks are `NewJournalScreen.test.js`'s (paths moved one folder up).
+ */
+
+
+let mockEntries = [];
+let mockDayEntries = [];
+const mockNavigate = jest.fn();
+// 090 T005: what `getEntriesByJournalId` (the "newest written" read behind FR-012) returns, and
+// the realtime hook's state, so a case can save a memory while away or raise the new-entries banner.
+let mockWritten = [];
+const mockCardMounts = { count: 0 };
+const mockRealtime = { hasNewEntries: false, newEntryCount: 0, clearNewEntries: () => {} };
+
+jest.setTimeout(30000);
+
+jest.mock('expo-video', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    VideoView: (props) => React.createElement(View, props, props.children),
+    useVideoPlayer: jest.fn(() => ({ play: jest.fn(), pause: jest.fn(), release: jest.fn() })),
+  };
+});
+
+jest.mock('react-native-maps', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const Stub = (props) => React.createElement(View, props, props.children);
+  return {
+    __esModule: true,
+    default: Stub,
+    Marker: Stub,
+    Callout: Stub,
+    Polyline: Stub,
+    PROVIDER_GOOGLE: 'google',
+  };
+});
+
+jest.mock('expo-media-library', () => ({
+  requestPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
+  getAssetInfoAsync: jest.fn().mockResolvedValue({}),
+  getAssetsAsync: jest.fn().mockResolvedValue({ assets: [] }),
+  MediaType: { photo: 'photo', video: 'video' },
+  SortBy: { creationTime: 'creationTime' },
+}));
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn().mockResolvedValue(null),
+    setItem: jest.fn().mockResolvedValue(undefined),
+    removeItem: jest.fn().mockResolvedValue(undefined),
+    multiRemove: jest.fn().mockResolvedValue(undefined),
+    getAllKeys: jest.fn().mockResolvedValue([]),
+  },
+}));
+
+// The local database is never reached through here -- `DatabaseService` below is a stand-in.
+jest.mock('../../database', () => {
+  const schema = require('../../database/schema');
+  const connection = {
+    execAsync: jest.fn(async () => {}),
+    runAsync: jest.fn(async () => {}),
+    getFirstAsync: jest.fn(async () => null),
+    getAllAsync: jest.fn(async () => []),
+    closeAsync: jest.fn(async () => {}),
+  };
+  return {
+    ...schema,
+    getDatabase: jest.fn(async () => connection),
+    initializeDatabase: jest.fn(async () => connection),
+    clearDatabase: jest.fn(async () => {}),
+    closeDatabase: jest.fn(async () => {}),
+    getDatabaseStats: jest.fn(async () => ({})),
+  };
+});
+
+jest.mock('../../api', () => ({
+  ReactionsApi: { likeEntry: jest.fn(async () => ({})), unlikeEntry: jest.fn(async () => ({})) },
+  CommentsApi: { addComment: jest.fn(async () => ({})) },
+  JournalApi: { getEntry: jest.fn(async () => null) },
+}));
+
+jest.mock('../../sync/SyncEngine', () => ({
+  SyncEngine: { addListener: jest.fn(() => () => {}), syncNow: jest.fn(async () => ({})) },
+  SyncEvent: { SYNC_COMPLETED: 'sync_completed' },
+}));
+
+// `PhotosSheet` (mounted for real below) reads this directly -- online, so Share photos is
+// never the one thing blocking a case that is not about the offline edge case.
+jest.mock('../../sync/NetworkMonitor', () => ({
+  NetworkMonitor: {
+    initialize: jest.fn(async () => {}),
+    isOffline: jest.fn(() => false),
+    isOnline: jest.fn(() => true),
+    addListener: jest.fn(() => () => {}),
+  },
+}));
+
+jest.mock('../../services/SettingsService', () => {
+  const service = {
+    getOrCreateDefaultJournal: jest.fn(async () => 'journal-1'),
+    getDefaultJournalId: jest.fn(async () => 'journal-1'),
+    getStorageMode: jest.fn(async () => 'cloud_sync'),
+    isSyncEnabled: jest.fn(async () => true),
+    get: jest.fn(async () => null),
+    // 090 T005: the real LookProvider (White and Dark cases) listens for the theme.
+    addListener: jest.fn(() => () => {}),
+    setTheme: jest.fn(async () => {}),
+  };
+  return {
+    __esModule: true,
+    SettingsService: service,
+    StorageMode: { LOCAL_ONLY: 'local_only', CLOUD_SYNC: 'cloud_sync' },
+    default: service,
+  };
+});
+
+// A `jest.fn()` so each case can set its own `unreadNotificationCount` -- the number the bug
+// this file pins against would wrongly show instead of "no badge".
+jest.mock('../../context', () => {
+  const useRealtime = jest.fn(() => ({ isConnected: true, unreadNotificationCount: 0, notifications: [] }));
+  const useSync = jest.fn(() => ({ pendingCount: 0, failedCount: 0, isSyncing: false, isOnline: true }));
+  return {
+    __esModule: true,
+    useRealtime,
+    useSync,
+    SyncState: { IDLE: 'idle', SYNCING: 'syncing', PAUSED: 'paused', ERROR: 'error', OFFLINE: 'offline', DISABLED: 'disabled' },
+  };
+});
+
+jest.mock('../../context/AuthContext', () => ({
+  __esModule: true,
+  useAuth: () => ({ user: { id: 'user-1', name: 'Sam' }, isAuthenticated: true }),
+}));
+
+jest.mock('../../hooks/useJournalRealtime', () => ({
+  useJournalRealtime: () => mockRealtime,
+}));
+
+// 090 T005: the frame's own parts, mounted for real by the wrapper cases.
+jest.mock('../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
+jest.mock('../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
+jest.mock('../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
+
+// T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
+jest.mock('../../hooks/useStoryBacklogCount', () => {
+  const useStoryBacklogCount = jest.fn(() => null);
+  return { __esModule: true, useStoryBacklogCount, default: useStoryBacklogCount };
+});
+
+// 090 T009: the To write list's server read (086's tests mock it the same way), so each case
+// sets what the Untold moments list and its badge read.
+jest.mock('../../api/StoryBacklogApi', () => ({
+  __esModule: true,
+  getStoryBacklog: jest.fn(),
+  skipStory: jest.fn(async () => ({})),
+  unskipStory: jest.fn(async () => ({})),
+}));
+jest.mock('../../components/media/DerivativeImage', () => () => null);
+jest.mock('../../services/openMemoryToWrite', () => ({
+  openMemoryToWrite: jest.fn(async (entryId) => ({ localId: `local-${entryId}`, serverId: entryId })),
+}));
+
+// Runs on mount as before; 090 T005 adds `__blur()` / `__focus()` (JournalScreen.calendar.test.js's
+// helper) so a case can leave the Journal, save a memory, and come back.
+jest.mock('@react-navigation/native', () => {
+  const React = require('react');
+  const focused = new Map();
+  return {
+    useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }),
+    useFocusEffect: (effect) => {
+      React.useEffect(() => {
+        focused.set(effect, effect());
+        return () => {
+          const cleanup = focused.get(effect);
+          focused.delete(effect);
+          if (typeof cleanup === 'function') cleanup();
+        };
+      }, [effect]);
+    },
+    __blur: () => {
+      focused.forEach((cleanup, effect) => {
+        if (typeof cleanup === 'function') cleanup();
+        focused.set(effect, null);
+      });
+    },
+    __focus: () => {
+      focused.forEach((cleanup, effect) => {
+        if (typeof cleanup === 'function') cleanup();
+        focused.set(effect, effect());
+      });
+    },
+  };
+});
+
+jest.mock('../../services/LocationService', () => ({
+  __esModule: true,
+  default: {
+    checkPermissions: jest.fn(async () => ({ foreground: 'granted' })),
+    getCurrentLocation: jest.fn(async () => ({ latitude: 48.8809, longitude: 2.3553 })),
+    reverseGeocode: jest.fn(async () => ({ formattedAddress: 'Gare du Nord' })),
+    extractLocationFromExif: jest.fn(() => null),
+  },
+}));
+
+// An empty feed -- nothing here is about the list, only about the header above it.
+jest.mock('../../hooks/useJournal', () => ({
+  __esModule: true,
+  useJournal: jest.fn(() => ({
+    entries: mockEntries,
+    loading: false,
+    error: null,
+    refreshing: false,
+    hasMore: false,
+    refresh: jest.fn(async () => {}),
+    loadMore: jest.fn(async () => {}),
+    createEntry: jest.fn(async () => ({})),
+    deleteEntry: jest.fn(async () => {}),
+  })),
+}));
+
+jest.mock('../../services/DatabaseService', () => {
+  const service = {
+    getEntryByServerId: jest.fn(async () => null),
+    getEntriesByJournalId: jest.fn(async () => mockWritten),
+    getEntriesInRange: jest.fn(async () => mockDayEntries),
+    getCalendarIndexRows: jest.fn(async () => []),
+  };
+  return { __esModule: true, DatabaseService: service, default: service };
+});
+
+jest.mock('../../services/JournalService', () => {
+  const service = {
+    reshareEntry: jest.fn(async () => ({ localId: 'local-refused', shareState: null })),
+    on: jest.fn(() => () => {}),
+  };
+  return { __esModule: true, JournalService: service, default: service };
+});
+
+jest.mock('../../services/CaptureDraftStore', () => {
+  const store = {
+    DraftSlot: { NEW: 'new', EDIT: 'edit' },
+    TEXT_DEBOUNCE_MS: 500,
+    slotDirectory: (slot) => `file:///documents/capture-drafts/${slot}/`,
+    load: jest.fn(async () => null),
+    addPiece: jest.fn(async (slot, piece) => piece),
+    removePiece: jest.fn(async () => null),
+    updateText: jest.fn(() => null),
+    flush: jest.fn(async () => {}),
+    startEdit: jest.fn(async () => null),
+    getEditFor: jest.fn(async () => null),
+    discard: jest.fn(async () => {}),
+    clearAfterSave: jest.fn(async () => {}),
+  };
+  return { __esModule: true, ...store, default: store };
+});
+
+jest.mock('../../services/CaptureLocation', () => {
+  const api = {
+    withLocation: jest.fn(async (capture) => capture),
+    stampLocation: jest.fn(async () => null),
+    setCaptureEnabled: jest.fn(),
+    isCaptureEnabled: jest.fn(() => true),
+    clearCachedLocation: jest.fn(),
+  };
+  return { __esModule: true, ...api, default: api };
+});
+
+// The card is a stand-in (as `JournalScreen.changeAudience.test.js` does): what is tested is the
+// props JournalScreen gives it, not how it draws.
+jest.mock('../../components/journal/JournalEntryCard', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    isOwnMemory: () => true,
+    // 090 T005: counts its mounts, so a case can tell "hidden" from "unmounted and drawn again".
+    JournalEntryCard: ({ entry }) => {
+      React.useEffect(() => {
+        mockCardMounts.count += 1;
+      }, []);
+      return React.createElement(View, { testID: `card-${entry.localId}` });
+    },
+  };
+});
+
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+import { StyleSheet, Text } from 'react-native';
+
+import JournalScreen from '../JournalScreen';
+import NewJournalScreen from '../../screenStyles/journal/NewJournalScreen';
+import { LookProvider } from '../../theme/LookProvider';
+import { CalendarSheet } from '../../components/journal/CalendarSheet';
+import { CalendarListHeading } from '../../components/journal/CalendarListHeading';
+import { getStoryBacklog } from '../../api/StoryBacklogApi';
+import { storyBacklogSession } from '../../services/storyBacklogSession';
+import { DatabaseService } from '../../services/DatabaseService';
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+const mounted = [];
+
+const flush = async () => {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+};
+
+function makeNavigation() {
+  return {
+    navigate: jest.fn(),
+    goBack: jest.fn(),
+    setParams: jest.fn(),
+    addListener: jest.fn(() => () => {}),
+  };
+}
+
+/** The real New Journal: wrapper, frame, tabs and all. */
+async function renderNew() {
+  let tree;
+  await act(async () => {
+    tree = create(
+      <LookProvider initialLook="white">
+        <NewJournalScreen navigation={makeNavigation()} route={undefined} />
+      </LookProvider>,
+    );
+  });
+  await flush();
+  mounted.push(tree);
+  return tree;
+}
+
+/** Classic: no newLook at all. */
+async function renderClassic() {
+  let tree;
+  await act(async () => {
+    tree = create(<JournalScreen navigation={makeNavigation()} route={undefined} />);
+  });
+  await flush();
+  mounted.push(tree);
+  return tree;
+}
+
+const hosts = (node, id) => node.findAll((n) => n.props.testID === id && typeof n.type === 'string');
+const host = (tree, id) => hosts(tree.root, id)[0];
+const hidden = (node) => StyleSheet.flatten(node.props.style)?.display === 'none';
+const texts = (node) => node
+  .findAllByType(Text)
+  .flatMap((t) => (Array.isArray(t.props.children) ? t.props.children.flat(3) : [t.props.children]))
+  .filter((value) => typeof value === 'string');
+
+/** What the date bar reads: its first line. */
+const barWords = (tree) => texts(host(tree, 'date-bar-period'))[0];
+
+const tapTab = async (tree, id) => {
+  const node = tree.root.findAll((n) => n.props.testID === `underline-tab-${id}` && typeof n.props.onPress === 'function')[0];
+  await act(async () => { node.props.onPress(); });
+  await flush();
+};
+
+/** A calendar choice, as the sheet hands it to the screen (T017 adds All time to the sheet). */
+const pick = async (tree, period) => {
+  await act(async () => { tree.root.findByType(CalendarSheet).props.onPick(period); });
+  await flush();
+};
+
+/** The day-or-period ancestor test: is `node` inside `area`? */
+const contains = (area, node) => area.findAll((n) => n === node).length > 0;
+
+/**
+ * Whether `a` comes before `b` in the tree (a depth-first walk), which is how "the bar is above
+ * the tabs" is said without pixels.
+ */
+function comesBefore(root, a, b) {
+  let seenA = false;
+  let answer = null;
+  const walk = (node) => {
+    if (answer !== null || !node || typeof node !== 'object') return;
+    if (node === a) seenA = true;
+    if (node === b) { answer = seenA; return; }
+    (node.children || []).forEach(walk);
+  };
+  walk(root);
+  return answer;
+}
+
+const entry = (id, date, datePrecision = 'day', createdAt = 1000) => ({
+  localId: id,
+  journalId: 'journal-1',
+  userId: 'user-1',
+  date,
+  datePrecision,
+  createdAt,
+  updatedAt: createdAt,
+  visibility: 'private',
+  contentBlocks: [{ type: 'text', order: 0, content: id }],
+  reactions: { likes: 0, likedByUserIds: [] },
+});
+
+/** The whole journal, across three years; a day read answers only its own day. */
+const JOURNAL = [
+  entry('a-2024', '2024-05-02'),
+  entry('b-2025-aug', '2025-08-14'),
+  entry('c-2025-rough', '2025-01-01', 'year'),
+  entry('d-2026-dec', '2026-12-16'),
+  entry('e-2026-mar', '2026-03-01', 'month'),
+];
+
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+beforeEach(() => {
+  mockEntries = [];
+  mockDayEntries = [];
+  mockWritten = [];
+  mockRealtime.hasNewEntries = false;
+  getStoryBacklog.mockImplementation(async () => ({
+    count: 0, skippedCount: 0, latestImportId: null, places: [], skipped: [], pictures: [],
+  }));
+  storyBacklogSession.reset();
+  // A range read answers what the journal holds inside that range (precision and order aside).
+  DatabaseService.getEntriesInRange.mockImplementation(async (_journal, from, to) => (
+    JOURNAL.filter((e) => e.date >= from && e.date <= to)
+  ));
+  DatabaseService.getCalendarIndexRows.mockImplementation(async () => []);
+});
+
+afterEach(() => {
+  while (mounted.length) {
+    const tree = mounted.pop();
+    try {
+      act(() => { tree.unmount(); });
+    } catch {
+      /* already gone */
+    }
+  }
+  jest.clearAllMocks();
+});
+
+// ---------------------------------------------------------------------------
+// T013: the date bar above the tabs
+// ---------------------------------------------------------------------------
+
+describe('102 T013: the date bar above the tabs (FR-006, US2 scenario 1)', () => {
+  it('sits above the tabs, outside both tab areas, on My Journal', async () => {
+    const tree = await renderNew();
+    const bars = hosts(tree.root, 'date-bar');
+    expect(bars).toHaveLength(1);
+    const bar = bars[0];
+    expect(contains(host(tree, 'journal-today-area'), bar)).toBe(false);
+    expect(contains(host(tree, 'journal-untold-area'), bar)).toBe(false);
+    expect(comesBefore(tree.root, bar, host(tree, 'underline-tabs'))).toBe(true);
+  });
+
+  it('is still shown, in the same place, on Untold Stories', async () => {
+    const tree = await renderNew();
+    await tapTab(tree, 'untold');
+    expect(hidden(host(tree, 'journal-today-area'))).toBe(true);
+    const bars = hosts(tree.root, 'date-bar');
+    expect(bars).toHaveLength(1);
+    expect(contains(host(tree, 'journal-today-area'), bars[0])).toBe(false);
+    expect(comesBefore(tree.root, bars[0], host(tree, 'underline-tabs'))).toBe(true);
+  });
+
+  it('reads a day as "Wednesday, Dec 16, 2026", a month as "March 2026" and a year as "2026"', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'day', date: '2026-12-16' });
+    expect(barWords(tree)).toBe('Wednesday, Dec 16, 2026');
+    await pick(tree, { kind: 'month', year: 2026, month: 3 });
+    expect(barWords(tree)).toBe('March 2026');
+    await pick(tree, { kind: 'year', year: 2026 });
+    expect(barWords(tree)).toBe('2026');
+  });
+
+  it('reads "All time" with both arrows disabled under All time', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'all' });
+    expect(barWords(tree)).toBe('All time');
+    for (const id of ['date-bar-previous', 'date-bar-next']) {
+      const arrow = host(tree, id);
+      expect(arrow.props.accessibilityState.disabled).toBe(true);
+    }
+  });
+
+  it('names the arrows "Previous period" and "Next period"', async () => {
+    const tree = await renderNew();
+    expect(host(tree, 'date-bar-previous').props.accessibilityLabel).toBe('Previous period');
+    expect(host(tree, 'date-bar-next').props.accessibilityLabel).toBe('Next period');
+    await pick(tree, { kind: 'month', year: 2026, month: 3 });
+    expect(host(tree, 'date-bar-previous').props.accessibilityLabel).toBe('Previous period');
+  });
+
+  it('Classic keeps its bar where it was, with the short day and "Previous day" / "Next day"', async () => {
+    const tree = await renderClassic();
+    expect(host(tree, 'date-bar')).toBeUndefined();
+    expect(host(tree, 'date-bar-previous').props.accessibilityLabel).toBe('Previous day');
+    expect(host(tree, 'date-bar-next').props.accessibilityLabel).toBe('Next day');
+    await pick(tree, { kind: 'day', date: '2026-12-16' });
+    expect(barWords(tree)).not.toContain('Wednesday');
+    expect(barWords(tree)).not.toContain('2026');
+  });
+
+  it('Classic refuses All time: the period does not change', async () => {
+    const tree = await renderClassic();
+    await pick(tree, { kind: 'day', date: '2026-12-16' });
+    const before = barWords(tree);
+    await pick(tree, { kind: 'all' });
+    expect(barWords(tree)).toBe(before);
+  });
+});
+
+describe('102 T013: one period for both tabs (FR-009, US2 scenario 3, SC-004)', () => {
+  it('keeps August 2025 chosen on My Journal when switching to Untold Stories and back, 10 times', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'month', year: 2025, month: 8 });
+    expect(barWords(tree)).toBe('August 2025');
+    for (let i = 0; i < 10; i += 1) {
+      await tapTab(tree, 'untold');
+      expect(hidden(host(tree, 'journal-untold-area'))).toBe(false);
+      expect(barWords(tree)).toBe('August 2025');
+      expect(hosts(tree.root, 'date-bar')).toHaveLength(1);
+      expect(comesBefore(tree.root, host(tree, 'date-bar'), host(tree, 'underline-tabs'))).toBe(true);
+      await tapTab(tree, 'today');
+      expect(hidden(host(tree, 'journal-today-area'))).toBe(false);
+      expect(barWords(tree)).toBe('August 2025');
+      expect(hosts(tree.root, 'date-bar')).toHaveLength(1);
+      expect(comesBefore(tree.root, host(tree, 'date-bar'), host(tree, 'underline-tabs'))).toBe(true);
+    }
+  });
+
+  it('keeps a period chosen on Untold Stories when switching to My Journal and back, 10 times', async () => {
+    const tree = await renderNew();
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'day', date: '2026-12-16' });
+    expect(barWords(tree)).toBe('Wednesday, Dec 16, 2026');
+    for (let i = 0; i < 10; i += 1) {
+      await tapTab(tree, 'today');
+      expect(barWords(tree)).toBe('Wednesday, Dec 16, 2026');
+      await tapTab(tree, 'untold');
+      expect(barWords(tree)).toBe('Wednesday, Dec 16, 2026');
+    }
+  });
+
+  it('keeps All time across tab switches, 10 times', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'all' });
+    for (let i = 0; i < 10; i += 1) {
+      await tapTab(tree, 'untold');
+      expect(barWords(tree)).toBe('All time');
+      await tapTab(tree, 'today');
+      expect(barWords(tree)).toBe('All time');
+    }
+  });
+
+  it('a second tap on My Journal still returns to today', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'month', year: 2025, month: 8 });
+    await tapTab(tree, 'today');
+    const [y, m, d] = todayKey().split('-').map(Number);
+    const expected = new Date(y, m - 1, d).toLocaleDateString(undefined, {
+      weekday: 'long', month: 'short', day: 'numeric', year: 'numeric',
+    });
+    expect(barWords(tree)).toBe(expected);
+  });
+
+  it('the first period on opening follows today\'s rule: the newest day with memories when today has none', async () => {
+    DatabaseService.getCalendarIndexRows.mockImplementation(async () => [
+      { day: '2024-05-02', count: 1, precision: 'day' },
+      { day: '2025-08-14', count: 2, precision: 'day' },
+    ]);
+    const tree = await renderNew();
+    await flush();
+    expect(barWords(tree)).toBe('Thursday, Aug 14, 2025');
+  });
+});
