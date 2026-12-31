@@ -219,6 +219,24 @@ describe('the premium pin (102 T018)', () => {
     });
   });
 
+  // 102 T024 (FR-021): a marker is tapped by its drawn box, which a hit slop cannot widen, so the
+  // 28-wide pin sits in a clear 44 x 44 box -- still standing on its point (the box's bottom).
+  it('a single pin is tapped across 44 x 44, standing on its point (102 T024)', () => {
+    const tree = premium({ numbers: [3] });
+    const box = styleOf(tree, 'numbered-pin-touch');
+    expect(box.minWidth).toBeGreaterThanOrEqual(44);
+    expect(box.minHeight).toBeGreaterThanOrEqual(44);
+    expect(box.justifyContent).toBe('flex-end');
+    expect(box.backgroundColor).toBeUndefined();
+    expect(marker(tree).props.anchor).toEqual({ x: 0.5, y: 1 });
+  });
+
+  it('a group pin is already 52 wide, which reaches 44 (102 T024)', () => {
+    const ring = styleOf(premium({ numbers: [1, 2, 5] }), 'numbered-pin-ring');
+    expect(ring.width).toBeGreaterThanOrEqual(44);
+    expect(ring.height).toBeGreaterThanOrEqual(44);
+  });
+
   it('sets a colour on every piece of writing it draws', () => {
     const tree = premium({ numbers: [1, 2, 5] });
     const writing = tree.root.findAllByType(require('react-native').Text);

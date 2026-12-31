@@ -998,3 +998,89 @@ describe('102 T017: the calendar gets the Journal\'s colours and All time on New
     expect(props.colours).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// 102 T024: accessibility pass on the controls this feature changed (FR-021, SC-007)
+// ---------------------------------------------------------------------------
+
+describe('102 T024: accessibility of the New Journal\'s changed controls (FR-021)', () => {
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  /** The touch size one way: the drawn size plus the hit slop on both sides. */
+  const reach = (node, drawn, a, b) => drawn + ((node.props.hitSlop || {})[a] || 0) + ((node.props.hitSlop || {})[b] || 0);
+  // The words follow the phone's text size (icons are glyphs and keep theirs, so only words are read).
+  const noFixedText = (node) => node.findAllByType(Text)
+    .filter((t) => !t.findAll((n) => n.type === Ionicons).length && !t.parent?.type?.displayName?.includes?.('Icon'))
+    .filter((t) => [].concat(t.props.children).some((c) => typeof c === 'string' && /[A-Za-z0-9]/.test(c)))
+    .forEach((t) => {
+      expect(t.props.allowFontScaling).not.toBe(false);
+    });
+
+  it('the date bar\'s arrows reach 44 and are named "Previous period" / "Next period"', async () => {
+    const tree = await renderNew();
+    ['previous', 'next'].forEach((side) => {
+      const arrow = host(tree, `date-bar-${side}`);
+      expect(flat(arrow).minWidth).toBeGreaterThanOrEqual(44);
+      expect(flat(arrow).minHeight).toBeGreaterThanOrEqual(44);
+    });
+    expect(host(tree, 'date-bar-previous').props.accessibilityLabel).toBe('Previous period');
+    expect(host(tree, 'date-bar-next').props.accessibilityLabel).toBe('Next period');
+  });
+
+  it('the date bar\'s period (which opens the calendar) reaches 44 high', async () => {
+    const tree = await renderNew();
+    expect(flat(host(tree, 'date-bar-period')).minHeight).toBeGreaterThanOrEqual(44);
+  });
+
+  it('large text: the long day wraps between the arrows, never cut', async () => {
+    const tree = await renderNew();
+    const period = host(tree, 'date-bar-period');
+    // It takes the room left between the two 44-wide arrows and shrinks there (narrow 320 phone).
+    expect(flat(period).flex).toBe(1);
+    period.findAllByType(Text).forEach((t) => {
+      expect(t.props.numberOfLines).toBeUndefined();
+      expect(t.props.adjustsFontSizeToFit).toBeUndefined();
+    });
+    noFixedText(period);
+  });
+
+  it('under All time the arrows say they are disabled and refuse the tap', async () => {
+    const tree = await renderNew();
+    await pick(tree, { kind: 'all' });
+    ['previous', 'next'].forEach((side) => {
+      const arrow = tree.root.findAll((n) => n.props.testID === `date-bar-${side}` && typeof n.props.onPress === 'function')[0];
+      expect(arrow.props.disabled).toBe(true);
+      expect(arrow.props.accessibilityState).toEqual({ disabled: true });
+    });
+    expect(barWords(tree)).toBe('All time');
+  });
+
+  it('the photo button reaches 44 and is named "Add or share photos"', async () => {
+    const tree = await renderNew();
+    const button = host(tree, 'journal-header-photos');
+    expect(button.props.accessibilityLabel).toBe('Add or share photos');
+    expect(button.props.accessibilityRole).toBe('button');
+    const padding = flat(button).padding || 0;
+    const drawn = 24 + padding * 2; // the 24 icon inside its padding
+    expect(reach(button, drawn, 'top', 'bottom')).toBeGreaterThanOrEqual(44);
+    expect(reach(button, drawn, 'left', 'right')).toBeGreaterThanOrEqual(44);
+  });
+
+  // (The badge's own one-line, never-shrinking "1,248" is NewJournalScreen.test.js's T024 case and
+  // T015's above; this one goes straight to an empty period, so the 1,248 rows are never drawn.)
+  it('large text: "Show all 1,248" is never cut, and reaches 44', async () => {
+    const many = Array.from({ length: 1248 }, (_, i) => memory(`big-${i}`, '2020-06-01'));
+    const data = { ...backlogFixture(), count: 1248, places: [{ placeId: 'p-big', placeName: 'Lenexa', memories: many }], skipped: [] };
+    const tree = await renderNewWithBacklog(data);
+    await tapTab(tree, 'untold');
+    await pick(tree, { kind: 'month', year: 2023, month: 3 });
+    const showAll = host(tree, 'to-write-show-all');
+    const button = showAll.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Show all 1,248 untold stories')[0];
+    expect(button).toBeDefined();
+    expect(reach(button, flat(button).minHeight, 'top', 'bottom')).toBeGreaterThanOrEqual(44);
+    const label = host(tree, 'frame-pill-label');
+    expect(texts(showAll)).toContain('Show all 1,248');
+    // Wraps rather than ends in "…" when the text is large.
+    expect(label.props.numberOfLines).toBeUndefined();
+    noFixedText(showAll);
+  });
+});

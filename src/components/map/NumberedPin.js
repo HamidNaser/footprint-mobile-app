@@ -192,12 +192,14 @@ function NumberedPin({ numbers = [], kind, lat, lng, onPress, variant, colour })
             </View>
           </>
         ) : (
-          <View style={styles.single}>
-            <View testID="numbered-pin-tail" style={[styles.tail, { backgroundColor: fill }]} />
-            <View testID="numbered-pin" style={[styles.head, { backgroundColor: fill }]}>
-              <Text testID="numbered-pin-label" style={[styles.label, { color: ink }]}>
-                {String(numbers[0])}
-              </Text>
+          <View testID="numbered-pin-touch" style={styles.singleTouch}>
+            <View style={styles.single}>
+              <View testID="numbered-pin-tail" style={[styles.tail, { backgroundColor: fill }]} />
+              <View testID="numbered-pin" style={[styles.head, { backgroundColor: fill }]}>
+                <Text testID="numbered-pin-label" style={[styles.label, { color: ink }]}>
+                  {String(numbers[0])}
+                </Text>
+              </View>
             </View>
           </View>
         )}
@@ -231,6 +233,14 @@ const useStyles = makeStyles((p) => ({
   // 102 T018: the premium pins. Their colours are the piece's kind colour, set inline.
   premium: {
     alignItems: 'center',
+  },
+  // 102 T024 (FR-021): a marker is tapped by its drawn box (a hit slop cannot widen it), so the
+  // 28 x 36 pin stands at the bottom of a clear 44 x 44 box; the anchor stays on its point.
+  singleTouch: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
   },
   single: {
     width: 28,

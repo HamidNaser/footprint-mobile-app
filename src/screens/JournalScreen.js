@@ -472,7 +472,7 @@ const DateSelector = ({
       </TouchableOpacity>
       <TouchableOpacity
         testID="date-bar-period"
-        {...(colours ? { style: styles.datePeriodPlain } : null)}
+        {...(colours ? { style: premiumPeriod ? [styles.datePeriodPlain, styles.datePeriodPremium] : styles.datePeriodPlain } : null)}
         onPress={onDatePress}
         accessibilityRole="button"
         accessibilityLabel={periodAccessibilityLabel}
@@ -3369,6 +3369,12 @@ const useStyles = makeStyles((p) => ({
   },
   datePeriodPlain: {
     flex: 1,
+  },
+  // 102 T024 (FR-021): with `premiumPeriod`, the period (which opens the calendar) reaches 44 high
+  // like the arrows beside it, its words centred in that height.
+  datePeriodPremium: {
+    minHeight: 44,
+    justifyContent: 'center',
   },
   dateText: {
     fontSize: 16,

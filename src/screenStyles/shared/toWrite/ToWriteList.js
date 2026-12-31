@@ -305,7 +305,7 @@ function Message({ text, onRetry, onImport, showAll, testID }) {
       ) : null}
       {showAll ? (
         <View testID="to-write-show-all">
-          <Pill label={showAllText(showAll.count)} accessibilityLabel={showAllSpoken(showAll.count)} variant="filled" onPress={showAll.onPress} />
+          <Pill label={showAllText(showAll.count)} accessibilityLabel={showAllSpoken(showAll.count)} variant="filled" onPress={showAll.onPress} wrap />
         </View>
       ) : null}
     </View>

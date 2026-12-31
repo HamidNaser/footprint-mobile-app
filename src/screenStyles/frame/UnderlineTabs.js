@@ -29,6 +29,9 @@ const layout = {
   label: { fontSize: 13 },
   badge: { borderRadius: 9, paddingHorizontal: 5, minWidth: 18, alignItems: 'center', justifyContent: 'center' },
   quietBadge: { flexShrink: 0 },
+  // 102 T024 (FR-021): with `quietBadge` a long label wraps (large text, a 320 phone) rather than
+  // push the count badge out of its tab.
+  quietLabel: { flexShrink: 1, textAlign: 'center' },
   badgeText: { fontSize: 10, fontWeight: '700' },
   trailing: { paddingHorizontal: 8 },
   activeButton: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
@@ -66,7 +69,7 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = f
             >
               <Text
                 testID={`underline-tab-label-${tab.id}`}
-                style={[layout.label, { color: quietBadge ? (chosen ? tabBar.activeLabel : tabBar.label) : panel.text, fontWeight: chosen ? '700' : '400' }]}
+                style={[layout.label, quietBadge ? layout.quietLabel : null, { color: quietBadge ? (chosen ? tabBar.activeLabel : tabBar.label) : panel.text, fontWeight: chosen ? '700' : '400' }]}
               >
                 {tab.label}
               </Text>

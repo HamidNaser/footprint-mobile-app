@@ -201,6 +201,37 @@ describe('102 T011: my own memories', () => {
   });
 });
 
+describe('102 T024: large text and a narrow phone (FR-021)', () => {
+  it('the header date wraps in the room the chip and pencil leave, never cut', async () => {
+    const tree = await render();
+    const date = byId(tree, 'memory-date');
+    expect(date.props.numberOfLines).toBeUndefined();
+    expect(date.props.allowFontScaling).not.toBe(false);
+    // date row -> date cell: the cell takes what is left (flex 1) and its row wraps.
+    const row = date.parent.type === 'View' ? date.parent : date.parent.parent;
+    expect(StyleSheet.flatten(row.props.style).flexWrap).toBe('wrap');
+    const cell = tree.root.findAll((n) => typeof n.type === 'string' && n.findAll((m) => m === date).length > 0
+      && StyleSheet.flatten(n.props.style)?.flex === 1);
+    expect(cell.length).toBeGreaterThan(0);
+    // The chip gives way before the pencil, which keeps its 44.
+    expect(StyleSheet.flatten(byId(tree, 'memory-audience-local-1').props.style).flexShrink).toBe(1);
+    expect(StyleSheet.flatten(byId(tree, 'memory-edit-local-1').props.style).minWidth).toBeGreaterThanOrEqual(44);
+  });
+
+  it('the Gallery icon is named "Open gallery" and reaches 44', async () => {
+    const tree = await render({
+      entry: entryWith({ contentBlocks: [{ type: 'photos', media: [{ id: 'm1', localUri: 'file:///a.jpg' }] }] }),
+      showEngagement: false,
+      onGalleryPress: jest.fn(),
+    });
+    const icon = byId(tree, 'memory-open-gallery');
+    expect(icon.props.accessibilityLabel).toBe('Open gallery');
+    const s = StyleSheet.flatten(icon.props.style);
+    expect(s.minWidth).toBeGreaterThanOrEqual(44);
+    expect(s.minHeight).toBeGreaterThanOrEqual(44);
+  });
+});
+
 describe('102 T011: other people\'s memories', () => {
   const theirs = entryWith({ userId: 'u2', syncStatus: undefined });
 

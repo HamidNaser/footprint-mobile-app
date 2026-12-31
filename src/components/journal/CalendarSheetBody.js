@@ -241,6 +241,12 @@ const VIEWS = [
 const VIEWS_WITH_ALL = [...VIEWS, ['all', 'All time']];
 
 /**
+ * 102 T024 (FR-021): a view tab is about 31 high (14 text, 7 above and below); on the New
+ * Journal's sheet (`allowAll`) 7 more above and below take it to 44. Classic's tabs are unchanged.
+ */
+const ALL_VIEW_TAB_SLOP = { top: 7, bottom: 7 };
+
+/**
  * 102 T017: the Journal's own colours (`screenStyleColours(...).calendar`) read as the palette keys
  * this sheet's styles are built from. Surfaces, text and borders are the Journal's; the cover
  * accent marks the chosen tab, the chosen day/month/year and today's ring.
@@ -1383,6 +1389,7 @@ const CalendarSheetInner = ({
                     testID={`calendar-view-${view}`}
                     style={[styles.viewTab, state.view === view && styles.viewTabCurrent]}
                     onPress={view === 'all' ? () => onPick({ kind: 'all' }) : () => switchView(view)}
+                    {...(allowAll ? { hitSlop: ALL_VIEW_TAB_SLOP } : null)}
                     accessibilityRole="button"
                     accessibilityLabel={view === 'all' ? label : `${label} view`}
                     accessibilityState={{ selected: state.view === view }}

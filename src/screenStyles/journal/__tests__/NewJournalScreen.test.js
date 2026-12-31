@@ -154,6 +154,14 @@ jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScr
 jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 // T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
+// 102 T024: the window width, so a case can draw the narrow (320 wide) phone. Jest's own window
+// is 750 wide, which every other case here was written against, so that stays the default.
+let mockWindowWidth = 750;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: mockWindowWidth, height: 1334, scale: 2, fontScale: 1 }),
+}));
+
 jest.mock('../../../hooks/useStoryBacklogCount', () => {
   const useStoryBacklogCount = jest.fn(() => null);
   return { __esModule: true, useStoryBacklogCount, default: useStoryBacklogCount };
@@ -1485,5 +1493,87 @@ describe('NewJournalScreen: Untold moments (T009)', () => {
     await act(async () => { await row.props.onPress(); });
     await flush();
     expect(navigation.navigate).toHaveBeenCalledWith('Capture', expect.objectContaining({ writeReturnTo: 'Journal' }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 102 T024: accessibility pass -- touch areas, spoken labels, large text, narrow phone (FR-021)
+// ---------------------------------------------------------------------------
+
+describe('102 T024: the New Journal header and tabs (FR-021, SC-007)', () => {
+  async function renderNew() {
+    const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
+    let tree;
+    await act(async () => {
+      tree = create(
+        <LookProvider initialLook="white">
+          <NewJournalScreen navigation={navigation} />
+        </LookProvider>,
+      );
+    });
+    await flush();
+    mounted.push(tree);
+    return tree;
+  }
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  const slop = (node, a, b) => ((node.props.hitSlop || {})[a] || 0) + ((node.props.hitSlop || {})[b] || 0);
+
+  afterEach(() => { mockWindowWidth = 750; });
+
+  it('each tab reaches 44 high (32 drawn + the slop above and below) and is a named tab', async () => {
+    const tree = await renderNew();
+    ['today', 'untold'].forEach((id) => {
+      const tab = hostByTestId(tree, `underline-tab-${id}`);
+      expect(flat(tab).minHeight + slop(tab, 'top', 'bottom')).toBeGreaterThanOrEqual(44);
+      expect(tab.props.accessibilityRole).toBe('tab');
+    });
+  });
+
+  it('large text on a narrow phone: a tab label wraps rather than push the count badge out of its tab', async () => {
+    mockWindowWidth = 320;
+    // Dated today: the badge counts the period on screen, which opens on today.
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const many = Array.from({ length: 12 }, (_, i) => memory(`big-${i}`, today));
+    // ("1,248" itself is JournalScreen.premiumPeriod.test.js's case; a short list keeps this one quick.)
+    getStoryBacklog.mockImplementation(async () => backlogData({ count: 12, places: [{ placeId: 'p-big', placeName: 'Lenexa', memories: many }] }));
+    const tree = await renderNew();
+    ['today', 'untold'].forEach((id) => {
+      const label = hostByTestId(tree, `underline-tab-label-${id}`);
+      expect(flat(label).flexShrink).toBe(1);
+      expect(label.props.numberOfLines).toBeUndefined();
+      expect(label.props.allowFontScaling).not.toBe(false);
+    });
+    const badge = hostByTestId(tree, 'underline-tab-badge-untold');
+    expect(badge).toBeDefined();
+    expect(flat(badge).flexShrink).toBe(0);
+    expect(hostByTestId(tree, 'underline-tab-badge-text-untold').props.numberOfLines).toBe(1);
+    expect(hostByTestId(tree, 'underline-tab-badge-text-untold').props.children).toBe('12');
+  });
+
+  it('a narrow phone (320 wide): the header keeps the photo button, calendar, bell and picture, each reaching 44', async () => {
+    mockWindowWidth = 320;
+    const tree = await renderNew();
+    const title = hostByTestId(tree, 'new-header-title');
+    // The title gives way (one line, taking what is left), so no button is pushed off the row.
+    expect(flat(title).flex).toBe(1);
+    expect(title.props.numberOfLines).toBe(1);
+    const photo = hostByTestId(tree, 'journal-header-photos');
+    expect(photo.props.accessibilityLabel).toBe('Add or share photos');
+    const header = hostByTestId(tree, 'new-header');
+    const buttons = header.findAll((n) => typeof n.type === 'string' && n.props.accessibilityRole === 'button' && n.props.accessibilityLabel);
+    const labels = buttons.map((b) => b.props.accessibilityLabel);
+    expect(labels).toEqual(expect.arrayContaining(['Add or share photos', 'Events', 'Notifications', 'My Profile']));
+    buttons.forEach((b) => {
+      const s = flat(b);
+      const drawn = s.width ?? s.minWidth ?? (24 + 2 * (s.padding || 0));
+      const high = s.height ?? s.minHeight ?? (24 + 2 * (s.padding || 0));
+      expect(drawn + slop(b, 'left', 'right')).toBeGreaterThanOrEqual(44);
+      expect(high + slop(b, 'top', 'bottom')).toBeGreaterThanOrEqual(44);
+    });
+    // The date bar between its two 44-wide arrows, and its period shrinks to fit.
+    expect(flat(hostByTestId(tree, 'date-bar-previous')).minWidth).toBeGreaterThanOrEqual(44);
+    expect(flat(hostByTestId(tree, 'date-bar-next')).minWidth).toBeGreaterThanOrEqual(44);
+    expect(flat(hostByTestId(tree, 'date-bar-period')).flex).toBe(1);
   });
 });
