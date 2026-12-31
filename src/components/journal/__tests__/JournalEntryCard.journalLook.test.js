@@ -1,0 +1,278 @@
+/**
+ * 102 T011 (FR-013, FR-014, FR-015, FR-019; US1 scenarios 3-5, SC-002): the card's optional
+ * `journalLook={ colours, kindColours }`, given only by the New Journal.
+ *
+ * - The header shows the memory's own date by its precision (`formatMemoryDate`), not the time
+ *   since saving.
+ * - My own memories: no picture, no name, no sync mark when safely sent; the warning marks
+ *   (waiting, conflict, phone-only) stay; an audience chip opening today's "Who can see it?" and
+ *   the pencil opening today's edit screen.
+ * - Other people's memories: picture, name and relationship line, no chip or pencil.
+ * - No three-dot menu, bookmarks, timeline lines, empty circles or gradient.
+ * - The status lines are today's, word for word.
+ * - The number markers take the content type's own colour from `kindColours`.
+ *
+ * Without the prop the card is today's (the Classic files cover that; one case here confirms the
+ * header still shows the time since saving).
+ */
+jest.setTimeout(30000);
+jest.mock('react-native-maps', () => ({
+  __esModule: true,
+  default: 'MapView',
+  Marker: 'Marker',
+  Polyline: 'Polyline',
+  PROVIDER_GOOGLE: 'google',
+}));
+jest.mock('../../../api/MediaApi', () => ({ MediaApi: { retry: jest.fn() } }));
+jest.mock('../../../services/mediaStatusPoller', () => {
+  const poller = { watch: jest.fn(), unwatch: jest.fn() };
+  return { mediaStatusPoller: poller, default: poller };
+});
+jest.mock('../../media/AudioPlayer', () => ({ AudioPlayer: () => null }));
+jest.mock('../EngagementSection', () => ({ EngagementSection: jest.fn(() => null) }));
+jest.mock('../../../services/LookService', () => {
+  const svc = { getCachedLookSync: jest.fn(), addListener: jest.fn(() => () => {}) };
+  return { LookService: svc, default: svc };
+});
+jest.mock('../../../theme/fonts', () => ({
+  isFontAvailable: jest.fn(() => true),
+  useFontsReady: () => 0,
+}));
+jest.mock('@expo/vector-icons', () => ({
+  Ionicons: require('../../../theme/testing/lookKit').IconStub,
+}));
+
+import React from 'react';
+import { StyleSheet, Text } from 'react-native';
+import { act } from 'react-test-renderer';
+
+import { JournalEntryCard } from '../JournalEntryCard';
+import Avatar from '../../Avatar';
+import SaveAudienceSheet from '../../capture/SaveAudienceSheet';
+import { Gradient } from '../../../screenStyles/frame/Gradient';
+import { SHARE_LINES } from '../shareLabels';
+import { ShareState } from '../../../database/schema';
+import { screenStyleColours } from '../../../theme/screenStyleColours';
+import { LookService } from '../../../services/LookService';
+import { renderLook, unmountAll } from '../../../theme/testing/lookKit';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const NEVER_CHOSEN = Object.freeze({
+  journalType: null, backgroundId: null, font: null, textSize: null, textColour: null,
+});
+const COVER = '#0066ad';
+const ME = { id: 'u1', name: 'Mira Sample' };
+const LAYLA = { id: 'u2', name: 'Layla Example' };
+const SPOT = { lat: 51.5001, lng: -0.1401 };
+const OTHER_SPOT = { lat: 51.502, lng: -0.1401 };
+
+const entryWith = (overrides = {}) => ({
+  localId: 'local-1',
+  id: 'local-1',
+  serverId: 'server-1',
+  userId: 'u1',
+  visibility: 'family',
+  syncStatus: 'synced',
+  createdAt: Date.UTC(2019, 5, 3, 12, 0, 0),
+  date: '2026-03-14',
+  datePrecision: 'day',
+  time: '19:42',
+  contentBlocks: [{ type: 'text', content: 'Picnic at the lake' }],
+  ...overrides,
+});
+
+const lookFor = (look = 'white', cover = COVER) => {
+  const colours = screenStyleColours(look, cover);
+  return { colours, kindColours: colours.kinds };
+};
+
+const render = (props = {}, look = 'white', journalLook = lookFor(look)) => renderLook(
+  <JournalEntryCard
+    entry={entryWith()}
+    user={ME}
+    currentUserId="u1"
+    onEdit={jest.fn()}
+    onChangeAudience={jest.fn()}
+    {...(journalLook ? { journalLook } : null)}
+    {...props}
+  />,
+  look,
+);
+
+const texts = (tree) => tree.root
+  .findAllByType(Text)
+  .flatMap((t) => (Array.isArray(t.props.children) ? t.props.children.flat(3) : [t.props.children]))
+  .filter((v) => typeof v === 'string');
+const icons = (tree) => tree.root.findAll((n) => n.type === 'Icon').map((n) => n.props.name);
+const byId = (tree, id) => tree.root.findAll((n) => n.props.testID === id && typeof n.type === 'string')[0];
+// The control itself (the composite TouchableOpacity), whose `onPress` is the card's handler.
+const control = (tree, id) => tree.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function')[0];
+const press = async (node) => { await act(async () => { node.props.onPress(); }); };
+// `Avatar` is a memo: the rendered node's type is the function inside it.
+const avatars = (tree) => tree.root.findAll((n) => n.type === Avatar || n.type === Avatar.type);
+
+beforeEach(() => LookService.getCachedLookSync.mockReturnValue(NEVER_CHOSEN));
+afterEach(unmountAll);
+
+describe('102 T011: the memory date in the header', () => {
+  it.each([
+    [{ datePrecision: 'day', time: '19:42' }, 'Mar 14, 2026 · 7:42 PM'],
+    [{ datePrecision: 'day', time: undefined }, 'Mar 14, 2026'],
+    [{ datePrecision: 'month', time: undefined }, 'March 2026'],
+    [{ datePrecision: 'year', time: undefined }, '2026'],
+  ])('%o reads %s', async (fields, expected) => {
+    const tree = await render({ entry: entryWith(fields) });
+    const date = byId(tree, 'memory-date');
+    expect(date).toBeDefined();
+    expect(date.props.children).toBe(expected);
+  });
+
+  it('does not show the time since saving', async () => {
+    const tree = await render();
+    expect(texts(tree).some((t) => /ago$|^Jun 3, 2019$|2019/.test(t))).toBe(false);
+  });
+
+  it('without journalLook the header is today\'s (name, time since saving, no memory date)', async () => {
+    const tree = await render({}, 'white', null);
+    expect(byId(tree, 'memory-date')).toBeUndefined();
+    expect(texts(tree)).toContain('Mira Sample');
+  });
+});
+
+describe('102 T011: my own memories', () => {
+  it('safely sent: no picture, no name, no sync mark', async () => {
+    const tree = await render();
+    expect(avatars(tree)).toHaveLength(0);
+    expect(texts(tree)).not.toContain('Mira Sample');
+    expect(icons(tree).filter((n) => n.startsWith('cloud'))).toEqual([]);
+  });
+
+  it.each([
+    ['pending', 'cloud-offline-outline'],
+    ['conflict', 'warning-outline'],
+    ['local_only', 'phone-portrait-outline'],
+  ])('%s keeps its warning mark', async (syncStatus, icon) => {
+    const tree = await render({ entry: entryWith({ syncStatus }) });
+    expect(icons(tree)).toContain(icon);
+  });
+
+  it('shows the audience chip with its label, and tapping it opens "Who can see it?"', async () => {
+    const onChangeAudience = jest.fn();
+    const entry = entryWith();
+    const tree = await render({ entry, onChangeAudience });
+    const chip = byId(tree, 'memory-audience-local-1');
+    expect(chip).toBeDefined();
+    expect(chip.props.accessibilityLabel).toBe('Change who can see this memory');
+    const chipTexts = chip.findAllByType(Text).map((t) => t.props.children);
+    expect(chipTexts).toContain('All family');
+    await press(control(tree, 'memory-audience-local-1'));
+    expect(onChangeAudience).toHaveBeenCalledWith(entry);
+  });
+
+  it('the pencil opens the edit screen', async () => {
+    const onEdit = jest.fn();
+    const entry = entryWith();
+    const tree = await render({ entry, onEdit });
+    const pencil = byId(tree, 'memory-edit-local-1');
+    expect(pencil.props.accessibilityLabel).toBe('Edit memory');
+    await press(control(tree, 'memory-edit-local-1'));
+    expect(onEdit).toHaveBeenCalledWith(entry);
+  });
+
+  it('chip and pencil reach 44 points', async () => {
+    const tree = await render();
+    ['memory-audience-local-1', 'memory-edit-local-1'].forEach((id) => {
+      const node = byId(tree, id);
+      const s = StyleSheet.flatten(node.props.style);
+      const slop = node.props.hitSlop || { top: 0, bottom: 0 };
+      expect((s.minHeight || s.height || 0) + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
+    });
+  });
+});
+
+describe('102 T011: other people\'s memories', () => {
+  const theirs = entryWith({ userId: 'u2', syncStatus: undefined });
+
+  it('show their picture, name and relationship line, and no chip or pencil', async () => {
+    const tree = await render({ entry: theirs, user: LAYLA, relationLabel: 'Sister' });
+    expect(avatars(tree)).toHaveLength(1);
+    expect(texts(tree)).toEqual(expect.arrayContaining(['Layla Example', 'Sister']));
+    expect(byId(tree, 'memory-audience-local-1')).toBeUndefined();
+    expect(byId(tree, 'memory-edit-local-1')).toBeUndefined();
+    expect(byId(tree, 'memory-date').props.children).toBe('Mar 14, 2026 · 7:42 PM');
+  });
+});
+
+describe('102 T011: what the card does not draw', () => {
+  it('no three-dot menu, bookmarks, timeline lines, empty circles or gradient', async () => {
+    const tree = await render({
+      entry: entryWith({ contentBlocks: [{ type: 'text', content: 'A', location: SPOT }] }),
+      isVisible: false,
+    });
+    const names = icons(tree);
+    expect(names.filter((n) => /ellipsis|bookmark|ellipse|radio-button-off/.test(n))).toEqual([]);
+    expect(tree.root.findAll((n) => /timeline/i.test(String(n.props.testID || '')))).toHaveLength(0);
+    expect(tree.root.findAllByType(Gradient)).toHaveLength(0);
+  });
+
+  it('draws a solid card: the panel card, a thin line, 14 corners', async () => {
+    const look = lookFor('white');
+    const tree = await render({}, 'white', look);
+    const s = StyleSheet.flatten(tree.toJSON().props.style);
+    expect(s.backgroundColor).toBe(look.colours.panel.card[0]);
+    expect(s.borderWidth).toBe(1);
+    expect(s.borderColor).toBe(look.colours.panel.line);
+    expect(s.borderRadius).toBe(14);
+  });
+});
+
+describe('102 T011: status lines are today\'s', () => {
+  it('refused: "Not shared — tap to choose…", which opens the audience sheet', async () => {
+    const tree = await render({ entry: entryWith({ shareState: ShareState.REFUSED }), onReshare: jest.fn() });
+    expect(texts(tree)).toContain(SHARE_LINES[ShareState.REFUSED]);
+    const line = tree.root.findAll((n) => n.props.accessibilityLabel === SHARE_LINES[ShareState.REFUSED]
+      && typeof n.props.onPress === 'function')[0];
+    await press(line);
+    expect(tree.root.findAllByType(SaveAudienceSheet)).toHaveLength(1);
+  });
+
+  it('waiting: "Waiting to share…"', async () => {
+    const tree = await render({ entry: entryWith({ shareState: ShareState.WAITING }) });
+    expect(texts(tree)).toContain(SHARE_LINES[ShareState.WAITING]);
+  });
+
+  it('unfinished edit: "Unfinished edit — continue" continues the edit', async () => {
+    const onContinueEdit = jest.fn();
+    const entry = entryWith();
+    const tree = await render({ entry, hasUnfinishedEdit: true, onContinueEdit });
+    expect(texts(tree)).toContain('Unfinished edit — continue');
+    const line = tree.root.findAll((n) => n.props.accessibilityLabel === 'Unfinished edit — continue'
+      && typeof n.props.onPress === 'function')[0];
+    await press(line);
+    expect(onContinueEdit).toHaveBeenCalledWith(entry);
+  });
+});
+
+describe('102 T011: number markers', () => {
+  it('take the content type\'s colour from kindColours', async () => {
+    const look = lookFor('white');
+    const tree = await render({
+      entry: entryWith({
+        contentBlocks: [
+          { type: 'text', content: 'By the lake', location: SPOT },
+          {
+            type: 'photos',
+            media: [{ id: 'p1', localId: 'p1', thumbnailUrl: 'https://cdn/p1.jpg', url: 'https://cdn/p1o.jpg', location: OTHER_SPOT }],
+          },
+        ],
+      }),
+      isVisible: false,
+    }, 'white', look);
+    const badges = tree.root.findAll((n) => /^piece-badge-\d+$/.test(String(n.props.testID)) && typeof n.type === 'string');
+    expect(badges).toHaveLength(2);
+    const bg = (n) => StyleSheet.flatten(n.props.style).backgroundColor;
+    expect(bg(byId(tree, 'piece-badge-1'))).toBe(look.kindColours.text);
+    expect(bg(byId(tree, 'piece-badge-2'))).toBe(look.kindColours.photo);
+  });
+});

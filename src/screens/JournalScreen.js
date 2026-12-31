@@ -582,9 +582,10 @@ export default function JournalScreen({ navigation, route, newLook }) {
   const todayHidden = isNew && newLook.tab === 'untold';
   const useNewColours = newLook?.useColours || useNoNewColours;
   const newColours = useNewColours();
-  // FR-019: the entry card's frame and the plain date bar, in the New colours (none on Classic).
-  const cardFrame = useMemo(
-    () => (isNew && newColours ? { colors: newColours.panel.card, border: newColours.panel.line } : null),
+  // FR-019: the entry card's look and the plain date bar, in the New colours (none on Classic).
+  // 102 T011 (research R2): the premium card's `journalLook` replaces the 090 `frame` on New.
+  const cardLook = useMemo(
+    () => (isNew && newColours ? { colours: newColours, kindColours: newColours.kinds } : null),
     [isNew, newColours],
   );
   const dateBarColours = useMemo(
@@ -2669,15 +2670,16 @@ export default function JournalScreen({ navigation, route, newLook }) {
         isVisible={cardVisible}
         onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
         primaryColor={palette.primary}
-        // 090 T004 (FR-019): the New frame only -- Classic passes no `frame` prop at all.
-        {...(cardFrame ? { frame: cardFrame } : null)}
+        // 102 T011 (FR-013, FR-019): the premium card on New only -- Classic passes no
+        // `journalLook` (and, as before, no `frame`) at all.
+        {...(cardLook ? { journalLook: cardLook } : null)}
       />
     );
     // 090 T005: on New the card's photo and video tiles are told the same, through the nearest
     // TileVisibility (the list row's own says "on screen" even while the whole tab is hidden).
     // Always wrapped on New, so a tab change never remounts a card; Classic, the card alone.
     return isNew ? <TileVisibility visible={cardVisible}>{card}</TileVisibility> : card;
-  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleChangeAudience, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette, cardFrame, isNew, todayHidden]);
+  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleChangeAudience, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette, cardLook, isNew, todayHidden]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).

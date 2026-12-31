@@ -7,7 +7,7 @@
  * - Supports: text, photo grids, video thumbnails, audio players, location
  */
 
-import React, { memo, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { createContext, memo, useState, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import Avatar from '../Avatar';
 import {
   View,
@@ -72,6 +72,8 @@ import { isFontAvailable, useFontsReady } from '../../theme/fonts';
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
 // 090 T002: the frame's own gradient, for the Journal's optional card frame.
 import { Gradient } from '../../screenStyles/frame/Gradient';
+// 102 T011: the premium card's header date, built from the memory's own civil date.
+import { formatMemoryDate } from './formatMemoryDate';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -190,6 +192,12 @@ function slotNumbersFor(badges, index, total) {
 }
 
 /**
+ * 102 T011: `{ kinds, ink }` for the premium number markers, provided only by a `journalLook`
+ * card. Null by default, so every other card's badges are today's.
+ */
+const PremiumMarkersContext = createContext(null);
+
+/**
  * The number a piece wears, in the colour its pin wears (FR-023).
  *
  * Absolutely positioned by default, over the top-left corner of a photograph or a video
@@ -200,12 +208,22 @@ function slotNumbersFor(badges, index, total) {
  */
 const PieceBadge = ({ number, kind, style }) => {
     const styles = useStyles();
+    // 102 T011 (FR-015): inside a `journalLook` card the badge wears the content type's own
+    // colour, with its number in the card's colour (the surface the kind colours are checked on).
+    // Outside one there is no provider and the badge is today's.
+    const premium = useContext(PremiumMarkersContext);
+    const kindColour = premium?.kinds?.[kind];
     return (
   <View
     testID={`piece-badge-${number}`}
-    style={[styles.pieceBadge, { backgroundColor: pinColour(kind) }, style]}
+    style={[
+      styles.pieceBadge,
+      { backgroundColor: kindColour || pinColour(kind) },
+      kindColour ? { borderColor: premium.ink } : null,
+      style,
+    ]}
   >
-    <Text style={styles.pieceBadgeText}>{String(number)}</Text>
+    <Text style={[styles.pieceBadgeText, kindColour ? { color: premium.ink } : null]}>{String(number)}</Text>
   </View>
 );
   };
@@ -765,6 +783,11 @@ const JournalEntryCardBody = ({
   newLook = false,
   // The frame colours, given by `NewLookCard` only (never by a screen).
   frame,
+  // 102 T011 (FR-013, FR-014, FR-015, FR-019; research R2): the New Journal's premium card,
+  // `{ colours, kindColours }` -- `colours` is `screenStyleColours(look, cover)`. It gives the card
+  // the memory-date header, the owner/other rules, a solid surface with no gradient and the
+  // premium number markers. Given only by the New Journal; absent, today's card exactly.
+  journalLook,
   style,
 }) => {
   const styles = useStyles();
@@ -773,7 +796,8 @@ const JournalEntryCardBody = ({
   const panel = newLook && frame ? frame.panel : null;
   // 090 T002 (FR-019): the Journal's optional frame `{ colors, border }`. `NewLookCard` passes the
   // colour set under the same name, which has no `colors`, so only a real frame is read here.
-  const outer = !newLook && frame && Array.isArray(frame.colors) ? frame : null;
+  const premium = !newLook && journalLook && journalLook.colours ? journalLook : null;
+  const outer = !newLook && !premium && frame && Array.isArray(frame.colors) ? frame : null;
   const outerStyle = useMemo(() => (outer ? {
     borderWidth: 1,
     borderColor: outer.border,
@@ -784,6 +808,20 @@ const JournalEntryCardBody = ({
     shadowOffset: { width: 0, height: 1 },
     shadowRadius: 3,
   } : null), [outer, palette.shadow]);
+  // 102 T011: the premium card's surface (design section 5): solid panel card, a thin line, 14
+  // corners, 10 between cards and the minimal shadow the frame uses. No gradient.
+  const premiumStyle = useMemo(() => (premium ? {
+    backgroundColor: premium.colours.panel.card[0],
+    borderWidth: 1,
+    borderColor: premium.colours.panel.line,
+    borderRadius: PREMIUM_RADIUS,
+    marginBottom: PREMIUM_GAP,
+    ...premium.colours.shadow,
+  } : null), [premium]);
+  const premiumMarkers = useMemo(
+    () => (premium ? { kinds: premium.kindColours || null, ink: premium.colours.panel.card[0] } : null),
+    [premium],
+  );
   const primaryColor = primaryColorProp === undefined
     ? (panel ? panel.strong : palette.accent)
     : primaryColorProp;
@@ -814,9 +852,16 @@ const JournalEntryCardBody = ({
           themeColour: panel.text,
           backgroundColour: panel.card[0],
         }
-        : { fontAvailable: isFontAvailable },
+        : premium
+          // 102 T011: today's sizes, with the text colour read against the premium card.
+          ? {
+            fontAvailable: isFontAvailable,
+            themeColour: premium.colours.panel.text,
+            backgroundColour: premium.colours.panel.card[0],
+          }
+          : { fontAvailable: isFontAvailable },
     ),
-    [accountLook, theme, palette, fontsReady, panel],
+    [accountLook, theme, palette, fontsReady, panel, premium],
   );
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
   // decide whether Edit is offered and whether it is allowed (`isOwnMemory`, above).
@@ -1170,8 +1215,96 @@ const JournalEntryCardBody = ({
 
   const timeWords = timeText != null ? timeText : formatRelativeTime(entry.createdAt);
 
+  // 102 T011 (FR-013): the premium header. The memory's own date first; then, for my own
+  // memories, the audience chip and the pencil (no picture, no name, and a sync mark only when
+  // something is wrong); for other people's, their picture, name and relationship line above it.
+  const renderPremiumHeader = () => {
+    const c = premium.colours;
+    const quiet = c.calendar?.quiet ?? c.panel.text;
+    const dateText = formatMemoryDate(entry);
+    const warning = PREMIUM_WARNING_STATUSES.has(entry.syncStatus);
+    const canChange = isOwnEntry && entry.readOnly !== true;
+    const chipAudience = shareState
+      ? { icon: 'eye-off-outline', label: NOT_SHARED_YET }
+      : audience ? { icon: audienceButtonIcon, label: audience.label } : null;
+    const dateRow = (
+      <View style={premiumStyles.dateRow}>
+        {isOwnEntry && <Ionicons name="calendar-outline" size={14} color={quiet} />}
+        <Text
+          testID="memory-date"
+          style={[premiumStyles.dateText, isOwnEntry && premiumStyles.dateTextAfterIcon, { color: c.panel.text }]}
+        >
+          {dateText || timeWords}
+        </Text>
+        {showSyncStatus && warning && <SyncStatusBadge status={entry.syncStatus} />}
+      </View>
+    );
+    if (!isOwnEntry) {
+      return (
+        <View style={premiumStyles.header}>
+          <View style={premiumStyles.person}>
+            <Avatar src={user?.avatarUrl} name={user?.name} style={styles.avatar} />
+            <View style={styles.headerInfo}>
+              <Text style={[premiumStyles.userName, { color: c.panel.text }]}>{user?.name || 'Unknown'}</Text>
+              {!!relationLabel && (
+                <Text style={[premiumStyles.relation, { color: quiet }]} testID="memory-relation-label">
+                  {relationLabel}
+                </Text>
+              )}
+            </View>
+          </View>
+          {dateRow}
+        </View>
+      );
+    }
+    return (
+      <View style={[premiumStyles.header, premiumStyles.ownHeader]}>
+        <View style={premiumStyles.dateCell}>{dateRow}</View>
+        {canChange && typeof onChangeAudience === 'function' && (
+          <TouchableOpacity
+            testID={`memory-audience-${entry.localId || entry.id}`}
+            style={[premiumStyles.chip, { borderColor: c.panel.line }]}
+            accessibilityRole="button"
+            accessibilityLabel="Change who can see this memory"
+            hitSlop={PREMIUM_CHIP_SLOP}
+            onPress={() => onChangeAudience(entry)}
+          >
+            <Ionicons name={chipAudience ? chipAudience.icon : AUDIENCE_BUTTON_UNKNOWN_ICON} size={13} color={quiet} />
+            {!!chipAudience?.label && (
+              <Text style={[premiumStyles.chipText, { color: c.panel.text }]} numberOfLines={1}>
+                {chipAudience.label}
+              </Text>
+            )}
+          </TouchableOpacity>
+        )}
+        {canChange && extraAction && typeof extraAction.onPress === 'function' && (
+          <TouchableOpacity
+            testID={`memory-extra-action-${entry.localId || entry.id}`}
+            style={premiumStyles.iconButton}
+            accessibilityRole="button"
+            accessibilityLabel={extraAction.label}
+            onPress={() => extraAction.onPress(entry)}
+          >
+            <Ionicons name={extraAction.icon || 'remove-circle-outline'} size={20} color={quiet} />
+          </TouchableOpacity>
+        )}
+        {canChange && typeof onEdit === 'function' && (
+          <TouchableOpacity
+            testID={`memory-edit-${entry.localId || entry.id}`}
+            style={premiumStyles.iconButton}
+            accessibilityRole="button"
+            accessibilityLabel="Edit memory"
+            onPress={() => onEdit?.(entry)}
+          >
+            <Ionicons name="create-outline" size={20} color={quiet} />
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  };
+
   // 086 T006: the header, today's or the New look's (FR-039).
-  const header = newLook ? (
+  const header = premium ? renderPremiumHeader() : newLook ? (
     <View style={newStyles.header}>
       <Avatar
         src={user?.avatarUrl}
@@ -1254,8 +1387,15 @@ const JournalEntryCardBody = ({
     </View>
   );
 
-  return (
-    <View style={newLook ? style : outer ? [outerStyle, style] : [styles.card, style]}>
+  // 102 T011: the premium card's sections sit 12 in from its edge (design section 5).
+  const inset = premium ? premiumStyles.inset : null;
+
+  const card = (
+    <View
+      style={
+        newLook ? style : premium ? [premiumStyle, style] : outer ? [outerStyle, style] : [styles.card, style]
+      }
+    >
       {outer && <Gradient colors={outer.colors} radius={OUTER_RADIUS - 1} />}
       {/* Header */}
       {header}
@@ -1279,7 +1419,7 @@ const JournalEntryCardBody = ({
           memory, which is the same account the Journal renders with. */}
       {isOwnEntry && shareState === ShareState.REFUSED && (
         <TouchableOpacity
-          style={newLook ? [styles.shareLine, newStyles.inset] : styles.shareLine}
+          style={newLook ? [styles.shareLine, newStyles.inset] : [styles.shareLine, inset]}
           onPress={() => setShowAudienceSheet(true)}
           accessibilityRole="button"
           accessibilityLabel={SHARE_LINES[ShareState.REFUSED]}
@@ -1295,7 +1435,7 @@ const JournalEntryCardBody = ({
           going to send this one by itself, and offering the sheet here would invite a second
           audience for a memory whose first one has not been answered. */}
       {shareState === ShareState.WAITING && (
-        <View style={newLook ? [styles.shareLine, newStyles.inset] : styles.shareLine}>
+        <View style={newLook ? [styles.shareLine, newStyles.inset] : [styles.shareLine, inset]}>
           <Ionicons name="time-outline" size={14} color={palette.textMuted} />
           <Text style={styles.shareLineText}>{SHARE_LINES[ShareState.WAITING]}</Text>
         </View>
@@ -1315,7 +1455,7 @@ const JournalEntryCardBody = ({
           carries nothing of the memory's content either way. */}
       {hasUnfinishedEdit && (
         <TouchableOpacity
-          style={newLook ? [styles.shareLine, newStyles.inset] : styles.shareLine}
+          style={newLook ? [styles.shareLine, newStyles.inset] : [styles.shareLine, inset]}
           onPress={() => onContinueEdit?.(entry)}
           accessibilityRole="button"
           accessibilityLabel={UNFINISHED_EDIT_LINE}
@@ -1342,7 +1482,7 @@ const JournalEntryCardBody = ({
       {/* Content Blocks - Rendered in sequence (threaded) */}
       <View
         testID="memory-pieces"
-        style={newLook ? newStyles.inset : styles.contentContainer}
+        style={newLook ? newStyles.inset : [styles.contentContainer, inset]}
         onLayout={onContentLayout}
       >
         {entry.contentBlocks?.map((block, index) => renderContentBlock(block, index))}
@@ -1360,7 +1500,7 @@ const JournalEntryCardBody = ({
           requirement rather than an optimisation: the height is `MemoryRouteMap`'s own export,
           so the two cannot drift and a card does not jump as it scrolls into view. */}
       {hasPlaces && (
-        <View style={newLook ? newStyles.inset : styles.mapSlot}>
+        <View style={newLook ? newStyles.inset : [styles.mapSlot, inset]}>
           {isVisible ? (
             <MemoryRouteMap
               entry={entry}
@@ -1378,7 +1518,7 @@ const JournalEntryCardBody = ({
 
       {/* Engagement Section - Reactions & Responses */}
       {showEngagement && (
-        <View style={newLook ? newStyles.inset : styles.engagementContainer}>
+        <View style={newLook ? newStyles.inset : [styles.engagementContainer, inset]}>
           <EngagementSection
             reactions={entry.reactions}
             responses={entry.responses}
@@ -1415,7 +1555,7 @@ const JournalEntryCardBody = ({
 
       {/* Footer with Gallery Button */}
       {hasMedia && (
-        <View style={newLook ? [styles.footer, newStyles.footer] : styles.footer}>
+        <View style={newLook ? [styles.footer, newStyles.footer] : [styles.footer, inset]}>
           <View style={styles.statsRow} />
           
           {/* Gallery Button - Bottom Right */}
@@ -1431,6 +1571,10 @@ const JournalEntryCardBody = ({
       )}
     </View>
   );
+
+  return premiumMarkers ? (
+    <PremiumMarkersContext.Provider value={premiumMarkers}>{card}</PremiumMarkersContext.Provider>
+  ) : card;
 };
 
 /** 086 T006: a New-look card, with the frame's colours read here and nowhere else. */
@@ -1456,6 +1600,82 @@ const NEW_LOOK_SLOP = { top: 4, bottom: 4, left: 4, right: 4 };
 const NEW_LOOK_EDIT_A11Y = { accessibilityRole: 'button', accessibilityLabel: 'Edit memory', hitSlop: NEW_LOOK_SLOP };
 const NEW_LOOK_GALLERY_A11Y = { accessibilityRole: 'button', accessibilityLabel: 'Photos and videos', hitSlop: NEW_LOOK_SLOP };
 const NEW_LOOK_RADIUS = 8;
+
+// 102 T011 (design section 5): the premium Journal card's sizes.
+const PREMIUM_RADIUS = 14;
+const PREMIUM_GAP = 10;
+const PREMIUM_PADDING = 12;
+// The sync marks that say something is wrong (waiting, conflict, phone-only); safely sent -- or on
+// its way -- shows none (FR-013).
+const PREMIUM_WARNING_STATUSES = new Set(['pending', 'conflict', 'local_only']);
+// The chip is 30 tall; 7 above and below make 44 (FR-021).
+const PREMIUM_CHIP_HEIGHT = 30;
+const PREMIUM_CHIP_SLOP = { top: 7, bottom: 7, left: 4, right: 4 };
+
+/** 102 T011: the premium card's inner layout (colours are the cover's, inline). */
+const premiumStyles = StyleSheet.create({
+  header: {
+    paddingHorizontal: PREMIUM_PADDING,
+    paddingTop: PREMIUM_PADDING,
+    paddingBottom: 8,
+  },
+  ownHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  person: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  userName: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  relation: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  dateCell: {
+    flex: 1,
+    marginRight: 6,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  dateText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  dateTextAfterIcon: {
+    marginLeft: 6,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: PREMIUM_CHIP_HEIGHT,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderRadius: PREMIUM_CHIP_HEIGHT / 2,
+    flexShrink: 1,
+  },
+  chipText: {
+    fontSize: 12,
+    flexShrink: 1,
+  },
+  iconButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inset: {
+    paddingHorizontal: PREMIUM_PADDING,
+  },
+});
 const NEW_LOOK_PADDING = 10;
 
 /**

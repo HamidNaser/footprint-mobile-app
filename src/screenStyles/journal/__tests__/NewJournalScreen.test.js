@@ -785,17 +785,29 @@ describe('with newLook: the plain date bar', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Entry cards get the frame (FR-019)
+// Entry cards get the premium journalLook (FR-019; 102 T011 replaces the 090 frame)
 // ---------------------------------------------------------------------------
 
 describe('entry cards', () => {
-  it('get frame { colors: panel.card, border: panel.line } and no newLook with newLook', async () => {
+  // 102 T011: was "get frame { colors: panel.card, border: panel.line } and no newLook with
+  // newLook". On New the card now gets `journalLook` (the New colours and their kind colours)
+  // instead of `frame` (research R2, contract).
+  it('get journalLook { colours, kindColours }, no frame and no newLook with newLook', async () => {
     mockDayEntries = [photoOnly('p-1')];
     const { tree } = await render(makeLook());
     const cards = tree.root.findAllByType(JournalEntryCard);
     expect(cards.length).toBeGreaterThan(0);
-    expect(cards[0].props.frame).toEqual({ colors: COLOURS.panel.card, border: COLOURS.panel.line });
+    expect(cards[0].props.journalLook).toEqual({ colours: COLOURS, kindColours: COLOURS.kinds });
+    expect('frame' in cards[0].props).toBe(false);
     expect(cards[0].props.newLook).toBeUndefined();
+  });
+
+  it('get no journalLook prop without newLook', async () => {
+    mockDayEntries = [photoOnly('p-1')];
+    const { tree } = await render(undefined);
+    const cards = tree.root.findAllByType(JournalEntryCard);
+    expect(cards.length).toBeGreaterThan(0);
+    expect('journalLook' in cards[0].props).toBe(false);
   });
 
   it('get no frame prop at all without newLook', async () => {
