@@ -248,6 +248,16 @@ function draftFirstWords(draft) {
  * word through `calendarModel.isDescending`, so anything else means ascending anyway.)
  */
 function rangeFor(picked) {
+  // 102 T006: All time -- every memory, whatever its precision, oldest first like the others.
+  if (picked?.kind === 'all') {
+    return {
+      from: '0001-01-01',
+      to: '9999-12-31',
+      precisions: ['day', 'month', 'year'],
+      order: 'ASC',
+    };
+  }
+
   if (picked?.kind === 'year') {
     const { year } = picked;
     if (!fourDigitYear(year)) return null;

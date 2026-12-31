@@ -1259,3 +1259,65 @@ describe('the civil-date guard: no date string parsed as an instant', () => {
     it.todo(`${relative} parses no date string as an instant (not written yet)`);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 102 T006: All time -- year headings, newest year first (FR-010, US2 scenario 7)
+// ---------------------------------------------------------------------------
+
+describe('102 T006: buildAllTimeRows', () => {
+  const { buildAllTimeRows } = require('../calendarModel');
+
+  const entries = [
+    entry('e-2025-mar', '2025-03-05', '2025-03-05T07:00:00.000Z'),
+    entry('e-2026-jul', '2026-07-04', '2026-07-04T09:00:00.000Z'),
+    entry('e-2026-mar', '2026-03-17', '2026-03-17T09:00:00.000Z'),
+    entry('e-2026-year', '2026-01-01', '2026-12-01T08:00:00.000Z', 'year'),
+    entry('e-1998-year', '1998-01-01', '1998-02-01T08:00:00.000Z', 'year'),
+  ];
+
+  it('lists one heading per year, newest year first, closed by default, with the memory count', () => {
+    const { rows, stickyIndices } = buildAllTimeRows(entries, new Set());
+    expect(rows).toEqual([
+      { kind: 'yearHeading', key: '2026', label: '2026', count: 3, open: false },
+      { kind: 'yearHeading', key: '2025', label: '2025', count: 1, open: false },
+      { kind: 'yearHeading', key: '1998', label: '1998', count: 1, open: false },
+    ]);
+    expect(stickyIndices).toEqual([0, 1, 2]);
+  });
+
+  it('an open year holds exactly the year layout: month headings, then the month-not-known heading', () => {
+    const { rows } = buildAllTimeRows(entries, new Set(['2026']));
+    const year = buildRows(entries, { kind: 'year', year: 2026 }, new Set()).rows;
+    expect(rows.slice(0, 1 + year.length)).toEqual([
+      { kind: 'yearHeading', key: '2026', label: '2026', count: 3, open: true },
+      ...year,
+    ]);
+    expect(rows[1 + year.length].key).toBe('2025');
+  });
+
+  it('a month inside an open year opens with the same openMonths set', () => {
+    const { rows } = buildAllTimeRows(entries, new Set(['2026', '2026-03']));
+    const march = rows.findIndex((r) => r.key === '2026-03');
+    expect(rows[march].open).toBe(true);
+    expect(rows[march + 1]).toMatchObject({ kind: 'dayHeading', key: '2026-03-17' });
+    expect(rows.filter((r) => r.kind === 'entry').map((r) => r.key)).toEqual(['e-2026-mar']);
+  });
+
+  it('a closed year hides its months even when a month key is in the set', () => {
+    const { rows } = buildAllTimeRows(entries, new Set(['2026-03']));
+    expect(kinds(rows)).toEqual(['yearHeading', 'yearHeading', 'yearHeading']);
+  });
+
+  it('has no "Year not known" group: an entry with no readable year is left out', () => {
+    const { rows } = buildAllTimeRows([...entries, entry('e-bad', 'x', null)], new Set());
+    expect(labels(rows).join(' ')).not.toMatch(/not known/i);
+    expect(rows).toHaveLength(3);
+  });
+
+  it('buildRows reads { kind: "all" } the same way, and nothing is built for no entries', () => {
+    expect(buildRows(entries, { kind: 'all' }, new Set(['2025'])))
+      .toEqual(buildAllTimeRows(entries, new Set(['2025'])));
+    expect(buildAllTimeRows([], new Set())).toEqual({ rows: [], stickyIndices: [] });
+    expect(buildAllTimeRows(null, null)).toEqual({ rows: [], stickyIndices: [] });
+  });
+});
