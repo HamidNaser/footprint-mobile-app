@@ -1184,6 +1184,27 @@ describe('NewJournalScreen', () => {
     expect(fab.getFabVisible()).toBe(false);
   });
 
+  it('103 final review: changing tab shows the + button again, and My Journal keeps its offset', async () => {
+    const fab = require('../fabScroll');
+    fab.resetFab();
+    const { tree } = await renderNew();
+    const look = () => tree.root.findByType(JournalScreen).props.newLook;
+    const ev = (y) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    await act(async () => { look().onScroll(ev(300)); });
+    expect(fab.getFabVisible()).toBe(false);
+    await act(async () => { look().onTabChange('untold'); });
+    expect(look().tab).toBe('untold');
+    expect(fab.getFabVisible()).toBe(true);
+    await act(async () => { look().onTabChange('today'); });
+    expect(look().tab).toBe('today');
+    expect(fab.getFabVisible()).toBe(true);
+    // Measured from the kept 300: a small scroll up stays shown, a big one down hides.
+    await act(async () => { look().onScroll(ev(280)); });
+    expect(fab.getFabVisible()).toBe(true);
+    await act(async () => { look().onScroll(ev(400)); });
+    expect(fab.getFabVisible()).toBe(false);
+  });
+
   it('103 T011: the feed gets onScroll with a 16 ms throttle, and coming back to the screen resets the + button', async () => {
     const fab = require('../fabScroll');
     const { tree } = await renderNew();

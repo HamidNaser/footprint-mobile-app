@@ -138,12 +138,18 @@ export default function NewJournalScreen({ navigation, route }) {
     onJournalScroll(event);
   }, []);
   const onFocus = useCallback(() => { resetFab(lastOffset.current); }, []);
+  // A tab change is not a focus, and the Untold list does not feed `fabScroll`: show the + again so
+  // it is never left hidden by a scroll on the other tab. My Journal's offset is kept.
+  const onTabChange = useCallback((id) => {
+    setTab(id);
+    resetFab(lastOffset.current);
+  }, []);
 
   const newLook = useMemo(() => ({
     tab,
     onScroll,
     onFocus,
-    onTabChange: setTab,
+    onTabChange,
     // 102 T015: the period, reported up by JournalScreen (a setter: stable).
     onPeriodChange: setPeriod,
     // 102 T016: the Untold calendar index, read from `UntoldIndexContext`.
@@ -160,7 +166,7 @@ export default function NewJournalScreen({ navigation, route }) {
     hideBackground: true,
     // 102 T013: the date bar above the tabs, on both tabs, with the long day and period arrows.
     datebarAbove: true,
-  }), [tab, onScroll, onFocus]);
+  }), [tab, onScroll, onFocus, onTabChange]);
 
   return (
     <UntoldBacklogContext.Provider value={untoldBacklog}>
