@@ -894,6 +894,17 @@ const JournalEntryCardBody = ({
     onReact?.(entry.id, reactionKey);
   }, [entry.id, onHeart, onReact]);
 
+  // 102 T020 (FR-017, US4): the premium footer -- today's summary and buttons in the cover's
+  // colours, with the outlined Gallery icon only when the memory has photos or video. It opens
+  // the same Gallery route the filled circle opens today.
+  const openGallery = useCallback(() => onGalleryPress?.(entryRef.current), [onGalleryPress]);
+  const premiumQuiet = premium ? (premium.colours.calendar?.quiet ?? premium.colours.panel.text) : null;
+  const journalFooter = useMemo(() => (premium ? {
+    text: premium.colours.panel.text,
+    quiet: premiumQuiet,
+    ...(hasMedia ? { onOpenGallery: openGallery } : null),
+  } : null), [premium, premiumQuiet, hasMedia, openGallery]);
+
   const handleAddResponse = useCallback((text) => {
     onAddResponse?.(entry.id, text);
   }, [entry.id, onAddResponse]);
@@ -1556,12 +1567,31 @@ const JournalEntryCardBody = ({
             {...(submitComment ? { onSubmitComment: submitComment } : null)}
             {...(handleCommentDeleted ? { onCommentDeleted: handleCommentDeleted } : null)}
             {...(panel ? { panelColours: panel } : null)}
+            {...(journalFooter ? { journalFooter } : null)}
           />
         </View>
       )}
 
-      {/* Footer with Gallery Button */}
-      {hasMedia && (
+      {/* 102 T020: on the premium card the Gallery is an outlined icon in the engagement row; a
+          card drawn without that row still offers it, on its own, at the bottom right. */}
+      {premium && !showEngagement && hasMedia && (
+        <View style={[styles.footer, inset]}>
+          <View style={styles.statsRow} />
+          <TouchableOpacity
+            testID="memory-open-gallery"
+            style={premiumStyles.iconButton}
+            onPress={openGallery}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Open gallery"
+          >
+            <Ionicons name="images-outline" size={20} color={premiumQuiet} />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Footer with Gallery Button (not on the premium card, 102 T020) */}
+      {hasMedia && !premium && (
         <View style={newLook ? [styles.footer, newStyles.footer] : [styles.footer, inset]}>
           <View style={styles.statsRow} />
           

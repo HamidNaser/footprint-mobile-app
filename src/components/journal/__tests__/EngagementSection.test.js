@@ -651,3 +651,137 @@ describe('the New engagement row (086 FR-039, FR-044)', () => {
     expect(heart.props.accessibilityLabel).toBeUndefined();
   });
 });
+
+/**
+ * 102 T020 (FR-017, FR-021; US4 scenarios 1, 2, 4): `journalFooter={ text, quiet, onOpenGallery? }`,
+ * given only by the New Journal's premium card. Today's arrangement -- the summary on the left
+ * (emojis and total, comment count, the arrow only with counts), the heart and comment on the
+ * right -- with an outlined Gallery icon first on the right when `onOpenGallery` is given, the
+ * cover's colours, named buttons that reach 44, and no pictures of people while collapsed.
+ */
+describe('the premium Journal footer (102 T020)', () => {
+  const FOOT = { text: '#222222', quiet: '#555555' };
+  const flatStyle = (style) => {
+    if (!style) return {};
+    if (Array.isArray(style)) return style.reduce((acc, s) => ({ ...acc, ...flatStyle(s) }), {});
+    return style;
+  };
+  const reach = (n) => {
+    const st = flatStyle(n.props.style);
+    const slop = n.props.hitSlop || {};
+    return {
+      w: (st.minWidth || st.width || 0) + (slop.left || 0) + (slop.right || 0),
+      h: (st.minHeight || st.height || 0) + (slop.top || 0) + (slop.bottom || 0),
+    };
+  };
+  const named = (tree, label) => tree.root.findAll(
+    (n) => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function' && typeof n.type !== 'string',
+  )[0];
+  const REACTIONS = { heart: [{ id: 'a', name: 'A', avatarUrl: 'https://x/a.jpg' }, { id: 'b', name: 'B' }] };
+  const collapsed = (props) => mount({ isExpanded: false, journalFooter: FOOT, ...props });
+
+  it('shows an outlined Gallery icon, spoken "Open gallery", that opens the Gallery', async () => {
+    const onOpenGallery = jest.fn();
+    const tree = await collapsed({ journalFooter: { ...FOOT, onOpenGallery } });
+    const gallery = named(tree, 'Open gallery');
+    expect(gallery).toBeDefined();
+    expect(gallery.props.accessibilityRole).toBe('button');
+    expect(iconsIn(gallery, 'images-outline')).toHaveLength(1);
+    expect(iconsIn(gallery, 'images-outline')[0].props.color).toBe(FOOT.quiet);
+    await act(async () => { gallery.props.onPress(); });
+    expect(onOpenGallery).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no Gallery icon without onOpenGallery', async () => {
+    const tree = await collapsed();
+    expect(named(tree, 'Open gallery')).toBeUndefined();
+    expect(icons(tree, 'images-outline')).toHaveLength(0);
+  });
+
+  it('puts the Gallery icon first on the right, then the heart and the comment button', async () => {
+    const tree = await collapsed({ journalFooter: { ...FOOT, onOpenGallery: jest.fn() } });
+    const order = tree.root
+      .findAll((n) => typeof n.props.accessibilityLabel === 'string' && typeof n.props.onPress === 'function' && typeof n.type !== 'string')
+      .map((n) => n.props.accessibilityLabel)
+      // The composite TouchableOpacity and its inner Animated view both carry the props.
+      .filter((label, i, all) => all[i - 1] !== label);
+    expect(order).toEqual(['Open gallery', 'Heart', 'Comments']);
+  });
+
+  it('the Gallery, heart and comment buttons reach 44', async () => {
+    const tree = await collapsed({ journalFooter: { ...FOOT, onOpenGallery: jest.fn() } });
+    ['Open gallery', 'Heart', 'Comments'].forEach((label) => {
+      const r = reach(named(tree, label));
+      expect(r.w).toBeGreaterThanOrEqual(44);
+      expect(r.h).toBeGreaterThanOrEqual(44);
+    });
+  });
+
+  it('the heart is named for removing it when I hearted the memory; long-press still opens the picker', async () => {
+    const tree = await collapsed({ reactions: REACTIONS, userReaction: 'heart' });
+    const heart = named(tree, 'Remove heart');
+    expect(heart).toBeDefined();
+    expect(typeof heart.props.onLongPress).toBe('function');
+  });
+
+  it('tapping the heart and the comment button do what they do today', async () => {
+    const onReact = jest.fn();
+    const onToggleExpand = jest.fn();
+    const tree = await mount({ isExpanded: false, journalFooter: FOOT, onReact, onToggleExpand });
+    await act(async () => { named(tree, 'Heart').props.onPress(); });
+    expect(onReact).toHaveBeenCalledWith('heart');
+    await act(async () => { named(tree, 'Comments').props.onPress(); });
+    expect(onToggleExpand).toHaveBeenCalledTimes(1);
+  });
+
+  it('on the left: the reaction total and the comment count in the cover\'s text colour, and the arrow', async () => {
+    const tree = await collapsed({ reactions: REACTIONS, commentsCount: 4 });
+    const count = (value) => tree.root.findAll((n) => n.type === 'Text' && [].concat(n.props.children).join('') === value)[0];
+    expect(flatStyle(count('2').props.style).color).toBe(FOOT.text);
+    expect(flatStyle(count('4').props.style).color).toBe(FOOT.text);
+    expect(icons(tree, 'chevron-down')).toHaveLength(1);
+    expect(icons(tree, 'chevron-down')[0].props.color).toBe(FOOT.quiet);
+  });
+
+  it('shows no arrow when there are no counts', async () => {
+    const tree = await collapsed();
+    expect(icons(tree, 'chevron-down')).toHaveLength(0);
+    expect(icons(tree, 'chevron-up')).toHaveLength(0);
+  });
+
+  it('collapsed, shows no pictures of people', async () => {
+    const Avatar = require('../../Avatar').default;
+    const tree = await collapsed({ reactions: REACTIONS, commentsCount: 2, responses: [otherComment] });
+    expect(tree.root.findAll((n) => n.type === Avatar || n.type === Avatar.type)).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.type === 'Image')).toHaveLength(0);
+  });
+
+  it('read-only: no heart or comment button, the Gallery icon stays', async () => {
+    const tree = await collapsed({ readOnly: true, journalFooter: { ...FOOT, onOpenGallery: jest.fn() } });
+    expect(named(tree, 'Open gallery')).toBeDefined();
+    expect(named(tree, 'Heart')).toBeUndefined();
+    expect(named(tree, 'Comments')).toBeUndefined();
+  });
+
+  it('expanded, offline: today\'s note, unchanged', async () => {
+    CommentsApi.getComments.mockClear();
+    const tree = await mount({ journalFooter: FOOT, entryId: 'entry-1', isOffline: true });
+    expect(CommentsApi.getComments).not.toHaveBeenCalled();
+    expect(allText(tree)).toContain('A connection is needed to show or change comments.');
+  });
+
+  it('expanded: comments keep their Reply, pencil and trash as today', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment, otherComment]);
+    const tree = await mount({ journalFooter: FOOT, entryId: 'entry-1', currentUserId: ME, isOwnMemory: true });
+    expect(row(tree, 'c1')).toBeDefined();
+    expect(tree.root.findAll((n) => n.props.testID === 'comment-edit-c1').length).toBeGreaterThan(0);
+    expect(tree.root.findAll((n) => n.props.testID === 'comment-delete-c2').length).toBeGreaterThan(0);
+    expect(findPressableByTextIn(row(tree, 'c2'), 'Reply')).toBeDefined();
+  });
+
+  it('without journalFooter the row is today\'s: no names on the heart and comment, no Gallery icon', async () => {
+    const tree = await mount({ reactions: REACTIONS, isExpanded: false });
+    expect(named(tree, 'Open gallery')).toBeUndefined();
+    expect(pressableAncestor(icons(tree, 'heart-outline')[0]).props.accessibilityLabel).toBeUndefined();
+  });
+});

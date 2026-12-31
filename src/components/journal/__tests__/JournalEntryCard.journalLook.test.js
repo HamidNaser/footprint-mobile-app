@@ -352,3 +352,105 @@ describe('102 T012: Dark, with two cover colours', () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// 102 T020 (FR-017; US4 scenarios 1-4): the footer on the premium card
+// ---------------------------------------------------------------------------
+
+describe('102 T020: the footer', () => {
+  const { EngagementSection } = require('../EngagementSection');
+  const PHOTOS = [{ type: 'photos', media: [{ id: 'p1', url: 'https://cdn/p1.jpg' }] }];
+  const VIDEO = [{ type: 'video', media: { id: 'v1', url: 'https://cdn/v1.mp4' } }];
+  const footerProps = () => EngagementSection.mock.calls.at(-1)[0];
+  const filledCircle = (tree) => tree.root.findAll(
+    (n) => n.type === 'Icon' && n.props.name === 'images-outline' && n.props.color !== undefined
+      && !/memory-open-gallery/.test(String(n.parent?.props?.testID || '')),
+  ).filter((icon) => {
+    let p = icon.parent;
+    while (p && p.props.testID !== 'memory-open-gallery') p = p.parent;
+    return !p;
+  });
+
+  beforeEach(() => EngagementSection.mockClear());
+
+  it.each([['photos', PHOTOS], ['a video', VIDEO]])(
+    'with %s: the footer has the Gallery icon, which opens today\'s Gallery for this memory',
+    async (_name, blocks) => {
+      const onGalleryPress = jest.fn();
+      const entry = entryWith({ contentBlocks: blocks });
+      await render({ entry, onGalleryPress, isVisible: false });
+      const { journalFooter } = footerProps();
+      expect(typeof journalFooter.onOpenGallery).toBe('function');
+      journalFooter.onOpenGallery();
+      expect(onGalleryPress).toHaveBeenCalledWith(entry);
+    },
+  );
+
+  it('with neither photos nor video: no Gallery icon', async () => {
+    await render({ onGalleryPress: jest.fn() });
+    expect(footerProps().journalFooter).toBeDefined();
+    expect(footerProps().journalFooter.onOpenGallery).toBeUndefined();
+  });
+
+  it('the filled Gallery circle is gone', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: PHOTOS }), onGalleryPress: jest.fn(), isVisible: false });
+    expect(filledCircle(tree).length).toBe(0);
+    expect(tree.root.findAll((n) => n.props.accessibilityLabel === 'Photos and videos')).toHaveLength(0);
+  });
+
+  it.each(['white', 'dark'])('the footer is drawn in the cover\'s colours (%s)', async (look) => {
+    const { colours } = lookFor(look);
+    await render({}, look);
+    expect(footerProps().journalFooter).toEqual(expect.objectContaining({
+      text: colours.panel.text,
+      quiet: colours.calendar.quiet,
+    }));
+  });
+
+  it('reactions, comments, read-only and offline are handed to the footer as today', async () => {
+    const reactions = { heart: [{ id: 'u2', name: 'Layla' }] };
+    await render({ entry: entryWith({ reactions, responsesCount: 3, readOnly: true }) });
+    const p = footerProps();
+    expect(p.reactions).toBe(reactions);
+    expect(p.userReaction).toBeFalsy();
+    expect(p.commentsCount).toBe(3);
+    expect(p.readOnly).toBe(true);
+    expect(p.entryId).toBe('server-1');
+    expect(p.isOwnMemory).toBe(true);
+    expect(typeof p.isOffline).toBe('boolean');
+  });
+
+  it('with the footer turned off, a memory with photos still gets the outlined Gallery icon', async () => {
+    const onGalleryPress = jest.fn();
+    const entry = entryWith({ contentBlocks: PHOTOS });
+    const tree = await render({ entry, onGalleryPress, showEngagement: false, isVisible: false });
+    const gallery = control(tree, 'memory-open-gallery');
+    expect(gallery === undefined).toBe(false);
+    expect(gallery.props.accessibilityLabel).toBe('Open gallery');
+    expect(gallery.findAll((n) => n.type === 'Icon').map((n) => n.props.name)).toEqual(['images-outline']);
+    await press(gallery);
+    expect(onGalleryPress).toHaveBeenCalledWith(entry);
+  });
+
+  it('a tapped photo opens the viewer on its own group only', async () => {
+    const onPhotoPress = jest.fn();
+    const first = [{ id: 'a1', url: 'https://cdn/a1.jpg' }];
+    const second = [{ id: 'b1', url: 'https://cdn/b1.jpg' }, { id: 'b2', url: 'https://cdn/b2.jpg' }];
+    const tree = await render({
+      entry: entryWith({ contentBlocks: [{ type: 'photos', media: first }, { type: 'photos', media: second }] }),
+      onPhotoPress,
+      isVisible: false,
+    });
+    const block = tree.root.findAll((n) => n.props.testID === 'memory-piece-block-1')[0];
+    const tile = block.findAll((n) => typeof n.props.onPress === 'function')[0];
+    await act(async () => { tile.props.onPress(); });
+    expect(onPhotoPress).toHaveBeenCalledWith(second, 0);
+  });
+
+  it('without journalLook the footer is today\'s: no journalFooter, and the filled Gallery circle', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: PHOTOS }), onGalleryPress: jest.fn(), isVisible: false }, 'white', null);
+    expect(footerProps().journalFooter).toBeUndefined();
+    expect(filledCircle(tree).length).toBeGreaterThan(0);
+    expect(control(tree, 'memory-open-gallery') === undefined).toBe(true);
+  });
+});
