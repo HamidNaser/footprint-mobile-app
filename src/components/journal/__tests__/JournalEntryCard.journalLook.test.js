@@ -54,6 +54,7 @@ import { SHARE_LINES } from '../shareLabels';
 import { ShareState } from '../../../database/schema';
 import { timeOfDayFromWire } from '../../../utils/timeOfDay';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
+import { contrastRatio } from '../../../theme/journalLook';
 import { LookService } from '../../../services/LookService';
 import { renderLook, unmountAll } from '../../../theme/testing/lookKit';
 
@@ -1067,5 +1068,43 @@ describe('103 T009: right-to-left notes', () => {
     expect(s.writingDirection).toBeUndefined();
     expect(s.textAlign).toBeUndefined();
     expect(flat(readMoreControl(tree)).alignSelf).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 103 T015 (US5-2, FR-017): the person's own memory text colour is not overridden
+// ---------------------------------------------------------------------------
+
+describe('103 T015: the person\'s own memory text colour on the New Journal card', () => {
+  const NOTE_WORDS = 'Walk to the harbour';
+  const wordsStyle = (tree) => {
+    const t = tree.root.findAllByType(Text).find((n) => [].concat(n.props.children).includes(NOTE_WORDS));
+    return StyleSheet.flatten(t.props.style);
+  };
+  const withColour = (textColour) => LookService.getCachedLookSync.mockReturnValue({ ...NEVER_CHOSEN, textColour });
+  const draw = (look) => render({ entry: entryWith({ contentBlocks: [{ type: 'text', content: NOTE_WORDS }] }), isVisible: false }, look);
+
+  it('Light: exactly the colour the person chose', async () => {
+    withColour('#2255aa');
+    expect(wordsStyle(await draw('white')).color).toBe('#2255aa');
+  });
+
+  it('Dark: a chosen colour that already reads is exactly as chosen', async () => {
+    withColour('#ffcc00');
+    expect(wordsStyle(await draw('dark')).color).toBe('#ffcc00');
+  });
+
+  it('Dark: a chosen colour that does not read is lightened to 4.5:1 on the card, as today -- never replaced by the default', async () => {
+    withColour('#1a237e');
+    const { colours } = lookFor('dark');
+    const colour = wordsStyle(await draw('dark')).color;
+    expect(colour).not.toBe('#1a237e');
+    expect(colour).not.toBe(colours.panel.text);
+    expect(contrastRatio(colour, colours.panel.card[0])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each([[null, 'dark'], ['#333333', 'white']])('with %s chosen (the automatic colour) on %s the card\'s own text colour is used', async (chosen, look) => {
+    withColour(chosen);
+    expect(wordsStyle(await draw(look)).color).toBe(lookFor(look).colours.panel.text);
   });
 });
