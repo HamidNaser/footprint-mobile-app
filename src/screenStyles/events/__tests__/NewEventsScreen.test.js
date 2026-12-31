@@ -133,13 +133,13 @@ describe('NewEventsScreen: frame', () => {
     expect(mockNav.navigate).toHaveBeenCalledWith('Profile');
   });
 
-  it('"Events" is the fixed script blue in White and Dark', async () => {
+  it('"Events" is in the fixed text colour in White and Dark', async () => {
     for (const look of ['white', 'dark']) {
       mockLook = look;
       await mount();
       const title = hosts(tree, 'new-header-title')[0];
       const style = [].concat(title.props.style).reduce((a, s) => ({ ...a, ...s }), {});
-      expect(style.color).toBe(look === 'white' ? '#4361ee' : '#8da2f7');
+      expect(style.color).toBe(look === 'white' ? '#302b25' : '#f4efe7');
       expect(style.fontFamily).toBe('DancingScript');
       act(() => tree.unmount());
       tree = null;

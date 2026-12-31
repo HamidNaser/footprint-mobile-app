@@ -164,7 +164,7 @@ describe('the New Timeline screen', () => {
     expect(last().palette).toBe(newTimelinePalette('white', FALLBACK_COVER_COLOUR));
   });
 
-  it('a cover change recolours the page and the heading, keeping the provider (no remount)', async () => {
+  it('a cover change keeps the page and heading colours (fixed since 103 T002) and the provider (no remount)', async () => {
     await draw(<timeline.Screen navigation={{}} route={{ name: 'Timeline' }} />);
     const providerBefore = tree.root.findByType(TimelineVariantProvider).instance;
     expect(last().palette).toBe(newTimelinePalette('white', COVER_A));
@@ -173,7 +173,7 @@ describe('the New Timeline screen', () => {
     await act(async () => { coverListeners.forEach((fn) => fn()); });
     expect(last().palette).toBe(newTimelinePalette('white', COVER_B));
     expect(last().palette.timelinePage).toBe(screenStyleColours('white', COVER_B).page);
-    expect(last().palette.timelinePage).not.toBe(screenStyleColours('white', COVER_A).page);
+    expect(last().palette.timelinePage).toBe(screenStyleColours('white', COVER_A).page);
     expect(flat(last().heading).color).toBe(screenStyleColours('white', COVER_B).te.text);
     expect(tree.root.findByType(TimelineVariantProvider).instance).toBe(providerBefore);
   });

@@ -103,8 +103,8 @@ describe.each(['white', 'dark'])('tree lines (%s)', (look) => {
     return { svg: svgs[0].props, line };
   };
 
-  it('the connector colour is c 55% mixed with white in both looks (FR-020)', () => {
-    expect(panel().connector).toBe(screenStyleColours('white', mockCover).panel.connector);
+  it('the connector colour is the fixed connector colour of each look (103 T002)', () => {
+    expect(panel().connector).toBe(look === 'dark' ? '#4a5666' : '#cfc4b6');
   });
 
   it('trunk: 14 long, 2 wide, at left 35, an upright dashed line', () => {

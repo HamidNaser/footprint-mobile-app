@@ -86,6 +86,7 @@ import {
   renderLook, unmountAll, scan, unreadable, whiteLeft, parseColour, contrast, norm,
 } from '../../../theme/testing/lookKit';
 import { palettes } from '../../../theme/palettes';
+import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { relativeLuminance } from '../../../theme/journalLook';
 import { newTimelinePalette, NEW_TIMELINE_FACE_INITIALS, NEW_TIMELINE_UNCHANGED } from '../../../theme/newTimelinePalette';
 import { classicTimelineDarkBlue } from '../../../theme/testing/timelineDarkBlue';
@@ -233,6 +234,8 @@ function lightOnDark(found, cover) {
   const faceFill = norm(NEW_TIMELINE_FACE_INITIALS.middle);
   const light = found.fills
     .filter((f) => norm(f.colour) !== faceFill)
+    // 103 T002: Dark's accent is a light fill by design (buttons, the chosen mark), not a card.
+    .filter((f) => norm(f.colour) !== norm(screenStyleColours('dark', cover).te.filledPill))
     .filter((f) => relativeLuminance({ r: f.rgb[0], g: f.rgb[1], b: f.rgb[2] }) > Math.max(0.15, cardLum * 2))
     .map((f) => `fill ${f.colour}`);
   return [...whiteLeft(found), ...light];

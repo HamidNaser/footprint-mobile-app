@@ -93,7 +93,8 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
     expect(flat(byId(plain, 'underline-tabs')[0].props.style).borderBottomColor).toBe(c().line);
     const pale = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} paleLine />);
     expect(flat(byId(pale, 'underline-tabs')[0].props.style).borderBottomColor).toBe(c().tabLine);
-    if (look === 'white') expect(c().tabLine).not.toBe(c().line);
+    // 103 T002: both are the fixed border colour now.
+    expect(c().tabLine).toBe(c().line);
   });
 
   it('draws equal-width tabs with 13px text, padding 7, no box, and a 1px line rule under the row', () => {

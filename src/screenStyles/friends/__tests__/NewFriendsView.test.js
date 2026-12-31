@@ -415,6 +415,8 @@ describe.each(['white', 'dark'])('New Friends colours (%s)', (look) => {
         await mount();
         const check = () => fillsOf(tree.root)
           .filter((c) => /^#[0-9a-f]{6}$/i.test(c))
+          // 103 T002: Dark's accent is a light fill by design (buttons, the chosen mark), not a card.
+          .filter((c) => c.toLowerCase() !== colours.panel.strong.toLowerCase())
           .forEach((c) => expect(luminance(c)).toBeLessThan(LIGHT));
         check();
         await chooseTab(tree, 'tree');

@@ -213,8 +213,10 @@ describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
         const branch = mount(<NewBranch model={BRANCH_MODEL} />);
         const fills = [s.relative, s.invite, s.requests, branch].flatMap(fillsOf)
           .filter((c) => /^#[0-9a-f]{6}$/i.test(c))
-          // Connecting lines and dots are `c` 55% mixed with WHITE on Dark too (common.md 13): thin lines, not a card or field.
-          .filter((c) => c !== colours.panel.connector);
+          // Connecting lines and dots are the fixed connector colour on Dark: thin lines, not a card or field.
+          .filter((c) => c !== colours.panel.connector)
+          // 103 T002: Dark's accent is a light fill by design (the strong buttons), not a card or field.
+          .filter((c) => c.toLowerCase() !== colours.panel.strong.toLowerCase());
         expect(fills.length).toBeGreaterThan(5);
         fills.forEach((c) => expect({ c, light: luminance(c) > LIGHT }).toEqual({ c, light: false }));
         expect(luminance(palette.surface)).toBeLessThanOrEqual(LIGHT);

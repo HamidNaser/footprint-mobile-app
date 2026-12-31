@@ -133,11 +133,11 @@ describe('102 T008: the quiet header', () => {
     expect(ids(mount({ syncStatus: undefined }), 'new-journal-header-below')).toHaveLength(0);
   });
 
-  it('draws the title in the text colour, not the fixed blue', () => {
+  it('draws the title in the text colour (103 T002: the header title is now the text colour too)', () => {
     const tree = mount();
     const style = StyleSheet.flatten(ids(tree, 'new-header-title')[0].props.style);
     const colours = screenStyleColours('white', '#0066ad');
     expect(style.color).toBe(colours.panel.text);
-    expect(style.color).not.toBe(colours.header.title);
+    expect(style.color).toBe(colours.header.title);
   });
 });

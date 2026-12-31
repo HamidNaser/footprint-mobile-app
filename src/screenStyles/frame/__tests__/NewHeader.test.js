@@ -64,9 +64,10 @@ beforeEach(() => {
 describe.each(['white', 'dark'])('NewHeader (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
 
-  it('draws the title in the fixed blue script, 34px with line height 30, whatever the cover', () => {
+  // 103 T002: the title is in the fixed text colour of the look, whatever the cover.
+  it('draws the title in the fixed text colour script, 34px with line height 30, whatever the cover', () => {
     const blue = screenStyleColours(look, '#0066ad').header.title;
-    expect(blue).toBe(look === 'dark' ? '#8da2f7' : '#4361ee');
+    expect(blue).toBe(look === 'dark' ? '#f4efe7' : '#302b25');
     ['#0066ad', '#5a3a26'].forEach((cover) => {
       mockCover = cover;
       const tree = mount(<NewHeader title="Family" />);
