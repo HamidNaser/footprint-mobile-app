@@ -12,12 +12,10 @@ import { screenStyleColours } from '../../../theme/screenStyleColours';
 import StarButton from '../../../components/StarButton';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 const { FriendEntry } = require('../FriendEntry');
 const friendIcons = require('../icons');
@@ -40,7 +38,7 @@ const makeStarFor = (starred, toggle) => jest.fn((userId, name, style, glyphStyl
 
 describe.each(['white', 'dark'])('FriendEntry (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const panel = () => screenStyleColours(look, mockCover).panel;
+  const panel = () => screenStyleColours(look).panel;
 
   it('list: 32px circle with initials, the name, no location line', () => {
     const t = mount(<FriendEntry friend={PRIYA} />);

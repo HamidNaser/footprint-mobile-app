@@ -9,8 +9,7 @@
  *   section; every "Use this style" is off while the pick equals what is in use, or while saving.
  * - A saved `new` for a screen this app has no New version of is not offered.
  * - Saving Home sends `{ home: 'new' }` only and leaves every other choice as it was.
- * - Refresh on focus keeps using `fetchPlacesStyle`; the cover colour is refreshed on focus only
- *   once a New is registered.
+ * - Refresh on focus keeps using `fetchPlacesStyle`; no cover colour is loaded (103).
  *
  * The real `ScreenStylesService` is used (as in ScreenStylesScreen.test.js), with the network,
  * storage and current-user lookups below it mocked, so "sends `{home:'new'}` only" is checked at
@@ -100,7 +99,6 @@ import { StyleSheet, Text } from 'react-native';
 
 import ScreenStylesScreen from '../ScreenStylesScreen';
 import { ScreenStylesService } from '../../services/ScreenStylesService';
-import { CoverColourService } from '../../services/CoverColourService';
 import { registerNewScreenForTests, resetNewScreensForTests, SCREEN_IDS } from '../../screenStyles/registry';
 import { LookProvider } from '../../theme/LookProvider';
 import { palettes } from '../../theme/palettes';
@@ -170,7 +168,6 @@ beforeEach(async () => {
   mockGetAppearance.mockReset();
   mockUpdateScreenStyles.mockReset();
   mockUpdateScreenStyle.mockReset();
-  CoverColourService.refresh.mockClear();
   mockGetAppearance.mockResolvedValue(appearance());
   mockUpdateScreenStyles.mockImplementation(async (style) => ({ placesStyle: style }));
   mockUpdateScreenStyle.mockImplementation(async (changes) => appearance(changes));
@@ -205,11 +202,10 @@ describe('nothing registered: the screen as today (SC-001, US1 acceptance 1)', (
     expect(any(tree, 'screen-styles-home-use')).toBeUndefined();
   });
 
-  it('refreshes with fetchPlacesStyle on focus and leaves the cover colour alone', async () => {
+  it('refreshes with fetchPlacesStyle on focus', async () => {
     const fetch = jest.spyOn(ScreenStylesService, 'fetchPlacesStyle');
     await render();
     expect(fetch).toHaveBeenCalledWith('u-owner');
-    expect(CoverColourService.refresh).not.toHaveBeenCalled();
     fetch.mockRestore();
   });
 });
@@ -257,12 +253,11 @@ describe('with New screens registered: sections and order (FR-002)', () => {
     expect(styleOf(host(tree, 'screen-styles-use')).minHeight).toBeGreaterThanOrEqual(44);
   });
 
-  it('refreshes with fetchPlacesStyle and the cover colour on focus', async () => {
+  it('refreshes with fetchPlacesStyle on focus (no cover is loaded, 103)', async () => {
     register('home');
     const fetch = jest.spyOn(ScreenStylesService, 'fetchPlacesStyle');
     await render();
     expect(fetch).toHaveBeenCalledWith('u-owner');
-    expect(CoverColourService.refresh).toHaveBeenCalledWith('u-owner');
     fetch.mockRestore();
   });
 });
@@ -369,14 +364,10 @@ describe('both looks', () => {
 
 // ---- 084 T019: the look, once a New screen is registered (FR-010, SC-004; brief "Screen styles picker")
 
-const COVER = '#5a3a26';
 const textNode = (tree, words) => tree.root.findAll((n) => n.type === Text && textOf(n) === words)[0];
 const hosts = (tree, predicate) => tree.root.findAll((n) => typeof n.type === 'string' && predicate(n));
 
 describe('T019: the restyled picker, only once a New is registered', () => {
-  beforeEach(() => { CoverColourService.getCachedColour.mockReturnValue(COVER); });
-  afterEach(() => { CoverColourService.getCachedColour.mockReturnValue(null); });
-
   it('draws the frame header: back and "Screen styles", no calendar, bell or picture', async () => {
     register('home');
     const navigation = { goBack: jest.fn(), navigate: jest.fn() };
@@ -477,9 +468,7 @@ describe('T019: the restyled picker, only once a New is registered', () => {
 
 describe('T019: nothing registered keeps today\'s look (SC-001, R9)', () => {
   it('draws no frame header, keeps today\'s back button, rows and footer', async () => {
-    CoverColourService.getCachedColour.mockReturnValue(COVER);
     const tree = await render();
-    CoverColourService.getCachedColour.mockReturnValue(null);
     expect(host(tree, 'new-header')).toBeUndefined();
     expect(host(tree, 'screen-styles-back')).toBeDefined();
     const k = screenStyleColours('white');

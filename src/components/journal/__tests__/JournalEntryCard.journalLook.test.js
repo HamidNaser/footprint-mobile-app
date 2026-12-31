@@ -84,7 +84,7 @@ const entryWith = (overrides = {}) => ({
 });
 
 const lookFor = (look = 'white', cover = COVER) => {
-  const colours = screenStyleColours(look, cover);
+  const colours = screenStyleColours(look);
   return { colours, kindColours: colours.kinds };
 };
 

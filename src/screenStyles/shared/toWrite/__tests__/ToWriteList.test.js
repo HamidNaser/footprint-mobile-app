@@ -10,12 +10,10 @@
  * and notices; the seal credits link; no connecting lines; FR-042's sizes; White and Dark.
  */
 let mockLook = 'white';
-let mockCover = '#0066ad';
 
 jest.mock('../../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../../api/StoryBacklogApi', () => ({ unskipStory: jest.fn(), getStoryBacklog: jest.fn() }));
 jest.mock('../../../../services/openMemoryToWrite', () => ({ openMemoryToWrite: jest.fn() }));
 jest.mock('../../../../components/media/DerivativeImage', () => () => null);
@@ -298,7 +296,7 @@ describe('ToWriteList: the tree', () => {
 
   it('draws no connecting lines', async () => {
     const { root } = await draw(makeBacklog());
-    const { connector } = screenStyleColours('white', mockCover).panel;
+    const { connector } = screenStyleColours('white').panel;
     const used = root.findAll((n) => typeof n.type !== 'string' && n.props.style)
       .map((n) => flat(n))
       .filter((s) => Object.values(s).includes(connector));
@@ -473,7 +471,7 @@ describe('ToWriteList: seal credits (research R7)', () => {
 });
 
 describe('ToWriteList: look (FR-042)', () => {
-  const colours = () => screenStyleColours(mockLook, mockCover);
+  const colours = () => screenStyleColours(mockLook);
 
   it('cards: 1px line, 11px corners, card gradient, 5px apart; open: 1.5px strong edge, no fill', async () => {
     const { root } = await draw(makeBacklog());

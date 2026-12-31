@@ -14,7 +14,6 @@ let mockLook = 'white';
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('@expo/vector-icons', () => {
   const Ionicons = () => null;
   return { Ionicons };
@@ -33,8 +32,7 @@ const { EVENT_TEMPLATES } = require('../../../data/eventsData');
 const { NewEventCard } = require('../NewEventCard');
 const { Gradient } = require('../../frame/Gradient');
 
-const COVER = '#0066ad';
-const te = () => screenStyleColours(mockLook, COVER).te;
+const te = () => screenStyleColours(mockLook).te;
 
 const mount = (el) => { let t; act(() => { t = renderer.create(el); }); return t; };
 const styleOf = (node) => StyleSheet.flatten(node.props.style) || {};

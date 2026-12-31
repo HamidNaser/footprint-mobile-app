@@ -799,7 +799,7 @@ const JournalEntryCardBody = ({
   // The frame colours, given by `NewLookCard` only (never by a screen).
   frame,
   // 102 T011 (FR-013, FR-014, FR-015, FR-019; research R2): the New Journal's premium card,
-  // `{ colours, kindColours }` -- `colours` is `screenStyleColours(look, cover)`. It gives the card
+  // `{ colours, kindColours }` -- `colours` is `screenStyleColours(look)`. It gives the card
   // the memory-date header, the owner/other rules, a solid surface with no gradient and the
   // premium number markers. Given only by the New Journal; absent, today's card exactly.
   journalLook,

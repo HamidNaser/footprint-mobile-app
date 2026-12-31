@@ -235,7 +235,6 @@ describe('084: navigators hold New screens and their pages', () => {
     });
   });
   describe('T015: the add button follows the chosen style', () => {
-    const COVER = '#5a3a26';
     let listeners;
     const SimpleFABType = () => require('../../components/journal/FloatingActionButton').SimpleFAB;
     const wrapperFor = (inner) => tree.root.find(byName(`withCaptureFab(${inner})`));
@@ -246,8 +245,6 @@ describe('084: navigators hold New screens and their pages', () => {
     beforeEach(() => {
       listeners = new Set();
       ScreenStylesService.addListener.mockImplementation((cb) => { listeners.add(cb); return () => listeners.delete(cb); });
-      const { CoverColourService } = require('../../services/CoverColourService');
-      CoverColourService.getCachedColour.mockImplementation((owner) => (owner === 'u-1' ? COVER : null));
       ['home', 'journal', 'family', 'friends', 'timeline'].forEach((id) => register(id, {
         Screen: standIn(React, `New-${id}`), Preview: () => null,
         ...(['home', 'family', 'friends'].includes(id) ? { routes: [{ name: `Page-${id}`, component: standIn(React, `Page-${id}`) }] } : {}),
@@ -267,7 +264,7 @@ describe('084: navigators hold New screens and their pages', () => {
       }
       expect(counts).toEqual([['Home', 0], ['Journal', 1], ['Family', 0], ['Friends', 0], ['Places', 0], ['Timeline', 0]]);
       const { screenStyleColours } = require('../../theme/screenStyleColours');
-      const strong = screenStyleColours('white', COVER).panel.strong;
+      const strong = screenStyleColours('white').panel.strong;
       expect(fabColour('JournalScreen')).toBe(strong);
     });
 

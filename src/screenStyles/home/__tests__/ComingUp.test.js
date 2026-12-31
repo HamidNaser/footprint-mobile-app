@@ -18,7 +18,6 @@ jest.mock('../../../theme/LookProvider', () => {
     PaletteOverride: ({ children }) => ReactLib.createElement(ReactLib.Fragment, null, children),
   };
 });
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 const mockNav = { navigate: jest.fn() };
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav }));
 

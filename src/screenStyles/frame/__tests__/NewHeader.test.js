@@ -4,13 +4,11 @@ import React from 'react';
 import { Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
-import { CoverColourService } from '../../../services/CoverColourService';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 
 const mockNavigate = jest.fn();
 let mockUser = { id: 'u-1', name: 'Reem Naser', avatarUrl: 'https://img.example/me.png' };
 let mockLook = 'white';
-let mockCover = '#0066ad';
 let mockFamily = 'DancingScript';
 const mockFocusCallbacks = [];
 
@@ -24,7 +22,6 @@ jest.mock('react-native-safe-area-context', () => {
 });
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('@expo/vector-icons', () => {
   const { Text } = require('react-native');
   return { Ionicons: ({ name }) => <Text style={{ color: '#000' }}>{name}</Text> };
@@ -55,10 +52,8 @@ const touch = (node) => {
 beforeEach(() => {
   mockNavigate.mockClear();
   mockLook = 'white';
-  mockCover = '#0066ad';
   mockFamily = 'DancingScript';
   mockFocusCallbacks.length = 0;
-  CoverColourService.refresh.mockClear();
 });
 
 describe.each(['white', 'dark'])('NewHeader (%s)', (look) => {
@@ -66,10 +61,9 @@ describe.each(['white', 'dark'])('NewHeader (%s)', (look) => {
 
   // 103 T002: the title is in the fixed text colour of the look, whatever the cover.
   it('draws the title in the fixed text colour script, 34px with line height 30, whatever the cover', () => {
-    const blue = screenStyleColours(look, '#0066ad').header.title;
+    const blue = screenStyleColours(look).header.title;
     expect(blue).toBe(look === 'dark' ? '#f4efe7' : '#302b25');
     ['#0066ad', '#5a3a26'].forEach((cover) => {
-      mockCover = cover;
       const tree = mount(<NewHeader title="Family" />);
       const style = flat(tree.root.findByProps({ testID: 'new-header-title' }).props.style);
       expect(style).toMatchObject({ fontSize: 34, lineHeight: 30, color: blue, fontFamily: 'DancingScript' });
@@ -105,7 +99,7 @@ describe.each(['white', 'dark'])('NewHeader (%s)', (look) => {
 
   it('draws the calendar and the bell in the colours of the brief', () => {
     const tree = mount(<NewHeader title="Journal" />);
-    const header = screenStyleColours(look, '#0066ad').header;
+    const header = screenStyleColours(look).header;
     expect(header.calendar).toMatchObject({
       edge: '#d9d9de', top: '#ff4d5e', rings: '#5b3b8c', star: '#ffb300',
     });
@@ -179,37 +173,29 @@ describe.each(['white', 'dark'])('NewPage (%s)', (look) => {
   it('is tinted with the page colour and keeps the top safe area', () => {
     const tree = mount(<NewPage testID="page"><Text style={{ color: '#000' }}>x</Text></NewPage>);
     const page = tree.root.findAll((n) => n.props.testID === 'page' && n.props.style)[0];
-    expect(flat(page.props.style).backgroundColor).toBe(screenStyleColours(look, '#0066ad').page);
+    expect(flat(page.props.style).backgroundColor).toBe(screenStyleColours(look).page);
     expect(page.props.edges).toEqual(['top']);
   });
 
   it('preview has the tint, no safe area, no focus hook and makes no request', () => {
     const tree = mount(<NewPage preview testID="page"><Text style={{ color: '#000' }}>x</Text></NewPage>);
     const page = tree.root.findAll((n) => n.props.testID === 'page' && n.props.style)[0];
-    expect(flat(page.props.style).backgroundColor).toBe(screenStyleColours(look, '#0066ad').page);
+    expect(flat(page.props.style).backgroundColor).toBe(screenStyleColours(look).page);
     expect(page.props.edges).toBeUndefined();
     expect(mockFocusCallbacks).toHaveLength(0);
-    expect(CoverColourService.refresh).not.toHaveBeenCalled();
   });
 });
 
-describe('NewPage refresh', () => {
-  it('refreshes the signed-in account\'s cover colour when focused', () => {
+describe('NewPage loads no cover (103 T004)', () => {
+  it('registers no focus effect, signed in or not: nothing to refresh on focus', () => {
     mount(<NewPage><Text style={{ color: '#000' }}>x</Text></NewPage>);
-    expect(CoverColourService.refresh).not.toHaveBeenCalled();
-    mockFocusCallbacks[mockFocusCallbacks.length - 1]();
-    expect(CoverColourService.refresh).toHaveBeenCalledWith('u-1');
-  });
-
-  it('asks for nothing when nobody is signed in', () => {
     mockUser = null;
     try {
       mount(<NewPage><Text style={{ color: '#000' }}>x</Text></NewPage>);
-      mockFocusCallbacks[mockFocusCallbacks.length - 1]();
-      expect(CoverColourService.refresh).not.toHaveBeenCalled();
     } finally {
       mockUser = { id: 'u-1', name: 'Reem Naser', avatarUrl: 'https://img.example/me.png' };
     }
+    expect(mockFocusCallbacks).toHaveLength(0);
   });
 });
 
@@ -225,7 +211,7 @@ describe('102 T007: titleColour', () => {
     mockLook = look;
     const tree = mount(<NewHeader title="Family" />);
     const style = flat(tree.root.findByProps({ testID: 'new-header-title' }).props.style);
-    expect(style.color).toBe(screenStyleColours(look, '#0066ad').header.title);
+    expect(style.color).toBe(screenStyleColours(look).header.title);
   });
 });
 

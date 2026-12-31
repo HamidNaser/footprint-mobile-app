@@ -28,7 +28,6 @@ jest.mock('../../../theme/fonts', () => ({
   isFontAvailable: jest.fn(() => true),
   useFontsReady: () => 0,
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';

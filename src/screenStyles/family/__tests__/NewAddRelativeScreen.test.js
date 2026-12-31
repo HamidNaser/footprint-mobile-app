@@ -7,7 +7,6 @@ let mockLook = 'white';
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../services/busyRegistry', () => ({ useBusyWhile: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
@@ -15,7 +14,6 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children) };
 });
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }), useFocusEffect: jest.fn() }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('../../../context/AuthContext', () => ({ useAuth: jest.fn() }));

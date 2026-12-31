@@ -71,7 +71,6 @@ jest.mock('../../../services/LookService', () => {
   return { LookService: svc, default: svc };
 });
 jest.mock('../../../theme/fonts', () => ({ isFontAvailable: jest.fn(() => true), useFontsReady: () => 0 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../sync/NetworkMonitor', () => ({
   NetworkMonitor: { isOnline: () => true, addListener: () => () => {} },
 }));

@@ -18,7 +18,6 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: 'white', palette: require('../../../theme/palettes').palettes.white }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 // T015: the slide-out tests draw Choose people inside; its reads never answer here.
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ accessToken: 'tok' }) }));
 jest.mock('../../../services/HomeService', () => ({ getConnections: () => new Promise(() => {}) }));

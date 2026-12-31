@@ -149,9 +149,7 @@ jest.mock('../../../hooks/useJournalRealtime', () => ({
 }));
 
 // 090 T005: the frame's own parts, mounted for real by the wrapper cases.
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 // T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
 // 102 T024: the window width, so a case can draw the narrow (320 wide) phone. Everything else
@@ -840,7 +838,7 @@ describe('102 T012: entry cards on Dark, with two cover colours', () => {
   const { scan, unreadable, whiteLeft, renderLook, unmountAll } = require('../../../theme/testing/lookKit');
 
   async function renderDark(cover) {
-    const colours = screenStyleColours('dark', cover);
+    const colours = screenStyleColours('dark');
     const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
     let tree;
     await act(async () => {

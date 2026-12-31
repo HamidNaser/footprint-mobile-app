@@ -5,7 +5,6 @@
 jest.mock('../../../../theme/LookProvider', () => ({
   useLook: () => ({ look: 'white', palette: require('../../../../theme/palettes').palettes.white }),
 }));
-jest.mock('../../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../../api/StoryBacklogApi', () => ({ unskipStory: jest.fn(), getStoryBacklog: jest.fn() }));
 jest.mock('../../../../services/openMemoryToWrite', () => ({ openMemoryToWrite: jest.fn() }));
 jest.mock('../../../../components/media/DerivativeImage', () => () => null);

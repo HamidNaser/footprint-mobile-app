@@ -4,7 +4,7 @@
 // alone and the count chip under it) and the card column (`Card tone="te"`: 11 corners, 1.5
 // border; chosen = selected card, chosen edge, filled pill and chip). Columns 12 | 46 | rest, gap 4,
 // flex widths. `CountChip` shows a small line picture and the number, and nothing for 0 or null.
-// Colours only from the frame (`screenStyleColours(look, cover).te`), White and Dark.
+// Colours only from the frame (`screenStyleColours(look).te`), White and Dark.
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
@@ -14,12 +14,10 @@ import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { contrastRatio } from '../../../theme/journalLook';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 const { RailRow } = require('../RailRow');
 const { CountChip } = require('../CountChip');

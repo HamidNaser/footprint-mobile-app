@@ -12,7 +12,6 @@ let mockLook = 'white';
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 20, left: 0, right: 0 }),
 }));
@@ -28,8 +27,7 @@ const { NewEventCard } = require('../NewEventCard');
 const { palettes } = require('../../../theme/palettes');
 const { NEW_EVENTS_EMPTY } = require('../newEventsWording');
 
-const COVER = '#0066ad';
-const strong = () => screenStyleColours(mockLook, COVER).panel.strong;
+const strong = () => screenStyleColours(mockLook).panel.strong;
 const mount = (props) => {
   let t;
   act(() => {

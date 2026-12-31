@@ -7,7 +7,6 @@
 jest.setTimeout(30000);
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 let mockNav;
 
 jest.mock('react-native-safe-area-context', () => {
@@ -29,9 +28,7 @@ jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, use
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Hana' } }) }));
 jest.mock('../../../hooks/useEvents', () => ({ useEvents: jest.fn() }));
@@ -206,7 +203,7 @@ describe('NewEventsScreen: heading row', () => {
       await mount();
       const button = tree.root.findByType(RoundIconButton);
       const icon = button.findByType(CalendarPlusIcon);
-      const { panel } = screenStyleColours(look, mockCover);
+      const { panel } = screenStyleColours(look);
       const expected = look === 'dark' ? panel.text : panel.strong;
       expect(icon.props.color).toBe(expected);
       const svg = icon.findByType(Svg);

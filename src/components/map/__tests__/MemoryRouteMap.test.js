@@ -725,7 +725,7 @@ describe('its web sibling', () => {
  * colours the card's number markers wear; a dark map style in Dark. The web sibling is unchanged.
  */
 describe('the premium map (102 T019)', () => {
-  // The New look's kind colours, as `screenStyleColours(look, cover).kinds` gives them.
+  // The New look's kind colours, as `screenStyleColours(look).kinds` gives them.
   const { screenStyleColours } = require('../../../theme/screenStyleColours');
   const { NIGHT_MAP_STYLE } = require('../../../theme/nightMapStyle');
   const { memoryRouteMapSlotHeight } = require('../MemoryRouteMap');

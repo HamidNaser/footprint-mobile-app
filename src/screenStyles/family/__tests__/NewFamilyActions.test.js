@@ -7,7 +7,6 @@
 jest.setTimeout(30000);
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 let mockNav;
 // A focus model like React Navigation's: effects run on focus, their clean-up on blur.
 const mockFocus = { focused: true, subs: new Set() };
@@ -45,7 +44,6 @@ jest.mock('@react-navigation/native', () => ({
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn(), clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
@@ -61,9 +59,6 @@ jest.mock('../../../services/RequestsService', () => ({
   block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn(), proposeRelationship: jest.fn(), withdrawProposal: jest.fn(),
 }));
 jest.mock('../../../services/ProfileService', () => ({ deleteFamilyLink: jest.fn() }));
-jest.mock('../../../services/CoverColourService', () => ({
-  CoverColourService: { refresh: jest.fn() }, default: { refresh: jest.fn() }, COVER_COLOUR_CACHE_KEY: 'k',
-}));
 
 import React from 'react';
 import { BackHandler, Modal, ScrollView, Text } from 'react-native';

@@ -4,9 +4,9 @@
  *
  * - The stub is `{ Screen, Preview }` with no routes (the year and age pages stay inside today's
  *   TimelineScreen).
- * - `Screen` is `PaletteOverride` (the New palette for the look and the cover colour) around the
+ * - `Screen` is `PaletteOverride` (the New palette for the look) around the
  *   variant provider (the New parts) around today's `TimelineScreen`, with the same navigation and
- *   route. White and Dark; a cover change recolours; Classic drawn afterwards in the same run has
+ *   route. White and Dark; Classic drawn afterwards in the same run has
  *   today's colours and today's heading (nothing New is cached for it).
  * - `Preview` is 74 x 104, invented data through the real New rows, no requests, pictures, timers,
  *   safe area or navigator.
@@ -51,7 +51,6 @@ jest.mock('../../../screens/TimelineScreen', () => {
 });
 
 const { ScreenStylesService } = require('../../../services/ScreenStylesService');
-const { CoverColourService } = require('../../../services/CoverColourService');
 const timeline = require('../../screens/timeline').default;
 const TimelineScreen = require('../../../screens/TimelineScreen').default;
 const { LookProvider, PaletteOverride } = require('../../../theme/LookProvider');
@@ -71,25 +70,14 @@ const { TimelineHeader, TimelineTabs } = require('../NewHeaderAndTabs');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const flat = (style) => StyleSheet.flatten(style) || {};
-const COVER_A = '#0066ad';
-const COVER_B = '#8a2be2';
 
 let tree;
-let coverListeners = [];
 beforeEach(() => {
   mockSeen.length = 0;
-  coverListeners = [];
-  CoverColourService.getCachedColour.mockImplementation(() => COVER_A);
-  CoverColourService.addListener.mockImplementation((fn) => {
-    coverListeners.push(fn);
-    return () => { coverListeners = coverListeners.filter((f) => f !== fn); };
-  });
 });
 afterEach(() => {
   act(() => tree?.unmount());
   tree = null;
-  CoverColourService.getCachedColour.mockImplementation(() => null);
-  CoverColourService.addListener.mockImplementation(() => () => {});
   ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'classic');
 });
 
@@ -137,13 +125,13 @@ describe('the New Timeline screen', () => {
     });
     // T018 added MediaTabs on purpose (was asserted absent in T012).
     expect(parts.MediaTabs).toBe(MediaTabs);
-    // A re-render with the same look and cover keeps the same parts (the provider memoises on it).
+    // A re-render with the same look keeps the same parts (the provider memoises on it).
     await act(async () => { tree.update(<timeline.Screen navigation={{}} route={{ name: 'Timeline' }} />); });
     expect(tree.root.findByType(TimelineVariantProvider).props.parts).toBe(parts);
     expect(last().variant.FaceRow).toBe(FaceRow);
   });
 
-  it.each([['white'], ['dark']])('in %s: the New palette for that look and the cover, and the New small-capital heading', async (look) => {
+  it.each([['white'], ['dark']])('in %s: the New palette for that look, and the New small-capital heading', async (look) => {
     await draw(<LookProvider initialLook={look}><timeline.Screen navigation={{}} route={{ name: 'Timeline' }} /></LookProvider>);
     const seen = last();
     const te = screenStyleColours(look).te;
@@ -157,14 +145,10 @@ describe('the New Timeline screen', () => {
     expect(flat(tree.root.findByProps({ testID: 'timeline-new' }).props.style).color).toBe(te.text);
   });
 
-  it('103 T003: the cover is not read: a different or missing cover gives the same palette and no listener', async () => {
-    CoverColourService.getCachedColour.mockImplementation(() => null);
+  it('103 T003: no cover is read: the palette is the fixed one for the look, and stays the same object', async () => {
     await draw(<timeline.Screen navigation={{}} route={{ name: 'Timeline' }} />);
     const providerBefore = tree.root.findByType(TimelineVariantProvider).instance;
     expect(last().palette).toBe(newTimelinePalette('white'));
-    expect(coverListeners).toHaveLength(0);
-    CoverColourService.getCachedColour.mockImplementation(() => COVER_B);
-    await act(async () => { coverListeners.forEach((fn) => fn()); });
     expect(last().palette).toBe(newTimelinePalette('white'));
     expect(last().palette.timelinePage).toBe(screenStyleColours('white').page);
     expect(flat(last().heading).color).toBe(screenStyleColours('white').te.text);
@@ -231,10 +215,9 @@ describe('the Timeline Preview', () => {
 
   it('makes no service call and no request', async () => {
     const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(() => Promise.reject(new Error('no requests')));
-    [CoverColourService.refresh, ScreenStylesService.saveScreenStyle, ScreenStylesService.loadCached,
+    [ScreenStylesService.saveScreenStyle, ScreenStylesService.loadCached,
       ScreenStylesService.fetchPlacesStyle].forEach((f) => f.mockClear());
     await draw(<timeline.Preview width={74} height={104} />);
-    expect(CoverColourService.refresh).not.toHaveBeenCalled();
     expect(ScreenStylesService.saveScreenStyle).not.toHaveBeenCalled();
     expect(ScreenStylesService.fetchPlacesStyle).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -244,7 +227,7 @@ describe('the Timeline Preview', () => {
   it('sets no timer', async () => {
     jest.useFakeTimers();
     try {
-      // Pending ticks (React's and the cover colour cache's promise callbacks) are counted by
+      // Pending ticks (React's and the style cache's promise callbacks) are counted by
       // getTimerCount too; they are run first, so only real timers are compared.
       await draw(<View />);
       jest.runAllTicks();

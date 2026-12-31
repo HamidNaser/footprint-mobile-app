@@ -1,15 +1,13 @@
 // 088 T022 (FR-024, SC-005): the colours of the New Family pages (Branch, Add a relative, Invite, Requests)
 // for White and Dark, with two different cover colours, are the frame's own colour function's values
-// (`screenStyleColours(look, cover)`), and Dark never shows a light card or field.
+// (`screenStyleColours(look)`), and Dark never shows a light card or field.
 jest.setTimeout(60000);
 
 let mockLook = 'white';
-let mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
@@ -27,7 +25,6 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }), useFocusEffect: () => {} }));
 jest.mock('../../../services/busyRegistry', () => ({ useBusyWhile: jest.fn() }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
@@ -129,8 +126,7 @@ describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
     let palette;
     beforeEach(() => {
       mockLook = look;
-      mockCover = cover;
-      colours = screenStyleColours(look, cover);
+      colours = screenStyleColours(look);
       palette = palettes[look];
       useAuth.mockReturnValue({ accessToken: 'tok', user: { id: 'me', firstName: 'A', lastName: 'B' } });
       useRequestsLists.mockReturnValue(LISTS);

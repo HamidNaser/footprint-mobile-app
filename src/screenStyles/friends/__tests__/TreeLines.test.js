@@ -14,12 +14,10 @@ import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { palettes } from '../../../theme/palettes';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 const { treeRows } = require('../treeRows');
 const { TreeRow, Trunk } = require('../TreeLines');
@@ -88,7 +86,7 @@ describe('treeRows', () => {
 
 describe.each(['white', 'dark'])('tree lines (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const panel = () => screenStyleColours(look, mockCover).panel;
+  const panel = () => screenStyleColours(look).panel;
 
   /** The one dashed svg line inside a line element, with its svg. */
   const dashedIn = (node) => {

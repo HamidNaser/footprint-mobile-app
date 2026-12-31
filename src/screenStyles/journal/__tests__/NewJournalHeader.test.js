@@ -18,7 +18,6 @@ jest.mock('../../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'u-1', name: 'Reem Naser', avatarUrl: 'https://img.example/me.png' } }),
 }));
 jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: 'white' }) }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('@expo/vector-icons', () => {
   const { Text: T } = require('react-native');
   return { Ionicons: ({ name }) => <T style={{ color: '#000' }}>{name}</T> };

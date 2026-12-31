@@ -51,9 +51,7 @@ jest.mock('../../components/media/VideoThumbnail', () => {
   return { __esModule: true, VideoThumbnail: (props) => R.createElement('VideoThumbnail', props) };
 });
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, useFocusEffect: () => {} }));
-jest.mock('../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../components/Avatar', () => () => null);
 
 import React from 'react';
