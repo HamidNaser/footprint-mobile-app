@@ -297,7 +297,8 @@ describe('102 T023: the card surface (replaces the retired 090 frame cases)', ()
     expect(s.borderColor).toBe(look.colours.panel.line);
     expect(s.borderRadius).toBe(14);
     expect(s).toMatchObject(look.colours.shadow);
-    expect(s.marginBottom).toBe(10);
+    // 103 T006 (FR-012): 12 between New Journal cards (was 10).
+    expect(s.marginBottom).toBe(12);
   });
 
   it('draws a solid surface from colours.panel.card, and no gradient', async () => {
@@ -598,6 +599,95 @@ describe('102 T020 follow-ups: the header chip and the 12/24-hour time', () => {
       jest.spyOn(Intl, 'DateTimeFormat').mockImplementation(() => { throw new Error('no Intl'); });
       const tree = await render();
       expect(byId(tree, 'memory-date').props.children).toBe('Mar 14, 2026 · 7:42 PM');
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 103 T006 (FR-012, FR-003; US4-2): the measured spacing and "Read more" in the accent
+// ---------------------------------------------------------------------------
+
+describe('103 T006: the New Journal card\'s spacing', () => {
+  const { MEMORY_ROUTE_MAP_GAP, MEMORY_ROUTE_MAP_HEIGHT } = require('../../map/MemoryRouteMap');
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  const PHOTO = (id, extra = {}) => ({ id, localId: id, thumbnailUrl: `https://cdn/${id}.jpg`, url: `https://cdn/${id}o.jpg`, ...extra });
+  const LONG = 'Lina fed the ducks at the pond for the first time. '.repeat(10);
+
+  it('the header ends 6 above the first piece, with the 12 padding around it', async () => {
+    const tree = await render();
+    const header = tree.root.findAll((n) => typeof n.type === 'string'
+      && flat(n).paddingTop === 12 && flat(n).paddingHorizontal === 12
+      && n.findAll((m) => m.props.testID === 'memory-date').length > 0)[0];
+    expect(header).toBeDefined();
+    expect(flat(header).paddingBottom).toBe(6);
+  });
+
+  it('pieces sit 10 apart with no margins of their own; the pieces keep 12 padding', async () => {
+    const tree = await render({
+      entry: entryWith({
+        contentBlocks: [
+          { type: 'photos', media: [PHOTO('p1'), PHOTO('p2')] },
+          { type: 'text', content: 'By the lake', location: SPOT },
+        ],
+      }),
+      isVisible: false,
+    });
+    const photos = flat(byId(tree, 'memory-piece-block-0'));
+    expect(photos.marginBottom || 0).toBe(0);
+    expect(photos.marginTop || 0).toBe(0);
+    const note = flat(byId(tree, 'memory-piece-1'));
+    expect(note.marginTop).toBe(10);
+    expect(note.marginBottom || 0).toBe(0);
+    expect(flat(byId(tree, 'memory-pieces')).paddingHorizontal).toBe(12);
+  });
+
+  it('the map sits 12 under the last piece and is 180 high', async () => {
+    const tree = await render({
+      entry: entryWith({ contentBlocks: [{ type: 'text', content: 'By the lake', location: SPOT }] }),
+      isVisible: false,
+    });
+    expect(flat(byId(tree, 'memory-piece-1')).marginBottom || 0).toBe(0);
+    expect(flat(byId(tree, 'memory-pieces')).paddingBottom || 0).toBe(0);
+    const placeholder = byId(tree, 'memory-route-map-placeholder');
+    expect(flat(placeholder).marginTop).toBe(MEMORY_ROUTE_MAP_GAP);
+    expect(MEMORY_ROUTE_MAP_GAP).toBe(12);
+    expect(MEMORY_ROUTE_MAP_HEIGHT).toBe(180);
+    let slot = placeholder.parent;
+    while (slot && (typeof slot.type !== 'string' || slot.props.testID === 'memory-route-map-placeholder')) slot = slot.parent;
+    expect(flat(slot).marginTop || 0).toBe(0);
+    expect(flat(slot).paddingTop || 0).toBe(0);
+  });
+
+  it('with no map, 12 is left under the last piece', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: [{ type: 'text', content: 'By the lake' }] }) });
+    expect(flat(byId(tree, 'memory-pieces')).paddingBottom).toBe(12);
+  });
+
+  it.each(['white', 'dark'])('"Read more" is in the accent (%s)', async (look) => {
+    const { colours } = lookFor(look);
+    const tree = await render({ entry: entryWith({ contentBlocks: [{ type: 'text', content: LONG }] }) }, look);
+    const readMore = tree.root.findAllByType(Text).find((t) => t.props.children === 'Read more');
+    expect(readMore).toBeDefined();
+    expect(flat(readMore).color).toBe(colours.panel.strong);
+  });
+
+  describe('Classic and Home\'s New card keep today\'s spacing and link colour', () => {
+    const blocks = [
+      { type: 'photos', media: [PHOTO('p1')] },
+      { type: 'text', content: LONG, location: SPOT },
+    ];
+    it.each([
+      ['Classic', {}],
+      ['Home\'s New card', { newLook: true }],
+    ])('%s', async (_name, props) => {
+      const look = lookFor('white');
+      const tree = await render({ entry: entryWith({ contentBlocks: blocks }), isVisible: false, ...props }, 'white', null);
+      expect(flat(byId(tree, 'memory-piece-block-0')).marginBottom).toBe(12);
+      const note = flat(byId(tree, 'memory-piece-1'));
+      expect(note.marginTop).toBe(8);
+      expect(note.marginBottom).toBe(12);
+      const readMore = tree.root.findAllByType(Text).find((t) => t.props.children === 'Read more');
+      expect(flat(readMore).color).not.toBe(look.colours.panel.strong);
     });
   });
 });

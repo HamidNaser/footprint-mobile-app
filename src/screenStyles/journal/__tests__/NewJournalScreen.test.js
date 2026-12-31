@@ -881,11 +881,12 @@ const feedList = (tree) =>
   )[0];
 
 describe('entry cards: the side inset', () => {
-  it('is 10 on each side with newLook', async () => {
+  // 103 T006 (FR-012): the feed's side margin is 12 (was 10).
+  it('is 12 on each side with newLook', async () => {
     mockDayEntries = [photoOnly('p-1')];
     const { tree } = await render(makeLook());
     const style = StyleSheet.flatten(feedList(tree).props.contentContainerStyle);
-    expect(style.paddingHorizontal).toBe(10);
+    expect(style.paddingHorizontal).toBe(12);
     expect(style.paddingTop).toBe(8);
   });
 
