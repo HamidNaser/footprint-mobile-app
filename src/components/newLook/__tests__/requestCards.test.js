@@ -4,12 +4,10 @@ import { Modal, Text, TextInput } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../services/busyRegistry', () => ({ useBusyWhile: jest.fn() }));
 
 const { NewRequestCard } = require('../NewRequestCard');

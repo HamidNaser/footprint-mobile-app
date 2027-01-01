@@ -13,12 +13,10 @@ import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { toTreeData, ungroupedFriends } from '../../../utils/friendGroups';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 const { FriendTree } = require('../FriendTree');
 
@@ -62,7 +60,7 @@ const rowsIn = (box) => within(box, 'friends-tree-friend');
 
 describe.each(['white', 'dark'])('FriendTree (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const colours = () => screenStyleColours(look, mockCover);
+  const colours = () => screenStyleColours(look);
   const panel = () => colours().panel;
 
   it('your card: 72 wide, 1.5px connector border, 12px corners, circle, name and "You"; no Born, no badge', () => {

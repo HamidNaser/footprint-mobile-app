@@ -47,7 +47,7 @@ export default function UseButton({ buttonTestID, onPress, saving, disabled, fra
   );
 }
 
-// The restyled button's sizes; its colours follow the cover, so they are passed inline (R8).
+// The restyled button's sizes; its colours follow the look, so they are passed inline (R8).
 const framedLayout = {
   button: {
     alignSelf: 'stretch',

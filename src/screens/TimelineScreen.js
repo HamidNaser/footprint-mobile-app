@@ -1632,7 +1632,7 @@ export default function TimelineScreen({ navigation } = {}) {
   );
 
   // 094 T011 (FR-003, FR-004, FR-005): with a New variant the page is the frame's `NewPage`
-  // (tinted, top safe area, cover colour refreshed on focus) and the variant's Header and Tabs
+  // (tinted, top safe area, colours fixed per look) and the variant's Header and Tabs
   // stand in for the title and the switch, under the same `showingModeSwitch` rule. No add
   // button here in either look: the tab's button is the navigator's (`StyledCaptureFab`), which
   // draws none for New Timeline (FR-006).

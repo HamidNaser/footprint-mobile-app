@@ -1188,6 +1188,23 @@ describe('the New Journal card hands its look to the map (102 T019)', () => {
     expect(mapViews(tree)[0].props.userInterfaceStyle).toBe('dark');
   });
 
+  const zoomSideOf = (tree) => mapProps(tree).zoomSide;
+
+  it('103 T013: the New Journal card puts the zoom buttons on the left', async () => {
+    const tree = await render(entry, { journalLook: WHITE_LOOK });
+    expect(zoomSideOf(tree)).toBe('left');
+  });
+
+  it("103 T013: Home's New card puts the zoom buttons on the left", async () => {
+    const tree = await render(entry, { newLook: true });
+    expect(zoomSideOf(tree)).toBe('left');
+  });
+
+  it('103 T013: Classic passes no side, so the buttons stay at the right', async () => {
+    const tree = await render(entry);
+    expect(mapProps(tree)).not.toHaveProperty('zoomSide');
+  });
+
   it('passes none of them without a journalLook, so the map is today\'s', async () => {
     const tree = await render(entry);
     const props = mapProps(tree);

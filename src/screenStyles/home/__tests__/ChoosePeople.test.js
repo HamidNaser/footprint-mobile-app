@@ -28,7 +28,6 @@ jest.mock('@expo/vector-icons', () => {
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: 'white', palette: require('../../../theme/palettes').palettes.white }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ accessToken: 'tok' }) }));
 jest.mock('../../../components/Avatar', () => {
   const Avatar = () => null;

@@ -2,12 +2,12 @@
  * 094 T003: the palette the New Timeline is drawn with (data-model.md "New palette", FR-019,
  * FR-022, FR-026, SC-004).
  *
- *   newTimelinePalette(look, c) -> { ...palettes[look], <Timeline roles from te + page> }
+ *   newTimelinePalette(look) -> { ...palettes[look], <Timeline roles from te + page> }
  *
- * - `look` is 'white' | 'dark' (anything else reads White, as `screenStyleColours` does); `c` the
- *   cover colour. The colours come from 084's `screenStyleColours(look, c)`: its `te` set and `page`.
+ * - `look` is 'white' | 'dark' (anything else reads White, as `screenStyleColours` does). The colours
+ *   come from `screenStyleColours(look)`: its `te` set and `page`. 103 T003: no cover colour.
  * - Applied only inside the New Timeline, with `PaletteOverride` (LookProvider.js). The result is
- *   frozen and memoised per (look, c), so it is one stable object and `makeStyles` builds styles
+ *   frozen and memoised per look, so it is one stable object and `makeStyles` builds styles
  *   for it once.
  * - The roles replaced are every role read by the Timeline's files (src/components/timeline,
  *   TimelineScreen) and what they render one import away (calendar sheet, jump sheet, shared photo
@@ -15,12 +15,10 @@
  *   is neither replaced nor listed in NEW_TIMELINE_UNCHANGED.
  * - Unchanged on purpose (FR-019): danger, star, the media, map-pin, scrim and overlay roles,
  *   `accent`, `transparent`, `videoFallback` (the website's video stand-in).
- * - Links, map areas and today's mark use the chosen edge only where it reaches 3:1 on both stops
- *   of the card's gradient; otherwise the Timeline text colour.
+ * - Links, map areas and today's mark use the chosen edge (the fixed accent).
  */
 import { palettes, roles } from './palettes';
 import { screenStyleColours } from './screenStyleColours';
-import { contrastRatio, lightenForContrast, relativeLuminance } from './journalLook';
 
 // Reduced opacity (about 50%), as the alpha byte of an #rrggbbaa colour.
 const HALF = '80';
@@ -38,19 +36,13 @@ export const NEW_TIMELINE_UNCHANGED = Object.freeze([
 const FILL_ON_PANEL = roles.filter((r) => /^fill[A-Za-z]*OnPanel$/.test(r));
 
 function build(look) {
-  return (c) => {
-    const { te, page } = screenStyleColours(look, c);
+  return () => {
+    const { te, page } = screenStyleColours(look);
     const card = te.card[0];
-    const edge = te.card.every((stop) => contrastRatio(te.chosenEdge, stop) >= 3) ? te.chosenEdge : te.text;
-    // 094 T019: the calendar draws `calendarPicked` both as the picked tile (white numbers on it)
-    // and as ink on the paper (the month arrows, "The whole of ..."). The filled pill reads on
-    // White's light card; on Dark it is as dark as the card (1.3:1), so there it is lightened in
-    // its own hue just until it reaches 3:1 on both stops of the card -- as Classic Dark lightens
-    // its own picked blue (#4a7fe0) -- which still leaves the white numbers above 3:1 on it.
-    const lighterStop = te.card.reduce((a, b) => (relativeLuminance(b) > relativeLuminance(a) ? b : a));
-    const picked = te.card.every((stop) => contrastRatio(te.filledPill, stop) >= 3)
-      ? te.filledPill
-      : lightenForContrast(te.filledPill, lighterStop, 3);
+    const edge = te.chosenEdge;
+    // The calendar's picked tile and its ink on the paper: the filled pill (the accent), which
+    // reads 3:1 on the fixed card in both looks.
+    const picked = te.filledPill;
 
     const overrides = {
       timelinePage: page,
@@ -112,13 +104,12 @@ function build(look) {
 
 const cache = new Map();
 
-export function newTimelinePalette(look, c) {
+export function newTimelinePalette(look) {
   const key = look === 'dark' ? 'dark' : 'white';
-  const id = `${key}|${c}`;
-  let palette = cache.get(id);
+  let palette = cache.get(key);
   if (!palette) {
-    palette = build(key)(c);
-    cache.set(id, palette);
+    palette = build(key)();
+    cache.set(key, palette);
   }
   return palette;
 }

@@ -9,7 +9,7 @@
  * stays in the spoken label (research R5). The card never repeats the city or state.
  *
  * Only the selected place shows its years (079 FR-006): it is a white card with a soft shadow in
- * the cover colour, holding the row and, under it, one soft rounded bar per year -- the year, that
+ * the palette's primary colour, holding the row and, under it, one soft rounded bar per year -- the year, that
  * year's faces and count. A place that is not selected renders no year rows at all, so they cannot
  * be reached by a screen reader (FR-018). No outlines, side lines or hairlines (FR-019).
  *
@@ -175,7 +175,7 @@ const useStyles = makeStyles((p) => {
   // 079 FR-003: the tray is a lighter shape on the panel's own colour; no line.
   tray: { backgroundColor: TRAY_COLOR, borderRadius: 18, padding: 4 },
   container: { marginBottom: 4 },
-  // 079 FR-005: the selected place is a white card with a soft shadow in the cover colour; it
+  // 079 FR-005: the selected place is a white card with a soft shadow in the palette's primary colour; it
   // holds the place row and the years. No outline.
   selectedCard: {
     backgroundColor: SURFACE_COLOR,

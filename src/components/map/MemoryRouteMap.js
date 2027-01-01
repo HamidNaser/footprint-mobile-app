@@ -153,8 +153,10 @@ const pieceCount = (count) => `${count} ${count === 1 ? 'piece' : 'pieces'}`;
  *   pin and its piece's marker match. A kind it lacks takes today's pin colour.
  * @param {boolean} [props.dark] 102 T019: the app is in Dark -- iOS draws its dark map, Android's
  *   Google map takes the night style.
+ * @param {'right'|'left'} [props.zoomSide] 103 T013 (FR-015): which top corner the + and - buttons
+ *   sit in. `'right'` (default) is today's; New screens pass `'left'`. Size and behaviour never change.
  */
-function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColours, dark }) {
+function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColours, dark, zoomSide = 'right' }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { groups, withoutPlaceCount } = useMemo(
@@ -278,7 +280,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
           ))}
         </MapView>
 
-        <View style={styles.zoomButtons}>
+        <View style={zoomSide === 'left' ? styles.zoomButtonsLeft : styles.zoomButtons}>
           <TouchableOpacity
             testID="memory-route-map-zoom-in"
             accessibilityRole="button"
@@ -344,6 +346,12 @@ const useStyles = makeStyles((p) => ({
     position: 'absolute',
     top: 8,
     right: 8,
+  },
+  // 103 T013: the New screens' side -- the top-left corner instead of the top-right.
+  zoomButtonsLeft: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
   },
   zoomButton: {
     width: 36,

@@ -128,7 +128,7 @@ export default function ScreenSection({ screen }) {
 }
 
 // Restyled sizes, shared with the Places section (ScreenStylesScreen); colours are passed inline
-// because they follow the cover (R8).
+// because they follow the look (R8).
 export const pickerText = {
   description: { fontSize: 12, lineHeight: 17, opacity: 0.72, marginBottom: 10 },
   heading: { fontSize: 10.5, fontWeight: '700', letterSpacing: 10.5 * 0.14, opacity: 0.8, marginBottom: 8 },

@@ -7,10 +7,8 @@ import renderer, { act } from 'react-test-renderer';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('@expo/vector-icons', () => {
   const { Text: T } = require('react-native');
   return { Ionicons: ({ name }) => <T style={{ color: '#000' }}>{name}</T> };
@@ -49,7 +47,7 @@ const tabs = [
 ];
 
 describe.each(['white', 'dark'])('UnderlineTabs quiet badge style (102 T010, %s)', (look) => {
-  const tb = () => screenStyleColours(look, mockCover).tabBar;
+  const tb = () => screenStyleColours(look).tabBar;
   const quietTabs = [
     { id: 'a', label: 'My Journal' },
     { id: 'b', label: 'Untold Stories', count: 1248 },
@@ -57,13 +55,13 @@ describe.each(['white', 'dark'])('UnderlineTabs quiet badge style (102 T010, %s)
   ];
   beforeEach(() => { mockLook = look; });
 
-  it('chosen label and line in the cover colour, the other grey; badge a quiet tint', () => {
+  it('chosen label and line in the cover colour, the other grey; badge a soft pill', () => {
     const tree = mount(<UnderlineTabs tabs={quietTabs} activeId="b" onChange={() => {}} quietBadge />);
     expect(flat(byId(tree, 'underline-tab-label-b')[0].props.style).color).toBe(tb().activeLabel);
     expect(flat(byId(tree, 'underline-tab-label-a')[0].props.style).color).toBe(tb().label);
     expect(flat(byId(tree, 'underline-tab-b')[0].props.style).borderBottomColor).toBe(tb().activeLabel);
-    expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style).backgroundColor).toBe(tb().activeTint);
-    expect(flat(byId(tree, 'underline-tab-badge-text-b')[0].props.style).color).toBe(tb().activeLabel);
+    expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style).backgroundColor).toBe(tb().badgeFill);
+    expect(flat(byId(tree, 'underline-tab-badge-text-b')[0].props.style).color).toBe(tb().badgeInk);
   });
 
   it('grows with a large count (no fixed width) and is hidden at 0', () => {
@@ -75,16 +73,26 @@ describe.each(['white', 'dark'])('UnderlineTabs quiet badge style (102 T010, %s)
     expect(byId(tree, 'underline-tab-badge-c')).toHaveLength(0);
   });
 
+  it('draws the soft pill measured values (103 T014)', () => {
+    const tree = mount(<UnderlineTabs tabs={quietTabs} activeId="a" onChange={() => {}} quietBadge />);
+    expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style)).toMatchObject({
+      height: 20, minWidth: 20, paddingHorizontal: 7, borderRadius: 10,
+    });
+    const text = byId(tree, 'underline-tab-badge-text-b')[0];
+    expect(flat(text.props.style)).toMatchObject({ fontSize: 11, fontWeight: '700' });
+    expect(text.props.numberOfLines).toBe(1);
+  });
+
   it('without the prop the badge and labels are as before', () => {
     const tree = mount(<UnderlineTabs tabs={quietTabs} activeId="b" onChange={() => {}} />);
     expect(flat(byId(tree, 'underline-tab-badge-b')[0].props.style).backgroundColor)
-      .toBe(screenStyleColours(look, mockCover).panel.strong);
+      .toBe(screenStyleColours(look).panel.strong);
   });
 });
 
 describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const c = () => screenStyleColours(look, mockCover).panel;
+  const c = () => screenStyleColours(look).panel;
 
   // 096-Q1 (owner's answer B): the line rule is `panel.line` unless the screen asks for the paler
   // `panel.tabLine` with `paleLine` -- only New Events and New Timeline do.
@@ -93,7 +101,8 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
     expect(flat(byId(plain, 'underline-tabs')[0].props.style).borderBottomColor).toBe(c().line);
     const pale = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} paleLine />);
     expect(flat(byId(pale, 'underline-tabs')[0].props.style).borderBottomColor).toBe(c().tabLine);
-    if (look === 'white') expect(c().tabLine).not.toBe(c().line);
+    // 103 T002: both are the fixed border colour now.
+    expect(c().tabLine).toBe(c().line);
   });
 
   it('draws equal-width tabs with 13px text, padding 7, no box, and a 1px line rule under the row', () => {
@@ -154,7 +163,7 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
       backgroundColor: c().strong, borderRadius: 9, paddingHorizontal: 5,
     });
     const text = flat(byId(tree, 'underline-tab-badge-text-a')[0].props.style);
-    expect(text).toMatchObject({ fontSize: 10, fontWeight: '700', color: screenStyleColours(look, mockCover).te.onFilledPill });
+    expect(text).toMatchObject({ fontSize: 10, fontWeight: '700', color: screenStyleColours(look).te.onFilledPill });
     ['b', 'c', 'd'].forEach((id) => expect(byId(tree, `underline-tab-badge-${id}`)).toHaveLength(0));
   });
 
@@ -194,7 +203,7 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
       expect(flat(btn.props.style)).toMatchObject({ backgroundColor: c().strong, width: 32, height: 32, borderRadius: 16 });
       expect(btn.props.accessibilityState).toMatchObject({ selected: true });
       expect(renderIcon).toHaveBeenCalledWith(expect.objectContaining({
-        color: screenStyleColours(look, mockCover).te.onFilledPill, strokeWidth: 1.8,
+        color: screenStyleColours(look).te.onFilledPill, strokeWidth: 1.8,
       }));
       const t = touch(btn);
       expect(t.w).toBeGreaterThanOrEqual(44);
@@ -212,7 +221,7 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
 
 describe.each(['white', 'dark'])('RoundIconButton (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('is a 32px circle with a 1px line border and the card colour', () => {
     const tree = mount(<RoundIconButton label="Requests, 2 waiting" renderIcon={() => null} onPress={() => {}} />);
@@ -258,7 +267,7 @@ describe.each(['white', 'dark'])('RoundIconButton (%s)', (look) => {
 
 describe.each(['white', 'dark'])('HeadingRow (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const panel = () => screenStyleColours(look, mockCover).panel;
+  const panel = () => screenStyleColours(look).panel;
 
   it('draws the heading in 10.5px bold capitals with .16em letter spacing', () => {
     const tree = mount(<HeadingRow title="Family members" />);

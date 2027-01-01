@@ -29,6 +29,9 @@
  * here, once, inside the same memoised object. 102 T013 adds `datebarAbove` there too: the date
  * bar moves above the tabs, so Untold Stories shows it as well.
  *
+ * 103 T011 (FR-014): `newLook.onScroll` / `newLook.onFocus` (stable callbacks) tell `fabScroll`
+ * about the list's scroll and about coming back to the screen; JournalScreen imports none of it.
+ *
  * 102 T015 (research R6a, FR-010): JournalScreen owns the period and reports it with
  * `newLook.onPeriodChange` (a state setter, so `newLook` stays one object). This screen keeps
  * that read-only mirror, narrows the backlog with `filterBacklogByPeriod` (after `withoutWritten`,
@@ -41,7 +44,7 @@
  * through `UntoldIndexContext`, read by JournalScreen with the module-level `useUntoldIndex` hook
  * on `newLook`, so `newLook` stays the same object when the backlog is read again.
  */
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 
 import JournalScreen from '../../screens/JournalScreen';
 import { NewPage } from '../frame/NewPage';
@@ -53,6 +56,7 @@ import { backlogIndexRows } from '../shared/toWrite/backlogIndexRows';
 import { buildIndex } from '../../utils/calendarModel';
 import { useStoryBacklog } from '../shared/toWrite/useStoryBacklog';
 import NewJournalHeader from './NewJournalHeader';
+import { onJournalScroll, resetFab } from './fabScroll';
 
 export const TAB_TODAY = 'today';
 export const TAB_UNTOLD = 'untold';
@@ -125,9 +129,27 @@ export default function NewJournalScreen({ navigation, route }) {
     return base;
   }, [status, data, count, notice, retry, reload, filtered, ready]);
 
+  // 103 T011 (FR-014): the list's scroll drives the + button (`fabScroll`). The latest offset is
+  // kept so that coming back to the Journal at a kept place measures the next move from there.
+  const lastOffset = useRef(0);
+  const onScroll = useCallback((event) => {
+    const y = event?.nativeEvent?.contentOffset?.y;
+    if (typeof y === 'number') lastOffset.current = y;
+    onJournalScroll(event);
+  }, []);
+  const onFocus = useCallback(() => { resetFab(lastOffset.current); }, []);
+  // A tab change is not a focus, and the Untold list does not feed `fabScroll`: show the + again so
+  // it is never left hidden by a scroll on the other tab. My Journal's offset is kept.
+  const onTabChange = useCallback((id) => {
+    setTab(id);
+    resetFab(lastOffset.current);
+  }, []);
+
   const newLook = useMemo(() => ({
     tab,
-    onTabChange: setTab,
+    onScroll,
+    onFocus,
+    onTabChange,
     // 102 T015: the period, reported up by JournalScreen (a setter: stable).
     onPeriodChange: setPeriod,
     // 102 T016: the Untold calendar index, read from `UntoldIndexContext`.
@@ -144,7 +166,7 @@ export default function NewJournalScreen({ navigation, route }) {
     hideBackground: true,
     // 102 T013: the date bar above the tabs, on both tabs, with the long day and period arrows.
     datebarAbove: true,
-  }), [tab]);
+  }), [tab, onScroll, onFocus, onTabChange]);
 
   return (
     <UntoldBacklogContext.Provider value={untoldBacklog}>

@@ -29,7 +29,6 @@
  */
 jest.setTimeout(60000);
 
-let mockCover = '#5a3a26';
 const mockNav = { navigate: jest.fn() };
 
 jest.mock('@expo/vector-icons', () => {
@@ -73,9 +72,7 @@ jest.mock('../../../components/media/VideoThumbnail', () => {
   return { __esModule: true, VideoThumbnail: (props) => R.createElement('VideoThumbnail', props) };
 });
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, useFocusEffect: () => {} }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../../components/Avatar', () => () => null);
 
 import React from 'react';
@@ -86,6 +83,7 @@ import {
   renderLook, unmountAll, scan, unreadable, whiteLeft, parseColour, contrast, norm,
 } from '../../../theme/testing/lookKit';
 import { palettes } from '../../../theme/palettes';
+import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { relativeLuminance } from '../../../theme/journalLook';
 import { newTimelinePalette, NEW_TIMELINE_FACE_INITIALS, NEW_TIMELINE_UNCHANGED } from '../../../theme/newTimelinePalette';
 import { classicTimelineDarkBlue } from '../../../theme/testing/timelineDarkBlue';
@@ -185,7 +183,6 @@ const texts = (tree) => tree.root.findAllByType(Text).map(textOf);
 const labelled = (tree, label) => tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === label).length > 0;
 
 async function mountNew(look, cover) {
-  mockCover = cover;
   const navigation = { navigate: jest.fn(), addListener: jest.fn(() => () => {}) };
   const tree = await renderLook(<NewTimelineScreen navigation={navigation} />, look);
   await settle();
@@ -233,6 +230,8 @@ function lightOnDark(found, cover) {
   const faceFill = norm(NEW_TIMELINE_FACE_INITIALS.middle);
   const light = found.fills
     .filter((f) => norm(f.colour) !== faceFill)
+    // 103 T002: Dark's accent is a light fill by design (buttons, the chosen mark), not a card.
+    .filter((f) => norm(f.colour) !== norm(screenStyleColours('dark').te.filledPill))
     .filter((f) => relativeLuminance({ r: f.rgb[0], g: f.rgb[1], b: f.rgb[2] }) > Math.max(0.15, cardLum * 2))
     .map((f) => `fill ${f.colour}`);
   return [...whiteLeft(found), ...light];

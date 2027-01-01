@@ -181,7 +181,6 @@ describe('the Friends Preview', () => {
 
   it('makes no service call and no request', async () => {
     const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(() => Promise.reject(new Error('no requests')));
-    const { CoverColourService } = require('../../../services/CoverColourService');
     const SocialService = require('../../../services/SocialService');
     const RequestsService = require('../../../services/RequestsService');
     const fns = (mod) => Object.values(mod).flatMap((v) => (typeof v === 'function' ? [v] : v && typeof v === 'object' ? Object.values(v) : []))
@@ -189,11 +188,10 @@ describe('the Friends Preview', () => {
     const all = [...fns(SocialService), ...fns(RequestsService)];
     expect(all.length).toBeGreaterThan(0); // the services really are mocked, so a call would be counted
     all.forEach((f) => f.mockClear());
-    [CoverColourService.refresh, ScreenStylesService.saveScreenStyle, ScreenStylesService.loadCached, ScreenStylesService.fetchPlacesStyle]
+    [ScreenStylesService.saveScreenStyle, ScreenStylesService.loadCached, ScreenStylesService.fetchPlacesStyle]
       .forEach((f) => f.mockClear());
     await draw(<friends.Preview width={74} height={104} />);
     expect(all.reduce((n, f) => n + f.mock.calls.length, 0)).toBe(0);
-    expect(CoverColourService.refresh).not.toHaveBeenCalled();
     expect(ScreenStylesService.saveScreenStyle).not.toHaveBeenCalled();
     expect(ScreenStylesService.loadCached).not.toHaveBeenCalled();
     expect(ScreenStylesService.fetchPlacesStyle).not.toHaveBeenCalled();

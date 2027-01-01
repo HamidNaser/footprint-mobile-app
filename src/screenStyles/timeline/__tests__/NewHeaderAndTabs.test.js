@@ -5,7 +5,6 @@
 // Tabs: the frame's `UnderlineTabs` with Generations, Same year, Same age (today's words and ids),
 // the current mode chosen, and a tap reporting the tab's mode to `onChange`.
 let mockLook = 'white';
-const mockCover = '#0066ad';
 const mockNav = { navigate: jest.fn() };
 
 jest.mock('@expo/vector-icons', () => {
@@ -18,7 +17,6 @@ jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, use
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-1', name: 'Nadia' } }) }));
@@ -56,7 +54,7 @@ describe('TimelineHeader', () => {
     const t = mount(<TimelineHeader mode="generations" onChange={jest.fn()} navigation={mockNav} />);
     const style = StyleSheet.flatten(one(t, 'new-header-title').props.style);
     expect(style.fontFamily).toBe('DancingScript');
-    expect(style.color).toBe(screenStyleColours(look, mockCover).header.title);
+    expect(style.color).toBe(screenStyleColours(look).header.title);
   });
 
   it('the Events calendar opens Events, the picture opens Profile, the bell does nothing', () => {

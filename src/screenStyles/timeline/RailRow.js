@@ -3,14 +3,14 @@
  * (Generations, Same year, Same age).
  *
  * Columns 12 | 46 | rest, gap 4, 8 below, flex widths:
- * - rail: a dot (8, cover colour, left 2, top 14) on one continuous 1.5px rail at x 5 in the
+ * - rail: a dot (8, accent, left 2, top 14) on one continuous 1.5px rail at x 5 in the
  *   chosen edge at 45%. The rail starts at the first row's dot (18) and ends at the last row's dot
  *   (18): `isFirst` / `isLast` choose which half segments this row draws (an only row has none).
  * - period: a pill with the year or age number alone (13px 700, padding 3/6, corners 8) and the
  *   count chip under it.
  * - card: the frame's `Card tone="te"` (1.5 border, 11 corners, soft shadow), padding 4, holding
  *   `children` (GenerationRow's pictures, CompareRow's cells).
- * `chosen` (the year or age last opened): selected card, chosen edge, shadow 0 3 10 cover at 24%,
+ * `chosen` (the year or age last opened): selected card, chosen edge, shadow 0 3 10 at 24%,
  * filled pill and chip. With `onPress` the whole row is one button carrying the given label.
  */
 import React from 'react';
@@ -61,7 +61,6 @@ export function RailRow({
   children,
 }) {
   const { te } = useFrameColours();
-  const cover = te.shadow.shadowColor; // the cover colour, as the frame cleaned it
   const span = railSpan(isFirst, isLast);
 
   const content = (
@@ -70,7 +69,7 @@ export function RailRow({
         {span ? (
           <View testID="timeline-rail-segment" style={[layout.rail, span, { backgroundColor: te.chosenEdge }]} />
         ) : null}
-        <View testID="timeline-rail-dot" style={[layout.dot, { backgroundColor: cover }]} />
+        <View testID="timeline-rail-dot" style={[layout.dot, { backgroundColor: te.chosenEdge }]} />
       </View>
       <View testID="timeline-period-column" style={layout.periodColumn}>
         <View testID="timeline-period-pill" style={[layout.pill, { backgroundColor: chosen ? te.filledPill : te.pill }]}>

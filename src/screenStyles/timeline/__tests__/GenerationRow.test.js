@@ -14,13 +14,11 @@ import { screenStyleColours } from '../../../theme/screenStyleColours';
 import { PHOTO_UNAVAILABLE } from '../../../components/media/DerivativeImage';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 const mockMounts = [];
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 // A bare host element that keeps its props (as YearList.test.js does), and records each mount so
 // a test can tell a restyle from a remount.
 jest.mock('../../../components/media/DerivativeImage', () => {
@@ -44,7 +42,7 @@ const hosts = (t, id) => t.root.findAll((n) => typeof n.type === 'string' && n.p
 const one = (t, id) => { const found = hosts(t, id); expect(found).toHaveLength(1); return found[0]; };
 const images = (t) => t.root.findAllByType('DerivativeImage');
 const texts = (t) => t.root.findAll((n) => n.type === Text).map((n) => [].concat(n.props.children).join(''));
-const te = () => screenStyleColours(mockLook, mockCover).te;
+const te = () => screenStyleColours(mockLook).te;
 const report = (t, status, index = 0) => act(() => { images(t)[index].props.onStateChange(status); });
 // The innermost element with the row's testID and onPress: the Pressable (RailRow, its parent, also matches).
 const pressable = (t) => t.root.findAll((n) => n.props.testID === 'year-row-2018' && typeof n.props.onPress === 'function').pop();

@@ -297,7 +297,7 @@ export const EngagementSection = memo(({
   // New row drawn with `likeSummary`. Without it that row uses today's palette greys.
   panelColours,
   // 102 T020 (FR-017, FR-021; US4). Optional `{ text, quiet, onOpenGallery? }`, given only by the
-  // New Journal's premium card: today's collapsed row in the cover's colours (`text` for the
+  // New Journal's premium card: today's collapsed row in the look's colours (`text` for the
   // counts, `quiet` for the icons), named buttons that reach 44, and -- with `onOpenGallery` -- an
   // outlined Gallery icon first on the right, kept for read-only memories too. The expanded part
   // is today's. Without it, the row is drawn exactly as before.

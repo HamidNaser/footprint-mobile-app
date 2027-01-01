@@ -1,15 +1,13 @@
 // 088 T022 (FR-024, SC-005): the colours of the New Family pages (Branch, Add a relative, Invite, Requests)
 // for White and Dark, with two different cover colours, are the frame's own colour function's values
-// (`screenStyleColours(look, cover)`), and Dark never shows a light card or field.
+// (`screenStyleColours(look)`), and Dark never shows a light card or field.
 jest.setTimeout(60000);
 
 let mockLook = 'white';
-let mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
@@ -27,7 +25,6 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }), useFocusEffect: () => {} }));
 jest.mock('../../../services/busyRegistry', () => ({ useBusyWhile: jest.fn() }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
@@ -113,7 +110,6 @@ const luminance = (hex) => {
 // and well below a light card.
 const LIGHT = 0.35;
 
-const COVERS = ['#0066ad', '#c0392b', '#ffff00'];
 
 let trees = [];
 const mount = (element) => {
@@ -124,13 +120,12 @@ const mount = (element) => {
 };
 
 describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
-  describe.each(COVERS)('cover %s', (cover) => {
+  describe('fixed colours', () => {
     let colours;
     let palette;
     beforeEach(() => {
       mockLook = look;
-      mockCover = cover;
-      colours = screenStyleColours(look, cover);
+      colours = screenStyleColours(look);
       palette = palettes[look];
       useAuth.mockReturnValue({ accessToken: 'tok', user: { id: 'me', firstName: 'A', lastName: 'B' } });
       useRequestsLists.mockReturnValue(LISTS);
@@ -213,8 +208,10 @@ describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
         const branch = mount(<NewBranch model={BRANCH_MODEL} />);
         const fills = [s.relative, s.invite, s.requests, branch].flatMap(fillsOf)
           .filter((c) => /^#[0-9a-f]{6}$/i.test(c))
-          // Connecting lines and dots are `c` 55% mixed with WHITE on Dark too (common.md 13): thin lines, not a card or field.
-          .filter((c) => c !== colours.panel.connector);
+          // Connecting lines and dots are the fixed connector colour on Dark: thin lines, not a card or field.
+          .filter((c) => c !== colours.panel.connector)
+          // 103 T002: Dark's accent is a light fill by design (the strong buttons), not a card or field.
+          .filter((c) => c.toLowerCase() !== colours.panel.strong.toLowerCase());
         expect(fills.length).toBeGreaterThan(5);
         fills.forEach((c) => expect({ c, light: luminance(c) > LIGHT }).toEqual({ c, light: false }));
         expect(luminance(palette.surface)).toBeLessThanOrEqual(LIGHT);

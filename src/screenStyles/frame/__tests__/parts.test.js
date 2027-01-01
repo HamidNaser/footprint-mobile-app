@@ -7,10 +7,8 @@ import renderer, { act } from 'react-test-renderer';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 
 let mockLook = 'white';
-const mockCover = '#5a3a26';
 
 jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 const { Card } = require('../Card');
 const { Row } = require('../Row');
@@ -42,7 +40,7 @@ const lum = (hex) => {
 
 describe.each(['white', 'dark'])('Card (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('panel: 1px line border, 8px corners, the panel shadow, gradient from the card colours', () => {
     const { panel, shadow } = all();
@@ -110,7 +108,7 @@ describe.each(['white', 'dark'])('Card (%s)', (look) => {
 
 describe.each(['white', 'dark'])('Row (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('draws padding 6x8, gap 9, a 13px semibold title and an 11px subtitle at 75%', () => {
     const { panel } = all();
@@ -150,7 +148,7 @@ describe.each(['white', 'dark'])('Row (%s)', (look) => {
 
 describe.each(['white', 'dark'])('InitialsCircle (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('is 32px with a 1.5px line border by default, 26px when small', () => {
     const { panel } = all();
@@ -176,7 +174,7 @@ describe.each(['white', 'dark'])('InitialsCircle (%s)', (look) => {
 
 describe.each(['white', 'dark'])('Pill (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('panel variants: muted, filled (white on strong) and empty', () => {
     const { panel, te, transparent } = all();

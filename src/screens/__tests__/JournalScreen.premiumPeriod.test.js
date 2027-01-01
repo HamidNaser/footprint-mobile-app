@@ -152,9 +152,7 @@ jest.mock('../../hooks/useJournalRealtime', () => ({
 }));
 
 // 090 T005: the frame's own parts, mounted for real by the wrapper cases.
-jest.mock('../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 // T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
 jest.mock('../../hooks/useStoryBacklogCount', () => {
