@@ -1139,7 +1139,12 @@ describe('ToWriteList: accessibility and text size (104 FR-017)', () => {
     expect(shown.some((t) => t.includes(longCity))).toBe(true);
     // (The one-line "Put back" button label is today's Pill, not a name.)
     const inPill = (t) => { for (let up = t.parent; up; up = up.parent) if (up.props && up.props.testID === 'frame-pill') return true; return false; };
-    for (const t of root.findAllByType(Text).filter((x) => !inPill(x))) {
+    const inInitials = (t) => { for (let up = t.parent; up; up = up.parent) if (up.props && typeof up.props.testID === 'string' && up.props.testID.startsWith('to-write-initials-')) return true; return false; };
+    // The initials tile letters are decoration in a fixed tile: they carry a 1.3 cap so they cannot spill out.
+    const tileLetters = root.findAllByType(Text).filter(inInitials);
+    expect(tileLetters.length).toBeGreaterThan(0);
+    for (const t of tileLetters) expect(t.props.maxFontSizeMultiplier).toBe(1.3);
+    for (const t of root.findAllByType(Text).filter((x) => !inPill(x) && !inInitials(x))) {
       expect(t.props.numberOfLines).toBeUndefined();
       expect(t.props.ellipsizeMode).toBeUndefined();
       expect(t.props.adjustsFontSizeToFit).toBeFalsy();

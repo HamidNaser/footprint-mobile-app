@@ -18,6 +18,13 @@ const codes = Object.keys(await res.json())
   .filter((c) => /^[a-z]{2}$/.test(c) && !NOT_COUNTRIES.has(c))
   .sort();
 
+// Sanity check: flagcdn lists 249 ISO countries. Fewer means a bad or partial response -- write nothing.
+const MIN_CODES = 249;
+if (codes.length < MIN_CODES) {
+  console.error(`fetch-flags: only ${codes.length} country codes remain after filtering (expected at least ${MIN_CODES}). Refusing to write flag assets or the generated map.`);
+  process.exit(1);
+}
+
 await fs.mkdir(FLAGS_DIR, { recursive: true });
 for (const cc of codes) {
   const r = await fetch(`https://flagcdn.com/w160/${cc}.png`);

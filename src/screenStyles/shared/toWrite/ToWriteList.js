@@ -5,10 +5,10 @@
  *
  *   <ToWriteList backlog={useStoryBacklog(navigation)} navigation={navigation} returnTo="Home" />
  *
- * - "Tap a memory to write its story.", then the tree (`buildToWriteTree`): countries (flag),
- *   states or regions (the seal, else the Places state drawing), memories; then Unknown location
- *   (pin) and Skipped. Every group is a card that opens and closes on its header; several may be
- *   open. On first showing the newest country, its newest state and the newest memory are open.
+ * - "Tap a memory to write its story.", then the tree (`buildToWriteTree`): countries (headings, each
+ *   picture a flag, else the seal, else initials), states or regions (state rows, seal, else initials),
+ *   memories; then Unknown location (pin) and Skipped. Only an open memory is a card; groups open
+ *   and close on their header; several may be open. On first showing the newest country, its newest state and the newest memory are open.
  *   The list owns which cards are open, keyed by node keys, and keeps them while mounted and
  *   across re-reads; a card that appears later starts closed.
  * - A memory's arrow opens or closes a strip of up to three photos; the rest of the row, or a photo
@@ -17,8 +17,8 @@
  * - Spinner while loading; "Couldn't load your list." with Try again (never "nothing left"); the
  *   two empty lines, decided from the data as today's screen does; the hook's notice and today's
  *   messages for a memory that could not be opened and a failed Put back.
- * - "Place pictures: credits" while a seal is drawn (research R7).
- * - No connecting lines (104 T008 below overrides this). Colours from `useFrameColours().panel`; White and Dark. It scrolls
+ * - "Place pictures: credits" while a shown flag or seal is drawn (research R7).
+ * - Connecting lines with dots join the tree (104 T008). Colours from `useFrameColours().panel`; White and Dark. It scrolls
  *   itself and draws no header or tabs.
  *
  * 102 T015 (FR-010; US2 scenarios 4, 5): the New Journal passes `period` (with `periodLabel`, the
@@ -218,7 +218,7 @@ function InitialsTile({ testID, size, letters }) {
   const { panel } = useFrameColours();
   return (
     <View testID={testID} style={[layout.tile, { width: size, height: size, backgroundColor: panel.tile }]}>
-      <Text style={[layout.tileText, { color: panel.tileInk }]}>{letters}</Text>
+      <Text maxFontSizeMultiplier={1.3} style={[layout.tileText, { color: panel.tileInk }]}>{letters}</Text>
     </View>
   );
 }
