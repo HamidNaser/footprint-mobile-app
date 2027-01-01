@@ -515,9 +515,16 @@ describe('ToWriteList: look (FR-042)', () => {
     }
     expect(flat(one(root, 'to-write-picture-country:US'))).toMatchObject({ width: 40, height: 40 });
     expect(flat(one(root, 'to-write-pin'))).toMatchObject({ width: 40, height: 40, borderRadius: 9, backgroundColor: panel.tile });
-    // Skipped has no picture.
+    // Skipped keeps the 40pt picture space, empty and hidden from screen readers.
     const skipped = one(root, 'to-write-group-skipped');
-    expect(skipped.findAll((n) => /^to-write-(picture|initials)-|^to-write-pin$/.test(n.props.testID || ''))).toHaveLength(0);
+    const space = one(root, 'to-write-picture-skipped');
+    expect(flat(space)).toMatchObject({ width: 40, height: 40 });
+    expect(flat(space).backgroundColor).toBeUndefined();
+    expect(space.props.accessibilityElementsHidden).toBe(true);
+    expect(space.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(space.findAll((n) => n !== space && typeof n.type !== 'string' && n.props.testID)).toHaveLength(0);
+    expect(space.findAllByType(Text)).toHaveLength(0);
+    expect(skipped.findAll((n) => /^to-write-initials-|^to-write-pin$/.test(n.props.testID || ''))).toHaveLength(0);
     expect(skipped.findAllByType(Image)).toHaveLength(0);
   });
 
@@ -621,6 +628,25 @@ describe('ToWriteList: pictures (104 FR-009 to FR-012)', () => {
     // Other states are untouched, and the failure is kept across a close and open.
     await press(one(root, 'to-write-group-country:US'));
     await press(one(root, 'to-write-group-country:US'));
+    expect(has(root, `to-write-initials-${KANSAS}`)).toBe(true);
+  });
+
+  it('a re-read bringing a different picture for that state tries it again; the failed one stays a tile', async () => {
+    const backlog = makeBacklog();
+    const { root, nav } = await draw(backlog);
+    const box = () => one(root, `to-write-picture-${KANSAS}`);
+    await act(async () => { box().findByType(Image).props.onError({ nativeEvent: { error: 'gone' } }); });
+    expect(has(root, `to-write-initials-${KANSAS}`)).toBe(true);
+    // Same picture on a re-read: still the tile.
+    await redraw({ ...backlog, data: backlogData() }, nav);
+    expect(has(root, `to-write-initials-${KANSAS}`)).toBe(true);
+    // A new picture for Kansas: shown.
+    const newer = { ...KANSAS_SEAL, thumbnailUrl: 'https://upload.wikimedia.org/kansas-new-t.png' };
+    await redraw({ ...backlog, data: backlogData({ pictures: [newer] }) }, nav);
+    expect(has(root, `to-write-initials-${KANSAS}`)).toBe(false);
+    expect(box().findByType(Image).props.source).toEqual({ uri: newer.thumbnailUrl });
+    // And the one that failed is still a tile if it comes back.
+    await redraw({ ...backlog, data: backlogData() }, nav);
     expect(has(root, `to-write-initials-${KANSAS}`)).toBe(true);
   });
 

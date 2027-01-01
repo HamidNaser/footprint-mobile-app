@@ -32,9 +32,9 @@
  * 104 T006 (FR-001 to FR-003, FR-008, FR-009 to FR-012, FR-014, FR-019): overriding 086 above, no
  * country or state is a card. A country, Unknown location and Skipped are headings (a 40pt built-in
  * flag shown whole, else a tile with the code or the name's first two letters; Unknown keeps its
- * pin in the tile colours; Skipped has no picture); a state is a filled row in `panel.region` with
+ * pin in the tile colours; Skipped keeps an empty 40pt space); a state is a filled row in `panel.region` with
  * a 36pt picture: its flag, else its seal, else its initials tile. The Places state drawing is no
- * longer drawn. A picture that fails to load shows the tile instead (failures kept by region key).
+ * longer drawn. A picture that fails to load shows the tile instead (failures kept by region key and address).
  * Memory rows are still today's cards until T007.
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
@@ -152,6 +152,12 @@ export function regionPictureUrl(node) {
   return pictureUrl(node.flag) || pictureUrl(node.seal);
 }
 
+/**
+ * A picture that failed to load, by state and address: a re-read that brings that state a
+ * different picture tries the new one (T009's credits leave out pictures that failed).
+ */
+export const failureKey = (regionKey, url) => `${regionKey}\n${url}`;
+
 /** FR-009: a country's tile letters: its code, else the first two letters of its name. */
 const countryInitials = (node) => (node.countryCode || String(node.label || '').slice(0, 2)).toUpperCase();
 
@@ -223,6 +229,8 @@ function TopPicture({ node }) {
       </View>
     );
   }
+  // Skipped: the heading keeps its 40pt picture space, left empty.
+  if (node.kind === 'skipped') return <View testID={`to-write-picture-${node.key}`} style={layout.countryBox} {...HIDDEN} />;
   if (node.kind !== 'country') return null;
   const flag = flagImage(node.countryCode);
   return (
@@ -236,11 +244,12 @@ function TopPicture({ node }) {
 
 /** FR-010: flag, else seal, else the initials tile; a picture that fails to load becomes the tile, same box. */
 function RegionPicture({ node, failed, onFail }) {
-  const url = failed ? null : regionPictureUrl(node);
+  const picture = regionPictureUrl(node);
+  const url = picture && !failed.has(failureKey(node.key, picture)) ? picture : null;
   return (
     <View testID={`to-write-picture-${node.key}`} style={layout.regionBox} {...HIDDEN}>
       {url
-        ? <Image source={{ uri: url }} style={layout.regionImage} resizeMode="contain" onError={() => onFail(node.key)} />
+        ? <Image source={{ uri: url }} style={layout.regionImage} resizeMode="contain" onError={() => onFail(failureKey(node.key, url))} />
         : <InitialsTile testID={`to-write-initials-${node.key}`} size={REGION_PICTURE} letters={node.initials} />}
     </View>
   );
@@ -346,7 +355,7 @@ function RegionGroup({ node, ctx }) {
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${node.label}, ${node.countText}`}
       >
-        <RegionPicture node={node} failed={ctx.failed.has(node.key)} onFail={ctx.fail} />
+        <RegionPicture node={node} failed={ctx.failed} onFail={ctx.fail} />
         <View style={layout.titles}>
           <Text style={[layout.regionName, { color: panel.text }]}>{node.label}</Text>
           <Text style={[layout.count, { color: panel.secondary }]}>{node.countText}</Text>
@@ -427,7 +436,7 @@ export function ToWriteList({ backlog, navigation, returnTo, onImport, period, p
   if (openKeys === null && seedable) setOpenKeys(new Set(firstOpenKeys(tree)));
   const open = openKeys || (seedable ? new Set(firstOpenKeys(tree)) : new Set());
 
-  // 104 T006 (FR-010): state pictures that failed to load, by region key; they show the initials tile.
+  // 104 T006 (FR-010): state pictures that failed to load, by `failureKey(region key, url)`; they show the initials tile.
   const [failed, setFailed] = useState(() => new Set());
   const fail = useCallback((key) => {
     setFailed((current) => (current.has(key) ? current : new Set(current).add(key)));
