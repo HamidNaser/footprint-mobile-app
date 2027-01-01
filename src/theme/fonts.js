@@ -16,9 +16,9 @@
  *
  * Default, Serif and Monospace need no files at all -- they are already system fonts
  * (`JOURNAL_FONT_FAMILIES.default/.serif/.monospace`) -- so this module only ever loads the
- * other two.
+ * other three (Caveat, Playfair Display, Source Serif 4).
  *
- * Font files: `@expo-google-fonts/caveat` and `@expo-google-fonts/playfair-display` (both
+ * Font files: `@expo-google-fonts/caveat`, `@expo-google-fonts/playfair-display` and `@expo-google-fonts/source-serif-4` (all
  * OFL-licensed, from Google Fonts, via Expo's own maintained packages) rather than hand-downloaded
  * `.ttf`s, because the files ship inside the npm package -- reviewable, versioned, and not a
  * binary blob this change would otherwise be introducing from a URL. Only the Regular weight of
@@ -49,7 +49,7 @@ import { useEffect, useState } from 'react';
 import * as Font from 'expo-font';
 import { Caveat_400Regular } from '@expo-google-fonts/caveat';
 import { PlayfairDisplay_400Regular } from '@expo-google-fonts/playfair-display';
-import { SourceSerif4_400Regular } from '@expo-google-fonts/source-serif-4';
+import { SourceSerif4_400Regular } from '@expo-google-fonts/source-serif-4/400Regular';
 import { JOURNAL_FONT_FAMILIES, DEFAULT_FONT } from './journalLook';
 
 /**
@@ -67,7 +67,7 @@ const LOADABLE_FONT_FILES = Object.freeze({
 });
 
 /**
- * Whether each loadable font has *finished loading successfully*. Starts `false` for both --
+ * Whether each loadable font has *finished loading successfully*. Starts `false` for all three --
  * "not yet" and "failed" look the same to a caller, and both mean "draw Default for now" (FR-011).
  * Only this module ever writes to it, and only `markLoaded` does (from `loadJournalFonts`), so a
  * screen cannot put it in an inconsistent state by calling the lookups.

@@ -17,9 +17,9 @@
  * three factors the web uses (`TEXT_SIZE_SCALE` in `foot-print-web`'s `JournalContext.jsx`), so
  * one account reads the same on both. On top of that each font carries its own factor, because
  * the same point size does not read the same in every typeface: Handwriting is 1.25 (research
- * R4) and the other four are 1. The two multiply, so Large Handwriting is 1.25 x 1.25.
+ * R4) and the other five are 1. The two multiply, so Large Handwriting is 1.25 x 1.25.
  *
- * **Font** (FR-011's scale half). The five ids and their families are here; loading the two
+ * **Font** (FR-011's scale half). The six ids and their families are here; loading the three
  * bundled files is T011's job. A caller that knows a font has not loaded passes
  * `fontAvailable`, and the style falls back to Default -- family AND scale, so the words do not
  * come out 25% too big in a typeface that was never meant to be scaled.

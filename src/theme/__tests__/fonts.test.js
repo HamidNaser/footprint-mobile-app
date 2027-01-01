@@ -325,3 +325,13 @@ describe('addFontsLoadedListener (I2)', () => {
     expect(good).toHaveBeenCalled();
   });
 });
+
+describe('fonts.js import path', () => {
+  it('imports Source Serif 4 from its single-weight entry, not the package root (which bundles all 16 weights)', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'fonts.js'), 'utf8');
+    expect(src).toMatch(/from '@expo-google-fonts\/source-serif-4\/400Regular'/);
+    expect(src).not.toMatch(/from '@expo-google-fonts\/source-serif-4'/);
+  });
+});
