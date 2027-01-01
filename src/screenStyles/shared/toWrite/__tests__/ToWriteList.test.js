@@ -25,7 +25,7 @@ import { ActivityIndicator, Image, Linking, Modal, ScrollView, StyleSheet, Text 
 import renderer, { act } from 'react-test-renderer';
 
 import ToWriteListDefault, {
-  ToWriteList, INTRO, LOAD_ERROR, NOTHING_IMPORTED, NOTHING_LEFT, OPEN_FAILED, PUT_BACK_FAILED,
+  ToWriteList, isolatePlaceLine, INTRO, LOAD_ERROR, NOTHING_IMPORTED, NOTHING_LEFT, OPEN_FAILED, PUT_BACK_FAILED,
 } from '../ToWriteList';
 import { buildToWriteTree, todayCivil } from '../toWriteTree';
 import { REFRESH_FAILED } from '../useStoryBacklog';
@@ -228,9 +228,28 @@ describe('ToWriteList: the tree', () => {
     const { root } = await draw(makeBacklog());
     const node = buildToWriteTree(backlogData(), { today: todayCivil() })[0].children[0].children[0];
     const row = one(root, 'to-write-memory-e1');
-    expect(row.findAllByType(Text).map((t) => t.props.children)).toEqual([node.dateText, 'Lenexa · 12 photos']);
+    expect(row.findAllByType(Text).map((t) => t.props.children)).toEqual([node.dateText, '\u2068Lenexa\u2069 · 12 photos']);
     const thumb = one(root, 'to-write-thumb-e1');
     expect(thumb.props.source).toEqual({ uri: 'https://cdn.test/e1-1.jpg' });
+  });
+
+  // 104 T010 (FR-016; US4 scenario 1)
+  it('isolates an Arabic city in its own direction, the line left-to-right and at the left', async () => {
+    const data = backlogData({ places: [{ placeId: 'p9', placeName: 'عمّان', memories: [mem('e9', '2026-11-28', { ...JO, region: 'Amman', city: 'عمّان' })] }], skipped: [], count: 1 });
+    const { root } = await draw(makeBacklog({ data, count: 1 }));
+    const place = one(root, 'to-write-memory-e9').findAllByType(Text)[1];
+    const text = place.props.children;
+    expect(text.startsWith('\u2068')).toBe(true);
+    expect(text).toContain('عمّان\u2069 · 3 photos');
+    expect(flat(place)).toMatchObject({ writingDirection: 'ltr', textAlign: 'left' });
+    expect(one(root, 'to-write-memory-e9').props.accessibilityLabel).not.toMatch(/[\u2068\u2069]/);
+  });
+
+  it('keeps an English place line\'s wording and a line with no place part', () => {
+    expect(isolatePlaceLine('Lenexa · 12 photos').replace(/[\u2068\u2069]/g, '')).toBe('Lenexa · 12 photos');
+    expect(isolatePlaceLine('A · B · 2 photos')).toBe('\u2068A · B\u2069 · 2 photos');
+    expect(isolatePlaceLine('3 photos')).toBe('3 photos');
+    expect(isolatePlaceLine('')).toBe('');
   });
 
   it('draws Unknown location with a pin and no flag', async () => {

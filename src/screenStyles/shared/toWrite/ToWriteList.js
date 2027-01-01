@@ -130,7 +130,7 @@ const layout = {
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingVertical: 6, gap: 10 },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' },
   date: { fontSize: 14.5, fontWeight: '500' },
-  place: { fontSize: 12.5, marginTop: 1 },
+  place: { fontSize: 12.5, marginTop: 1, writingDirection: 'ltr', textAlign: 'left' },
   // The chevron's box is 27 (45 to touch with its slop); -1.5 sets its middle level with the group chevrons'.
   arrow: { width: ARROW, height: ARROW, alignItems: 'center', justifyContent: 'center', marginRight: -1.5 },
   thumbBox: { width: MEMORY_PHOTO, height: MEMORY_PHOTO, borderRadius: 10, overflow: 'hidden' },
@@ -264,6 +264,18 @@ function RegionPicture({ node, failed, onFail }) {
 }
 
 /**
+ * 104 T010 (FR-016; research R5): the place part of "City · N photos" (everything before the LAST
+ * " · ") is wrapped in first-strong isolate ... pop isolate, so an Arabic or Hebrew name reads in its
+ * own direction and the rest stays in the app's. With no " · " the text is returned unchanged.
+ */
+export function isolatePlaceLine(text) {
+  const s = String(text ?? '');
+  const i = s.lastIndexOf(' · ');
+  if (i <= 0) return s;
+  return `\u2068${s.slice(0, i)}\u2069${s.slice(i)}`;
+}
+
+/**
  * 104 T007 (FR-004, FR-005): a memory. Closed: its row, no card, with a divider below when the next
  * memory is closed too. Open: the one card, holding its row and the strip.
  */
@@ -294,7 +306,7 @@ function MemoryRow({ node, skipped, open, divider, busy, onToggle, onWrite, onPu
           </View>
           <View style={layout.titles}>
             <Text style={[layout.date, { color: panel.text }]}>{dateText}</Text>
-            <Text style={[layout.place, { color: panel.secondary }]}>{metaText}</Text>
+            <Text style={[layout.place, { color: panel.secondary }]}>{isolatePlaceLine(metaText)}</Text>
           </View>
         </Pressable>
         {skipped ? (
