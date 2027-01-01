@@ -528,6 +528,18 @@ describe('073 T008 getJournalTextStyle: font', () => {
     expect(style.fontSize).toBe(15);
   });
 
+  it('Book serif draws Source Serif 4 when available and Default until it has loaded (T012)', () => {
+    const loaded = getJournalTextStyle(
+      look({ font: 'bookserif' }), 'white', white, { fontAvailable: () => true },
+    );
+    expect(loaded.fontFamily).toBe('SourceSerif4');
+    const notYet = getJournalTextStyle(
+      look({ font: 'bookserif' }), 'white', white, { fontAvailable: () => false },
+    );
+    expect(notYet.fontFamily).toBeUndefined();
+    expect(notYet.fontSize).toBe(15);
+  });
+
   it('asks about the font actually chosen, and keeps a font that has loaded', () => {
     const asked = [];
     const style = getJournalTextStyle(

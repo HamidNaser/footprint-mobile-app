@@ -92,7 +92,7 @@ class SettingsApiClass {
    * What the server will refuse with 400 `{reason: 'invalid_value', message}` (see
    * `SettingsController.UpdateLookSettings`), which `ApiClient` raises as an `ApiError` whose
    * `message` is the server's own: `journalType`/`backgroundId` missing or over 100 characters;
-   * `font` not one of `default|serif|monospace|handwriting|elegant`; `textSize` not one of
+   * `font` not one of `default|serif|monospace|handwriting|elegant|bookserif` (Book serif, Source Serif 4); `textSize` not one of
    * `small|medium|large`; `textColour` neither `#RRGGBB` nor null. The server is the source of
    * truth for all four -- nothing is validated twice here.
    *

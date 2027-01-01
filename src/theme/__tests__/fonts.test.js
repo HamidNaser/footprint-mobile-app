@@ -149,11 +149,47 @@ describe('108: bookserif (Source Serif 4)', () => {
   });
 
   it('bumps the fonts version when it lands, so useFontsReady re-renders', async () => {
-    const { loadJournalFonts, addFontsLoadedListener } = freshFonts();
+    const loadAsync = jest.fn(async () => undefined);
+    const { loadJournalFonts, addFontsLoadedListener } = freshFonts({ loadAsync });
     const seen = [];
     addFontsLoadedListener((v) => seen.push(v));
     await loadJournalFonts();
-    expect(seen.length).toBe(3);
+    // One announcement per loadable font, derived from how many files were registered so adding
+    // a font never breaks this. Book serif is one of them, so at least three.
+    expect(loadAsync.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(seen.length).toBe(loadAsync.mock.calls.length);
+  });
+
+  it('useFontsReady re-renders a component when bookserif finishes loading', async () => {
+    const loadAsync = jest.fn(async () => undefined);
+    const { loadJournalFonts, useFontsReady, isFontAvailable } = freshFonts({ loadAsync });
+    // eslint-disable-next-line global-require
+    const TestRenderer = require('react-test-renderer');
+    // eslint-disable-next-line global-require
+    const ReactLib = require('react');
+    const { act } = TestRenderer;
+    const renders = [];
+    function Probe() {
+      const token = useFontsReady();
+      renders.push({ token, bookserif: isFontAvailable('bookserif') });
+      return null;
+    }
+
+    let tree;
+    await act(async () => {
+      tree = TestRenderer.create(ReactLib.createElement(Probe));
+    });
+    expect(renders[renders.length - 1].bookserif).toBe(false);
+    const before = renders[renders.length - 1].token;
+
+    await act(async () => {
+      await loadJournalFonts();
+    });
+
+    const last = renders[renders.length - 1];
+    expect(last.bookserif).toBe(true);
+    expect(last.token).not.toBe(before);
+    tree.unmount();
   });
 });
 

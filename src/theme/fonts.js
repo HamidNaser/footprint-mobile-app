@@ -42,7 +42,7 @@
  *   const family = fontFamilyFor(look.font);
  *
  * ⚠ `useFontsReady` is not optional for anything that caches the answer (a `useMemo`, a style
- * built once). The two loadable fonts arrive *after* the first render by design, and a component
+ * built once). The loadable fonts (Caveat, Playfair Display, Source Serif 4) arrive *after* the first render by design, and a component
  * that never hears about it draws Default for the rest of the session -- see I2 below.
  */
 import { useEffect, useState } from 'react';
@@ -53,7 +53,7 @@ import { SourceSerif4_400Regular } from '@expo-google-fonts/source-serif-4';
 import { JOURNAL_FONT_FAMILIES, DEFAULT_FONT } from './journalLook';
 
 /**
- * The two fonts that need files, each keyed by the exact `JOURNAL_FONT_FAMILIES` id and naming
+ * The fonts that need files (Handwriting, Elegant, Book serif), each keyed by the exact `JOURNAL_FONT_FAMILIES` id and naming
  * the exact family `Font.loadAsync` registers it under -- which is also the exact string
  * `JOURNAL_FONT_FAMILIES` carries for that id. Keeping that string in one place (rather than
  * writing `'Caveat'`/`'PlayfairDisplay'` out a second time here) is what makes the two files
@@ -158,7 +158,7 @@ export function useFontsReady() {
 }
 
 /**
- * Loads Caveat and Playfair Display with `expo-font`. Call once, at app start, without awaiting
+ * Loads Caveat, Playfair Display and Source Serif 4 (Book serif) with `expo-font`. Call once, at app start, without awaiting
  * it before the first render (US4 acceptance scenario 3: a font not yet loaded draws Default,
  * it does not delay anything). Safe to call more than once -- `expo-font` treats loading an
  * already-loaded family as a no-op -- though the app is expected to call it exactly once.
@@ -196,7 +196,7 @@ export async function loadJournalFonts() {
 
 /**
  * Whether `fontId` can be drawn right now. `default`/`serif`/`monospace` are always `true` --
- * they are system fonts, nothing to load. `handwriting`/`elegant` are `true` only once
+ * they are system fonts, nothing to load. `handwriting`/`elegant`/`bookserif` are `true` only once
  * `loadJournalFonts` has resolved that one successfully. Anything else -- an id the phone does
  * not offer, or a non-string -- is `false`, never a thrown error.
  *
