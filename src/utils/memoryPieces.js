@@ -388,4 +388,18 @@ export function toNumberedPieces(entry, serverUpdatedAt) {
   };
 }
 
+/**
+ * The memory's own place, for a memory whose photographs and videos carry none -- an import made
+ * before each of them kept its own place has one only on the memory, and drew no map.
+ *
+ * Null when any piece has a place (the pieces' places are the map then), when there is no
+ * photograph or video, or when the memory itself names no place.
+ */
+export function wholeMemoryPlace(entry) {
+  const pieces = expand(entry);
+  if (pieces.some((piece) => hasPlace(piece.location))) return null;
+  if (!pieces.some((piece) => piece.mediaIndex !== null && piece.kind !== 'audio')) return null;
+  return hasPlace(entry?.location) ? entry.location : null;
+}
+
 export default toNumberedPieces;

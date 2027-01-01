@@ -87,6 +87,18 @@ const hashFile = (uri) => require('../utils/contentHash').contentHash(uri);
 // test that has not set Expo up (App.webAuth.test.js) -- so lazy as well.
 const buildPhotoMetadata = (...args) => require('../utils/photoMetadata').buildPhotoMetadata(...args);
 
+/**
+ * The journal reads the phone's own copy, which the automatic check refreshes only every five minutes.
+ * Lazy like the rest, and never the import's failure: the automatic check still comes.
+ */
+function fetchNewEntries() {
+  try {
+    require('../sync/SyncEngine').SyncEngine.sync().catch(() => {});
+  } catch {
+    // Nothing to do: see above.
+  }
+}
+
 /** The real side effects, each refusing to run once `live()` is false (an abandoned run). */
 function realDeps(live) {
   const guard = (fn) => async (...args) => {
@@ -232,6 +244,7 @@ export function ImportRunProvider({ children }) {
         });
         const unfinished = await settle(outcome);
         if (live()) setState((s) => ({ ...s, running: false, phase: 'done', outcome, unfinished }));
+        if (live() && outcome?.entriesCreated > 0) fetchNewEntries();
       } catch (failure) {
         const unfinished = await settle(null);
         if (live()) {

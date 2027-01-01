@@ -43,7 +43,7 @@ import { pinColour } from '../map/NumberedPin';
 // One function decides the order, the numbers and the groups of a memory's pieces. The card
 // badges the pieces from it and `MemoryRouteMap` draws the pins from it, which is what makes a
 // badge and a pin agree (FR-023, research R10).
-import { toNumberedPieces } from '../../utils/memoryPieces';
+import { toNumberedPieces, wholeMemoryPlace } from '../../utils/memoryPieces';
 import AddedLaterMark from './AddedLaterMark';
 import { pieceIsAddedLater } from '../../utils/addedLater';
 import { makeStyles } from '../../theme/makeStyles';
@@ -1111,10 +1111,10 @@ const JournalEntryCardBody = ({
     return {
       badges: byPiece,
       mediaBadges: byBlock,
-      hasPlaces: byPiece.size > 0,
+      hasPlaces: byPiece.size > 0 || wholeMemoryPlace(entry) !== null,
       // Whether the mounted map will also show its "k pieces without a place" line, which
       // makes the slot taller -- so the placeholder has to know too (FR-026, round-1 item 1).
-      withoutPlace: withoutPlaceCount > 0,
+      withoutPlace: byPiece.size > 0 && withoutPlaceCount > 0,
       // 103 T008: every piece, numbered or not -- the line is drawn for two or more (FR-007).
       pieceCount: pieces.length,
     };

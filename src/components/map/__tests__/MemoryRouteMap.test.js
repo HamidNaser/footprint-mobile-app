@@ -895,3 +895,47 @@ describe('the premium map (102 T019)', () => {
     expect(labels(tree)).toEqual(['2', '3']);
   });
 });
+
+// An imported memory made before each photo kept its own place has a place only as a whole.
+describe('a memory placed only as a whole', () => {
+  const HOME = { lat: 38.9822, lng: -94.6708, name: 'Overland Park' };
+  const entry = {
+    location: HOME,
+    contentBlocks: [photos([photo('a'), photo('b')])],
+  };
+
+  it("draws one pin at the memory's own place, named, with no count of pieces", () => {
+    const tree = render({ entry });
+
+    expect(markers(tree).map((m) => m.props.coordinate)).toEqual([
+      { latitude: HOME.lat, longitude: HOME.lng },
+    ]);
+    expect(textAt(tree, 'memory-route-map-subtitle')).toBe('Overland Park');
+    expect(textAt(tree, 'memory-route-map-without-place')).toBeNull();
+    expect(polylines(tree)).toHaveLength(0);
+    expect(map(tree).props.region.latitude).toBeCloseTo(HOME.lat);
+  });
+
+  it('shows the same heading in a browser', async () => {
+    const tree = await mount(MemoryRouteMapWeb, { entry });
+
+    expect(textAt(tree, 'memory-route-map-subtitle')).toBe('Overland Park');
+    expect(textAt(tree, 'memory-route-map-without-place')).toBeNull();
+  });
+
+  it('draws nothing for a memory with a place and no photograph or video', () => {
+    const tree = render({ entry: { location: HOME, contentBlocks: [text('hello')] } });
+
+    expect(maps(tree)).toHaveLength(0);
+  });
+
+  it("leaves the pieces' own places in charge once any piece has one", () => {
+    const tree = render({
+      entry: { location: HOME, contentBlocks: [photos([photo('a', { location: BUS })])] },
+    });
+
+    expect(markers(tree).map((m) => m.props.coordinate)).toEqual([
+      { latitude: BUS.lat, longitude: BUS.lng },
+    ]);
+  });
+});

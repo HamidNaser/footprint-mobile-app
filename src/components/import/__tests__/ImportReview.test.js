@@ -4,7 +4,8 @@
  * screen owns the choice, the journal and the run (ImportScreen.test.js covers the wiring).
  */
 import React from 'react';
-import { Alert, Image, Modal, Text } from 'react-native';
+import { Alert, Modal, Text } from 'react-native';
+import { Image } from 'expo-image';
 import renderer, { act } from 'react-test-renderer';
 import ImportReview, { ChosenPhotosPage } from '../ImportReview';
 
