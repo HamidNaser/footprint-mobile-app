@@ -147,7 +147,7 @@ const cardStyle = (tree) => StyleSheet.flatten(tree.toJSON().props.style);
 // ---------------------------------------------------------------------------------------
 
 describe('073 T009: entry text uses the account font, size and colour (FR-006)', () => {
-  it.each(['default', 'serif', 'monospace', 'handwriting', 'elegant'])(
+  it.each(['default', 'serif', 'monospace', 'handwriting', 'elegant', 'bookserif'])(
     'applies the %s font to the entry text',
     async (font) => {
       const look = { ...NEVER_CHOSEN, font, textSize: 'medium' };
@@ -184,6 +184,17 @@ describe('073 T009: entry text uses the account font, size and colour (FR-006)',
     const style = entryTextStyle(tree);
 
     expect(style.color).toBe(expected.color);
+  });
+
+  it('108: Book serif draws SourceSerif4 once loaded, and Default before', async () => {
+    const look = { ...NEVER_CHOSEN, font: 'bookserif', textSize: 'medium' };
+    LookService.getCachedLookSync.mockReturnValue(look);
+    let tree = await render(entryWith(), { theme: 'white' });
+    expect(entryTextStyle(tree).fontFamily).toBe('SourceSerif4');
+
+    isFontAvailable.mockImplementation((id) => id !== 'bookserif');
+    tree = await render(entryWith(), { theme: 'white' });
+    expect(entryTextStyle(tree).fontFamily).toBeUndefined();
   });
 
   it('falls back to the Default family when fonts.js says the font has not loaded (T011 integration)', async () => {
