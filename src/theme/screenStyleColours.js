@@ -61,10 +61,13 @@ const FIXED = {
   white: {
     page: '#f8f5ef', card: '#ffffff', accent: '#875333', text: '#302b25', secondary: '#686762',
     border: '#e5ded5', connector: '#cfc4b6', onAccent: '#ffffff',
+    // 104 T002: state row, initials tile, divider between closed memories.
+    region: '#efe8de', tile: '#e6dacb', divider: '#ece5db',
   },
   dark: {
     page: '#111820', card: '#1d2631', accent: '#d3a477', text: '#f4efe7', secondary: '#b4bdc8',
     border: '#35404e', connector: '#4a5666', onAccent: '#111820',
+    region: '#252f3b', tile: '#303b49', divider: '#2a3441',
   },
 };
 
@@ -93,6 +96,14 @@ export function screenStyleColours(look) {
     strongEdge: f.accent,
     connector: f.connector,
     text: f.text,
+    // 104 T002: the untold-stories list.
+    solid: f.card,
+    region: f.region,
+    tile: f.tile,
+    tileInk: f.accent,
+    divider: f.divider,
+    secondary: f.secondary,
+    accent: f.accent,
     // 103 T015 fix: today's amber for a "Not shared" line, moved the least that reaches 4.5:1 on the card.
     warnText: adapt(AMBER_TEXT[dark ? 'dark' : 'white'], [f.card], 4.5, dark ? 1 : -1),
   };
