@@ -1003,6 +1003,153 @@ describe('ToWriteList: pictures (104 FR-009 to FR-012)', () => {
   });
 });
 
+// 104 T011 (FR-017; US3): accessibility and large text on the redrawn list: labels and states as today,
+// 44pt touch areas, decoration hidden, names that wrap.
+describe('ToWriteList: accessibility and text size (104 FR-017)', () => {
+  const HIDE = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' };
+  const hiddenUp = (node) => {
+    for (let up = node; up; up = up.parent) {
+      if (up.props && up.props.accessibilityElementsHidden === true && up.props.importantForAccessibility === 'no-hide-descendants') return true;
+    }
+    return false;
+  };
+  const slopOf = (node) => ({ top: 0, bottom: 0, left: 0, right: 0, ...(node.props.hitSlop || {}) });
+  const reach = (node) => {
+    const s = flat(node);
+    const slop = slopOf(node);
+    return {
+      h: Math.max(s.height || 0, s.minHeight || 0) + slop.top + slop.bottom,
+      w: Math.max(s.width || 0, s.minWidth || 0) + slop.left + slop.right,
+    };
+  };
+  const expanded = (node) => node.props.accessibilityState && node.props.accessibilityState.expanded;
+
+  it('every group header is a button named "<name>, <count text>" with an expanded state that follows open and close', async () => {
+    const { root } = await draw(makeBacklog());
+    const expected = {
+      'country:US': 'United States, 3 memories • 2 states',
+      'country:JO': null,
+      [KANSAS]: 'Kansas, 2 memories',
+      unknown: 'Unknown location, 1 memory',
+      skipped: null,
+    };
+    for (const key of Object.keys(expected)) {
+      const header = one(root, `to-write-group-${key}`);
+      expect(header.props.accessibilityRole).toBe('button');
+      const node = buildToWriteTree(backlogData(), { today: todayCivil() });
+      const find = (list) => list.reduce((hit, n) => hit || (n.key === key ? n : find(n.children || [])), null);
+      const n = find(node);
+      expect(header.props.accessibilityLabel).toBe(`${n.label}, ${n.countText}`);
+      if (expected[key]) expect(header.props.accessibilityLabel).toBe(expected[key]);
+    }
+    for (const key of ['country:US', 'unknown', 'skipped', KANSAS]) {
+      const was = expanded(one(root, `to-write-group-${key}`));
+      expect(typeof was).toBe('boolean');
+      await press(one(root, `to-write-group-${key}`));
+      expect(expanded(one(root, `to-write-group-${key}`))).toBe(!was);
+      await press(one(root, `to-write-group-${key}`));
+      expect(expanded(one(root, `to-write-group-${key}`))).toBe(was);
+    }
+  });
+
+  it('a memory row is named "Write <date>, <place line>"; its chevron "Show photos / Hide photos, <date>" with its expanded state', async () => {
+    const { root } = await draw(makeBacklog());
+    const node = buildToWriteTree(backlogData(), { today: todayCivil() })[0].children[0].children[1];
+    expect(one(root, 'to-write-memory-e2').props.accessibilityLabel).toBe(`Write ${node.dateText}, ${node.metaText}`);
+    expect(one(root, 'to-write-memory-e2').props.accessibilityRole).toBe('button');
+    let arrow = one(root, 'to-write-arrow-e2');
+    expect(arrow.props.accessibilityLabel).toBe(`Show photos, ${node.dateText}`);
+    expect(expanded(arrow)).toBe(false);
+    await press(arrow);
+    arrow = one(root, 'to-write-arrow-e2');
+    expect(arrow.props.accessibilityLabel).toBe(`Hide photos, ${node.dateText}`);
+    expect(expanded(arrow)).toBe(true);
+  });
+
+  it('photos in the strip are named "Write <date>, photo N"', async () => {
+    const { root } = await draw(makeBacklog());
+    const node = buildToWriteTree(backlogData(), { today: todayCivil() })[0].children[0].children[0];
+    for (let i = 0; i < 3; i += 1) {
+      const photo = one(root, `to-write-photo-e1-${i}`);
+      expect(photo.props.accessibilityRole).toBe('button');
+      expect(photo.props.accessibilityLabel).toBe(`Write ${node.dateText}, photo ${i + 1}`);
+    }
+  });
+
+  it('every header, memory row, chevron and strip photo keeps a touch area of 44pt or more', async () => {
+    const { root } = await draw(makeBacklog());
+    await press(one(root, 'to-write-group-skipped'));
+    await press(one(root, 'to-write-group-unknown'));
+    const groups = root.findAll((n) => typeof n.type !== 'string' && /^to-write-group-/.test(n.props.testID || '') && n.props.accessibilityRole);
+    expect(groups.length).toBeGreaterThanOrEqual(5);
+    for (const g of groups) expect(reach(g).h).toBeGreaterThanOrEqual(44);
+    // A memory's button fills its row, which is at least 44 high.
+    for (const id of ['e1', 'e2', 'e6']) {
+      expect(flat(one(root, `to-write-row-${id}`)).minHeight).toBeGreaterThanOrEqual(44);
+      expect(flat(one(root, `to-write-memory-${id}`)).alignSelf).toBe('stretch');
+      const arrow = one(root, `to-write-arrow-${id}`);
+      expect(reach(arrow).h).toBeGreaterThanOrEqual(44);
+      expect(reach(arrow).w).toBeGreaterThanOrEqual(44);
+    }
+    for (const key of ['country:US', KANSAS, 'unknown', 'skipped']) {
+      const box = flat(one(root, `to-write-chevron-${key}`));
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    for (let i = 0; i < 3; i += 1) expect(reach(one(root, `to-write-photo-e1-${i}`)).h).toBeGreaterThanOrEqual(44);
+  });
+
+  it('flags, seals, initials tiles and the pin are hidden from screen readers, as are lines and dots', async () => {
+    const data = backlogData({ places: [{ placeId: 'p', placeName: 'x', memories: [
+      mem('q1', '2026-11-01', { countryCode: 'QQ', country: 'Qland', region: 'Zed', city: 'Zz' }),
+      mem('n1', '2026-10-01', { country: 'narnia' }),
+      mem('e1', '2026-11-28', { ...US, region: 'Kansas', city: 'Lenexa' }),
+      mem('u1', '2026-09-01', {}, { placeName: null }),
+    ] }] });
+    const { root } = await draw(makeBacklog({ data }));
+    await press(one(root, 'to-write-group-unknown'));
+    const ids = root.findAll((n) => typeof n.type !== 'string'
+      && /^to-write-(picture|initials|pin|line|dot)/.test(n.props.testID || ''));
+    const seen = new Set(ids.map((n) => n.props.testID));
+    for (const want of ['to-write-picture-country:US', 'to-write-picture-country:QQ', 'to-write-initials-country:QQ',
+      'to-write-initials-country:narnia', `to-write-picture-${KANSAS}`, 'to-write-pin', 'to-write-picture-skipped']) {
+      expect(seen.has(want)).toBe(true);
+    }
+    for (const n of ids) expect(hiddenUp(n)).toBe(true);
+    for (const n of root.findAllByType(Image)) {
+      if (/^https:\/\/cdn\.test\//.test((n.props.source || {}).uri || '')) continue; // memory photos are inside buttons with names
+      expect(hiddenUp(n)).toBe(true);
+    }
+    expect(Object.keys(HIDE)).toHaveLength(2);
+  });
+
+  it('names, counts, dates and place lines have no line limit, so they wrap at large text sizes', async () => {
+    const longState = 'Schleswig-Holstein-Sonderburg-Glücksburg-und-Augustenburg Region with a Very Long Name';
+    const longCountry = 'The Democratic Republic of the Extraordinarily Long Country Name';
+    const longCity = 'Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch-on-the-Water';
+    const data = backlogData({ places: [{ placeId: 'p', placeName: 'x', memories: [
+      mem('L1', '2026-11-28', { countryCode: 'ZZ', country: longCountry, region: longState, city: longCity }),
+      mem('u1', '2026-09-01', {}, { placeName: null }),
+    ] }] });
+    const { root } = await draw(makeBacklog({ data }));
+    await press(one(root, 'to-write-group-skipped'));
+    await press(one(root, 'to-write-group-unknown'));
+    const shown = texts(root);
+    expect(shown).toContain(longCountry);
+    expect(shown).toContain(longState);
+    expect(shown.some((t) => t.includes(longCity))).toBe(true);
+    // (The one-line "Put back" button label is today's Pill, not a name.)
+    const inPill = (t) => { for (let up = t.parent; up; up = up.parent) if (up.props && up.props.testID === 'frame-pill') return true; return false; };
+    for (const t of root.findAllByType(Text).filter((x) => !inPill(x))) {
+      expect(t.props.numberOfLines).toBeUndefined();
+      expect(t.props.ellipsizeMode).toBeUndefined();
+      expect(t.props.adjustsFontSizeToFit).toBeFalsy();
+    }
+    // Text containers grow and share the row: they are flexible, and the chevron keeps its own 44pt box.
+    expect(flat(one(root, `to-write-chevron-country:ZZ`)).width).toBe(44);
+  });
+});
+
 describe('ToWriteList: source', () => {
   it('has no colour literals and no Home-only assumptions', () => {
     const fs = require('fs');

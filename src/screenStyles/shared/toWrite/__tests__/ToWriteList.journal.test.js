@@ -15,6 +15,7 @@ import renderer, { act } from 'react-test-renderer';
 
 import { ToWriteList, NOTHING_IMPORTED } from '../ToWriteList';
 import { REFRESH_FAILED } from '../useStoryBacklog';
+import { openMemoryToWrite } from '../../../../services/openMemoryToWrite';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -236,5 +237,25 @@ describe('102 T015: an empty period (FR-010, US2 scenario 5)', () => {
     expect(texts(root)).toContain('Tap a memory to write its story.');
     expect(texts(root)).not.toContain('No untold stories on August 2025.');
     expect(showAllButtons(root)).toHaveLength(0);
+  });
+});
+
+// 104 T011 (SC-006; US3 scenario 5): writing from a row or a strip photo on the New Journal comes back to the Journal.
+describe('104 T011: writing from the New Journal returns to the Journal (SC-006)', () => {
+  const press = async (node) => { await act(async () => { await node.props.onPress(); }); };
+  const byTestId = (root, id) => root.findAll((n) => n.props.testID === id && typeof n.type !== 'string')[0];
+
+  it.each([['the row', 'to-write-memory-e1'], ['a strip photo', 'to-write-photo-e1-0']])('%s opens the writing page with writeReturnTo "Journal"', async (_name, id) => {
+    openMemoryToWrite.mockResolvedValue({ localId: 'local-1' });
+    const navigate = jest.fn();
+    tree = null;
+    await act(async () => {
+      tree = renderer.create(<ToWriteList backlog={makeBacklog()} navigation={{ navigate }} returnTo="Journal" />);
+    });
+    await press(byTestId(tree.root, id));
+    expect(openMemoryToWrite).toHaveBeenCalledWith('e1');
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate.mock.calls[0][0]).toBe('Capture');
+    expect(navigate.mock.calls[0][1]).toMatchObject({ writeReturnTo: 'Journal' });
   });
 });
