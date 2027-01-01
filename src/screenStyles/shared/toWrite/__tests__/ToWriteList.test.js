@@ -1006,7 +1006,6 @@ describe('ToWriteList: pictures (104 FR-009 to FR-012)', () => {
 // 104 T011 (FR-017; US3): accessibility and large text on the redrawn list: labels and states as today,
 // 44pt touch areas, decoration hidden, names that wrap.
 describe('ToWriteList: accessibility and text size (104 FR-017)', () => {
-  const HIDE = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' };
   const hiddenUp = (node) => {
     for (let up = node; up; up = up.parent) {
       if (up.props && up.props.accessibilityElementsHidden === true && up.props.importantForAccessibility === 'no-hide-descendants') return true;
@@ -1112,7 +1111,8 @@ describe('ToWriteList: accessibility and text size (104 FR-017)', () => {
       && /^to-write-(picture|initials|pin|line|dot)/.test(n.props.testID || ''));
     const seen = new Set(ids.map((n) => n.props.testID));
     for (const want of ['to-write-picture-country:US', 'to-write-picture-country:QQ', 'to-write-initials-country:QQ',
-      'to-write-initials-country:narnia', `to-write-picture-${KANSAS}`, 'to-write-pin', 'to-write-picture-skipped']) {
+      'to-write-initials-country:narnia', `to-write-picture-${KANSAS}`, 'to-write-pin', 'to-write-picture-skipped',
+      `to-write-line-${KANSAS}`, `to-write-dot-${KANSAS}`, 'to-write-line-e1', 'to-write-dot-e1']) {
       expect(seen.has(want)).toBe(true);
     }
     for (const n of ids) expect(hiddenUp(n)).toBe(true);
@@ -1120,7 +1120,6 @@ describe('ToWriteList: accessibility and text size (104 FR-017)', () => {
       if (/^https:\/\/cdn\.test\//.test((n.props.source || {}).uri || '')) continue; // memory photos are inside buttons with names
       expect(hiddenUp(n)).toBe(true);
     }
-    expect(Object.keys(HIDE)).toHaveLength(2);
   });
 
   it('names, counts, dates and place lines have no line limit, so they wrap at large text sizes', async () => {
@@ -1144,8 +1143,13 @@ describe('ToWriteList: accessibility and text size (104 FR-017)', () => {
       expect(t.props.numberOfLines).toBeUndefined();
       expect(t.props.ellipsizeMode).toBeUndefined();
       expect(t.props.adjustsFontSizeToFit).toBeFalsy();
+      // Large system text is honoured: no text opts out of scaling or caps it low.
+      expect(t.props.allowFontScaling).not.toBe(false);
+      if (t.props.maxFontSizeMultiplier !== undefined) expect(t.props.maxFontSizeMultiplier).toBeGreaterThanOrEqual(2);
     }
-    // Text containers grow and share the row: they are flexible, and the chevron keeps its own 44pt box.
+    // The title containers share the row and shrink, so names wrap; the chevron keeps its own 44pt box.
+    const titles = root.findAll((n) => typeof n.type === 'string' && n.type === 'View' && flat(n).flex === 1 && n.findAllByType(Text).length === 2);
+    expect(titles.length).toBeGreaterThanOrEqual(2);
     expect(flat(one(root, `to-write-chevron-country:ZZ`)).width).toBe(44);
   });
 });
