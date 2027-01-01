@@ -162,16 +162,6 @@ function firstOpenKeys(tree) {
   return keys;
 }
 
-/** The seals on screen now: a state's seal is drawn while its country is open. */
-function sealsShown(tree, open) {
-  const seals = [];
-  for (const top of tree) {
-    if (top.kind !== 'country' || !open.has(top.key)) continue;
-    for (const child of top.children) if (child.kind === 'region' && child.seal) seals.push(child.seal);
-  }
-  return seals;
-}
-
 /** A picture's address, as today's seal drawing reads it: the thumbnail, else the full image. */
 const pictureUrl = (picture) => (picture && (picture.thumbnailUrl || picture.imageUrl)) || null;
 
@@ -185,6 +175,25 @@ export function regionPictureUrl(node) {
  * different picture tries the new one (T009's credits leave out pictures that failed).
  */
 export const failureKey = (regionKey, url) => `${regionKey}\n${url}`;
+
+/**
+ * 104 T009 (FR-013): the pictures on screen now, for the credits: for each open country's states,
+ * the flag if any, else the seal (the one `RegionPicture` draws), leaving out one that failed to
+ * load -- that state shows its initials, and never falls back to its seal.
+ */
+function picturesShown(tree, open, failed) {
+  const shown = [];
+  for (const top of tree) {
+    if (top.kind !== 'country' || !open.has(top.key)) continue;
+    for (const child of top.children) {
+      if (child.kind !== 'region') continue;
+      const url = regionPictureUrl(child);
+      if (!url || failed.has(failureKey(child.key, url))) continue;
+      shown.push(pictureUrl(child.flag) ? child.flag : child.seal);
+    }
+  }
+  return shown;
+}
 
 /** FR-009: a country's tile letters: its code, else the first two letters of its name. */
 const countryInitials = (node) => (node.countryCode || String(node.label || '').slice(0, 2)).toUpperCase();
@@ -597,7 +606,7 @@ export function ToWriteList({ backlog, navigation, returnTo, onImport, period, p
         ) : null}
         {toWrite.length === 0 && !emptyPeriod ? <Message testID="to-write-empty" text={NOTHING_LEFT} /> : null}
         {tree.map((node) => <TopGroup key={node.key} node={node} ctx={ctx} />)}
-        <ToWriteCredits seals={sealsShown(tree, open)} />
+        <ToWriteCredits seals={picturesShown(tree, open, failed)} />
       </>
     );
   }

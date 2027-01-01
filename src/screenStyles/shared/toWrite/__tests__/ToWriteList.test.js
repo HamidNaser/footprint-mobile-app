@@ -462,6 +462,50 @@ describe('ToWriteList: seal credits (research R7)', () => {
     openURL.mockRestore();
   });
 
+  // 104 T009 (FR-013): credits name exactly the pictures shown: flag, else seal; never a failed one.
+  const credited = (key, role, n, creator) => ({
+    kind: 'state', key, role,
+    imageUrl: `https://upload.wikimedia.org/${n}.png`, thumbnailUrl: `https://upload.wikimedia.org/${n}-t.png`,
+    creator, licenseName: 'Public domain', sourceUrl: `https://commons.wikimedia.org/wiki/File:${n}.png`,
+  });
+  const KANSAS_FLAG = credited('US/Kansas', 'flag', 'kansas-flag', 'Flag Maker');
+  const creditNames = async (root) => {
+    await press(one(root, 'to-write-credits-link'));
+    return texts(root);
+  };
+
+  it('credits the flag, not the seal, when a state has both', async () => {
+    const { root } = await draw(makeBacklog({ data: backlogData({ pictures: [KANSAS_SEAL, KANSAS_FLAG] }) }));
+    const shown = await creditNames(root);
+    expect(shown).toContain('Flag Maker');
+    expect(shown).not.toContain('Kansas Artist');
+  });
+
+  it('credits the seal when a state has no flag', async () => {
+    const { root } = await draw(makeBacklog());
+    const shown = await creditNames(root);
+    expect(shown).toContain('Kansas Artist');
+  });
+
+  it('a failed picture is not credited, and a failed flag does not fall back to the seal', async () => {
+    const { root } = await draw(makeBacklog({ data: backlogData({ pictures: [KANSAS_SEAL, KANSAS_FLAG] }) }));
+    const image = one(root, `to-write-picture-${KANSAS}`).findByType(Image);
+    await act(async () => { image.props.onError({ nativeEvent: { error: 'gone' } }); });
+    expect(has(root, `to-write-initials-${KANSAS}`)).toBe(true);
+    // Its initials show, so nothing is credited and the link is hidden.
+    expect(has(root, 'to-write-credits-link')).toBe(false);
+  });
+
+  it('a failed seal leaves the link hidden; another state\'s picture keeps it', async () => {
+    const illinoisSeal = credited('US/Illinois', 'seal', 'illinois', 'Illinois Artist');
+    const { root } = await draw(makeBacklog({ data: backlogData({ pictures: [KANSAS_SEAL, illinoisSeal] }) }));
+    const image = one(root, `to-write-picture-${KANSAS}`).findByType(Image);
+    await act(async () => { image.props.onError({ nativeEvent: { error: 'gone' } }); });
+    const shown = await creditNames(root);
+    expect(shown).toContain('Illinois Artist');
+    expect(shown).not.toContain('Kansas Artist');
+  });
+
   it('has no credits link when no seal is drawn', async () => {
     const { root } = await draw(makeBacklog());
     await press(one(root, 'to-write-group-country:US'));
