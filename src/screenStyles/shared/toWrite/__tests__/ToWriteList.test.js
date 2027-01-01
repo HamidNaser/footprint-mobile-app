@@ -19,7 +19,7 @@ jest.mock('../../../../services/openMemoryToWrite', () => ({ openMemoryToWrite: 
 jest.mock('../../../../components/media/DerivativeImage', () => () => null);
 
 import React from 'react';
-import { ActivityIndicator, Linking, Modal, ScrollView, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, ScrollView, StyleSheet, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import ToWriteListDefault, {
@@ -32,7 +32,7 @@ import { openMemoryToWrite } from '../../../../services/openMemoryToWrite';
 import { writeParams } from '../../../../services/storyBacklogSession';
 import { screenStyleColours } from '../../../../theme/screenStyleColours';
 import PlacePicture from '../../../../components/places/PlacePicture';
-import { countryFlag } from '../../../../utils/countryFlag';
+import { flagImage } from '../../../../utils/flagImages';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -199,18 +199,25 @@ describe('ToWriteList: the tree', () => {
     expect(header.findAllByType(Text).map((t) => t.props.children)).toEqual(
       expect.arrayContaining(['United States', '3 memories • 2 states']),
     );
-    const flag = one(root, 'to-write-picture-country:US');
-    expect(flag.type).toBe(PlacePicture.type); // memo()
-    expect(flag.props.items).toEqual([{ type: 'flag', flag: countryFlag('US'), countryCode: 'US' }]);
+    // 104 (FR-009): the flag built into the app, shown whole; no emoji, no request.
+    const images = one(root, 'to-write-picture-country:US').findAllByType(Image);
+    expect(images).toHaveLength(1);
+    expect(images[0].props.source).toBe(flagImage('US'));
+    expect(images[0].props.resizeMode).toBe('contain');
   });
 
-  it('draws a state with its seal, falling back to the Places state drawing, or the drawing alone', async () => {
+  it('draws a state with its seal, else its initials tile; never the Places state drawing', async () => {
     const { root } = await draw(makeBacklog());
-    expect(one(root, `to-write-picture-${KANSAS}`).props.items).toEqual([
-      { type: 'picture', url: KANSAS_SEAL.thumbnailUrl },
-      { type: 'drawing', drawing: 'state' },
-    ]);
-    expect(one(root, `to-write-picture-${ILLINOIS}`).props.items).toEqual([{ type: 'drawing', drawing: 'state' }]);
+    // 104 (FR-010, FR-012): the seal as today (its thumbnail first), shown whole.
+    const seal = one(root, `to-write-picture-${KANSAS}`).findAllByType(Image);
+    expect(seal).toHaveLength(1);
+    expect(seal[0].props.source).toEqual({ uri: KANSAS_SEAL.thumbnailUrl });
+    expect(seal[0].props.resizeMode).toBe('contain');
+    const illinois = one(root, `to-write-picture-${ILLINOIS}`);
+    expect(illinois.findAllByType(Image)).toHaveLength(0);
+    expect(illinois.findAllByType(Text).map((t) => t.props.children)).toEqual(['IL']);
+    expect(has(root, `to-write-initials-${ILLINOIS}`)).toBe(true);
+    expect(root.findAllByType(PlacePicture.type)).toHaveLength(0);
     expect(one(root, `to-write-group-${KANSAS}`).findAllByType(Text).map((t) => t.props.children))
       .toEqual(expect.arrayContaining(['Kansas', '2 memories']));
   });
@@ -473,49 +480,99 @@ describe('ToWriteList: seal credits (research R7)', () => {
 describe('ToWriteList: look (FR-042)', () => {
   const colours = () => screenStyleColours(mockLook);
 
-  it('cards: 1px line, 11px corners, card gradient, 5px apart; open: 1.5px strong edge, no fill', async () => {
-    const { root } = await draw(makeBacklog());
-    const { panel, transparent } = colours();
-    const closed = one(root, 'to-write-card-country:JO');
-    expect(flat(closed)).toMatchObject({ borderWidth: 1, borderRadius: 11, borderColor: panel.line, marginBottom: 5 });
-    const gradient = closed.findAll((n) => n.props.testID === 'frame-gradient' && typeof n.type !== 'string');
-    expect(gradient.length).toBeGreaterThanOrEqual(1);
-    expect(closed.props.children.filter(Boolean)[0].props.colors).toEqual(panel.card);
+  // 104 (FR-001, SC-002): the groups that are no longer cards.
+  const groupKeys = ['country:US', 'country:JO', 'unknown', 'skipped', KANSAS, ILLINOIS];
+  const boxed = (s) => !!(s.borderWidth || s.borderTopWidth || s.borderBottomWidth || s.borderLeftWidth || s.borderRightWidth
+    || s.borderColor);
 
-    const open = one(root, 'to-write-card-country:US');
-    expect(flat(open)).toMatchObject({ borderWidth: 1.5, borderRadius: 11, borderColor: panel.strongEdge, backgroundColor: transparent });
-    const ownGradient = open.props.children.filter(Boolean).filter((c) => c.props && c.props.colors);
-    expect(ownGradient).toHaveLength(0);
+  it('draws no border or card around a country, Unknown location, Skipped or a state', async () => {
+    const { root } = await draw(makeBacklog());
+    await press(one(root, 'to-write-group-skipped'));
+    await press(one(root, 'to-write-group-unknown'));
+    for (const key of groupKeys) {
+      const card = one(root, `to-write-card-${key}`);
+      const header = one(root, `to-write-group-${key}`);
+      for (const node of [card, header]) {
+        expect(boxed(flat(node))).toBe(false);
+        // No card gradient of their own either.
+        expect([].concat(node.props.children).filter((c) => c && c.props && c.props.colors)).toHaveLength(0);
+      }
+      expect(flat(card).backgroundColor).toBeUndefined();
+      if (key.includes('region:')) continue;
+      expect(flat(header).backgroundColor).toBeUndefined();
+    }
   });
 
-  it('header: at least 52 high, 8px 9px padding, 10px gap; title 13 semibold; second line 11 at 72%', async () => {
-    const { root } = await draw(makeBacklog());
-    const header = one(root, 'to-write-group-country:JO');
-    expect(flat(header)).toMatchObject({ minHeight: 52, paddingVertical: 8, paddingHorizontal: 9, gap: 10 });
-    const [title, second] = header.findAllByType(Text).slice(-2); // after the flag
-    expect(flat(title)).toMatchObject({ fontSize: 13, fontWeight: '600' });
-    expect(flat(second)).toMatchObject({ fontSize: 11, opacity: 0.72 });
-  });
-
-  it('round 27px arrow in the selected colour, chevron up open and down closed', async () => {
+  it('heading: 17 semibold name in the text colour, 12.5 count in the secondary colour, 40pt picture', async () => {
     const { root } = await draw(makeBacklog());
     const { panel } = colours();
-    const openArrow = one(root, 'to-write-chevron-country:US');
-    expect(flat(openArrow)).toMatchObject({ width: 27, height: 27, borderRadius: 13.5, backgroundColor: panel.selected });
-    expect(icon(openArrow, 'icon-chevron-up')).toBe(true);
-    expect(icon(one(root, 'to-write-chevron-country:JO'), 'icon-chevron-down')).toBe(true);
+    for (const key of ['country:US', 'country:JO', 'unknown', 'skipped']) {
+      const header = one(root, `to-write-group-${key}`);
+      const [name, count] = header.findAllByType(Text).slice(-2); // after any tile letters
+      expect(flat(name)).toMatchObject({ fontSize: 17, fontWeight: '600', color: panel.text });
+      expect(flat(count)).toMatchObject({ fontSize: 12.5, color: panel.secondary });
+      expect(flat(header).minHeight).toBeGreaterThanOrEqual(44);
+    }
+    expect(flat(one(root, 'to-write-picture-country:US'))).toMatchObject({ width: 40, height: 40 });
+    expect(flat(one(root, 'to-write-pin'))).toMatchObject({ width: 40, height: 40, borderRadius: 9, backgroundColor: panel.tile });
+    // Skipped has no picture.
+    const skipped = one(root, 'to-write-group-skipped');
+    expect(skipped.findAll((n) => /^to-write-(picture|initials)-|^to-write-pin$/.test(n.props.testID || ''))).toHaveLength(0);
+    expect(skipped.findAllByType(Image)).toHaveLength(0);
+  });
+
+  it('state row: filled in the state-row colour, corner 12, at least 52 high, 36pt picture, 15.5 semibold name', async () => {
+    const { root } = await draw(makeBacklog());
+    const { panel } = colours();
+    for (const key of [KANSAS, ILLINOIS]) {
+      const row = one(root, `to-write-group-${key}`);
+      expect(flat(row)).toMatchObject({ backgroundColor: panel.region, borderRadius: 12 });
+      expect(flat(row).minHeight).toBeGreaterThanOrEqual(52);
+      const [name, count] = row.findAllByType(Text).slice(-2);
+      expect(flat(name)).toMatchObject({ fontSize: 15.5, fontWeight: '600', color: panel.text });
+      expect(flat(count)).toMatchObject({ fontSize: 12.5, color: panel.secondary });
+      expect(flat(one(root, `to-write-picture-${key}`))).toMatchObject({ width: 36, height: 36 });
+    }
+    const tile = one(root, `to-write-initials-${ILLINOIS}`);
+    expect(flat(tile)).toMatchObject({ width: 36, height: 36, borderRadius: 9, backgroundColor: panel.tile });
+    expect(flat(tile.findByType(Text))).toMatchObject({ fontSize: 13, fontWeight: '700', color: panel.tileInk });
+  });
+
+  it('plain 18pt chevron in the secondary colour, in a 44pt box; up open and down closed', async () => {
+    const { root } = await draw(makeBacklog());
+    const { panel } = colours();
+    for (const key of ['country:US', 'country:JO', KANSAS, ILLINOIS]) {
+      const box = one(root, `to-write-chevron-${key}`);
+      expect(flat(box)).toMatchObject({ width: 44, height: 44 });
+      expect(flat(box).backgroundColor).toBeUndefined();
+      const open = key === 'country:US' || key === KANSAS;
+      const svg = byId(box, open ? 'icon-chevron-up' : 'icon-chevron-down')[0];
+      expect(svg).toBeTruthy();
+      expect(byId(box, open ? 'icon-chevron-down' : 'icon-chevron-up')).toHaveLength(0);
+      // The icon is drawn at 18 in the secondary colour, with no round fill behind it.
+      expect(box.findAll((n) => n.props.size === 18 && n.props.color === panel.secondary).length).toBeGreaterThanOrEqual(1);
+    }
+    // A memory's arrow is unchanged until its row is redrawn.
     expect(flat(one(root, 'to-write-arrow-e2'))).toMatchObject({ width: 27, height: 27, borderRadius: 13.5, backgroundColor: panel.selected });
   });
 
-  it('flag 30 round, seal 30, thumbnail 44 x 40, strip three columns, 5px gap, 56 high; 6px indent', async () => {
+  it('thumbnail 44 x 40, strip three columns, 5px gap, 56 high; states 14 in, their memories 10 more', async () => {
     const { root } = await draw(makeBacklog());
-    expect(flat(one(root, 'to-write-picture-country:US'))).toMatchObject({ width: 30, height: 30, borderRadius: 15 });
-    expect(flat(one(root, `to-write-picture-${KANSAS}`))).toMatchObject({ width: 30, height: 30 });
     expect(flat(one(root, 'to-write-thumb-e1'))).toMatchObject({ width: 44, height: 40 });
     const strip = one(root, 'to-write-strip-row-e1');
     expect(flat(strip)).toMatchObject({ flexDirection: 'row', gap: 5, height: 56 });
     expect(strip.props.children).toHaveLength(3);
-    expect(flat(one(root, 'to-write-children-country:US'))).toMatchObject({ paddingHorizontal: 6 });
+    expect(flat(one(root, 'to-write-children-country:US'))).toMatchObject({ paddingLeft: 14 });
+    expect(flat(one(root, `to-write-children-${KANSAS}`))).toMatchObject({ paddingLeft: 10 });
+  });
+
+  it('content: 12 at the sides and 96 at the bottom; the intro 12.5 in the secondary colour, 8 below it', async () => {
+    const { root } = await draw(makeBacklog());
+    const { panel } = colours();
+    const list = root.findAllByType(ScrollView).find((n) => n.props.testID === 'to-write-list');
+    expect(StyleSheet.flatten(list.props.contentContainerStyle)).toMatchObject({ paddingHorizontal: 12, paddingBottom: 96 });
+    expect(flat(one(root, 'to-write-intro'))).toMatchObject({ fontSize: 12.5, color: panel.secondary, marginBottom: 8 });
+    expect(flat(one(root, 'to-write-intro')).opacity).toBeUndefined();
   });
 
   it.each(['white', 'dark'])('%s: colours from the frame, every Text coloured, no light card on Dark', async (look) => {
@@ -523,11 +580,78 @@ describe('ToWriteList: look (FR-042)', () => {
     const { root } = await draw(makeBacklog());
     const { panel } = colours();
     for (const t of root.findAllByType(Text)) expect(flat(t).color).toBeTruthy();
+    // Only memory cards still carry the card gradient.
     const gradients = root.findAll((n) => typeof n.type !== 'string' && Array.isArray(n.props.colors));
-    expect(gradients.length).toBeGreaterThan(0);
     for (const g of gradients) expect(g.props.colors).toEqual(panel.card);
     if (look === 'dark') expect(panel.card[0]).toBe(panel.card[1]);
-    expect(flat(one(root, 'to-write-card-country:US')).borderColor).toBe(panel.strongEdge);
+    expect(flat(one(root, `to-write-group-${KANSAS}`)).backgroundColor).toBe(panel.region);
+    expect(flat(one(root, 'to-write-pin')).backgroundColor).toBe(panel.tile);
+  });
+});
+
+describe('ToWriteList: pictures (104 FR-009 to FR-012)', () => {
+  const pic = (key, role, n) => ({
+    kind: 'state', key, role,
+    imageUrl: `https://upload.wikimedia.org/${n}.png`, thumbnailUrl: `https://upload.wikimedia.org/${n}-t.png`,
+    creator: 'Someone', licenseName: 'Public domain', sourceUrl: `https://commons.wikimedia.org/wiki/File:${n}.png`,
+  });
+  const hidden = (node) => node.props.accessibilityElementsHidden === true
+    && node.props.importantForAccessibility === 'no-hide-descendants';
+
+  it("a state's flag comes before its seal; shown whole", async () => {
+    const data = backlogData({ pictures: [KANSAS_SEAL, pic('US/Kansas', 'flag', 'kansas-flag')] });
+    const { root } = await draw(makeBacklog({ data }));
+    const images = one(root, `to-write-picture-${KANSAS}`).findAllByType(Image);
+    expect(images).toHaveLength(1);
+    expect(images[0].props.source).toEqual({ uri: 'https://upload.wikimedia.org/kansas-flag-t.png' });
+    expect(images[0].props.resizeMode).toBe('contain');
+    expect(flat(images[0])).toMatchObject({ width: 36, height: 36 });
+  });
+
+  it('a state picture that fails to load becomes the initials tile, in the same 36pt box', async () => {
+    const { root } = await draw(makeBacklog());
+    const box = () => one(root, `to-write-picture-${KANSAS}`);
+    const image = box().findByType(Image);
+    expect(has(root, `to-write-initials-${KANSAS}`)).toBe(false);
+    await act(async () => { image.props.onError({ nativeEvent: { error: 'gone' } }); });
+    expect(box().findAllByType(Image)).toHaveLength(0);
+    expect(has(root, `to-write-initials-${KANSAS}`)).toBe(true);
+    expect(box().findAllByType(Text).map((t) => t.props.children)).toEqual(['KS']);
+    expect(flat(box())).toMatchObject({ width: 36, height: 36 });
+    // Other states are untouched, and the failure is kept across a close and open.
+    await press(one(root, 'to-write-group-country:US'));
+    await press(one(root, 'to-write-group-country:US'));
+    expect(has(root, `to-write-initials-${KANSAS}`)).toBe(true);
+  });
+
+  it('a country code with no built-in flag shows the code in a 40pt tile', async () => {
+    const data = backlogData({ places: [{ placeId: 'p', placeName: 'x', memories: [mem('q1', '2026-11-01', { countryCode: 'QQ', country: 'Qland' })] }] });
+    const { root } = await draw(makeBacklog({ data }));
+    const tile = one(root, 'to-write-initials-country:QQ');
+    const { panel } = screenStyleColours(mockLook);
+    expect(flat(tile)).toMatchObject({ width: 40, height: 40, borderRadius: 9, backgroundColor: panel.tile });
+    expect(tile.findAllByType(Text).map((t) => t.props.children)).toEqual(['QQ']);
+    expect(flat(tile.findByType(Text))).toMatchObject({ fontSize: 13, fontWeight: '700', color: panel.tileInk });
+    expect(one(root, 'to-write-picture-country:QQ').findAllByType(Image)).toHaveLength(0);
+  });
+
+  it('a country with no code shows the first two letters of its name', async () => {
+    const data = backlogData({ places: [{ placeId: 'p', placeName: 'x', memories: [mem('n1', '2026-11-01', { country: 'narnia' })] }] });
+    const { root } = await draw(makeBacklog({ data }));
+    const tile = one(root, 'to-write-initials-country:narnia');
+    expect(tile.findAllByType(Text).map((t) => t.props.children)).toEqual(['NA']);
+  });
+
+  it('pictures, tiles and the pin are hidden from screen readers; headers keep their names', async () => {
+    const { root } = await draw(makeBacklog());
+    for (const id of ['to-write-picture-country:US', 'to-write-picture-country:JO', `to-write-picture-${KANSAS}`, `to-write-picture-${ILLINOIS}`, 'to-write-pin']) {
+      const node = one(root, id);
+      let up = node;
+      while (up && !hidden(up)) up = up.parent;
+      expect(up).toBeTruthy();
+    }
+    expect(one(root, `to-write-group-${KANSAS}`).props.accessibilityLabel).toBe('Kansas, 2 memories');
+    expect(one(root, 'to-write-group-unknown').props.accessibilityLabel).toBe('Unknown location, 1 memory');
   });
 });
 

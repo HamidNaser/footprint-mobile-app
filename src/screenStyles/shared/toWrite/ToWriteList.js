@@ -28,6 +28,14 @@
  * group still lists below either. "Nothing imported" is read from the data's `nothingImported`
  * flag (unfiltered data); without the flag (Home) it is decided here, as today. Without `period`
  * the list is exactly today's.
+ *
+ * 104 T006 (FR-001 to FR-003, FR-008, FR-009 to FR-012, FR-014, FR-019): overriding 086 above, no
+ * country or state is a card. A country, Unknown location and Skipped are headings (a 40pt built-in
+ * flag shown whole, else a tile with the code or the name's first two letters; Unknown keeps its
+ * pin in the tile colours; Skipped has no picture); a state is a filled row in `panel.region` with
+ * a 36pt picture: its flag, else its seal, else its initials tile. The Places state drawing is no
+ * longer drawn. A picture that fails to load shows the tile instead (failures kept by region key).
+ * Memory rows are still today's cards until T007.
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -37,11 +45,10 @@ import { Gradient } from '../../frame/Gradient';
 import { Pill } from '../../frame/Pill';
 import { useFrameColours } from '../../frame/useFrameColours';
 import { ChevronDownIcon, ChevronUpIcon } from '../../../components/newLook/icons';
-import PlacePicture from '../../../components/places/PlacePicture';
 import { unskipStory } from '../../../api/StoryBacklogApi';
 import { openMemoryToWrite } from '../../../services/openMemoryToWrite';
 import { writeParams } from '../../../services/storyBacklogSession';
-import { countryFlag } from '../../../utils/countryFlag';
+import { flagImage } from '../../../utils/flagImages';
 import { ToWriteCredits } from './ToWriteCredits';
 import { buildToWriteTree, todayCivil } from './toWriteTree';
 
@@ -65,13 +72,35 @@ const HIT_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: ARROW_SLOP, right:
 const RADIUS = 11;
 const CLOSED_BORDER = 1;
 const OPEN_BORDER = 1.5;
+// 104 T006 (FR-002, FR-003, FR-011): headings and state rows.
+const CHEVRON_BOX = 44;
+const CHEVRON_SIZE = 18;
+const COUNTRY_PICTURE = 40;
+const REGION_PICTURE = 36;
 const PIN = 'M12 21s-7-6.5-7-11a7 7 0 0114 0c0 4.5-7 11-7 11zM12 8a2 2 0 100 4 2 2 0 000-4z';
 
 const layout = {
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 20, flexGrow: 1 },
-  intro: { fontSize: 11, opacity: 0.72, marginHorizontal: 3, marginBottom: 8 },
+  content: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 96, flexGrow: 1 },
+  intro: { fontSize: 12.5, marginBottom: 8 },
   card: { borderRadius: RADIUS, marginBottom: 5 },
+  // 104 T006: a country, Unknown location or Skipped is a heading; a state is a filled row.
+  top: { marginBottom: 6 },
+  heading: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 8, gap: 12 },
+  regionWrap: { paddingTop: 4 },
+  region: { flexDirection: 'row', alignItems: 'center', minHeight: 52, borderRadius: 12, paddingVertical: 8, paddingLeft: 8, paddingRight: 10, gap: 10 },
+  countryName: { fontSize: 17, fontWeight: '600' },
+  regionName: { fontSize: 15.5, fontWeight: '600' },
+  count: { fontSize: 12.5, marginTop: 1 },
+  chevron: { width: CHEVRON_BOX, height: CHEVRON_BOX, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
+  countryBox: { width: COUNTRY_PICTURE, height: COUNTRY_PICTURE, alignItems: 'center', justifyContent: 'center' },
+  regionBox: { width: REGION_PICTURE, height: REGION_PICTURE, alignItems: 'center', justifyContent: 'center' },
+  countryImage: { width: COUNTRY_PICTURE, height: COUNTRY_PICTURE },
+  regionImage: { width: REGION_PICTURE, height: REGION_PICTURE },
+  tile: { borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  tileText: { fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
+  topChildren: { paddingLeft: 14 },
+  regionChildren: { paddingLeft: 10, paddingTop: 2 },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingVertical: 8, paddingHorizontal: 9, gap: 10 },
   titles: { flex: 1 },
   // A memory's row: its own button (thumbnail and titles) beside Put back and the arrow, never around them.
@@ -79,11 +108,7 @@ const layout = {
   title: { fontSize: 13, fontWeight: '600' },
   second: { fontSize: 11, opacity: 0.72, marginTop: 1 },
   arrow: { width: ARROW, height: ARROW, borderRadius: ARROW / 2, alignItems: 'center', justifyContent: 'center' },
-  flag: { width: 30, height: 30, borderRadius: 15 },
-  seal: { width: 30, height: 30, borderRadius: 15 },
-  pin: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   thumb: { width: 44, height: 40, borderRadius: 9 },
-  children: { paddingHorizontal: 6, paddingBottom: 1 },
   strip: { paddingHorizontal: 9, paddingBottom: 9 },
   stripRow: { flexDirection: 'row', gap: 5, height: 56 },
   slot: { flex: 1, height: 56, borderRadius: 6, overflow: 'hidden' },
@@ -119,13 +144,18 @@ function sealsShown(tree, open) {
   return seals;
 }
 
-function picturesOf(node) {
-  if (node.kind === 'country') return [{ type: 'flag', flag: countryFlag(node.countryCode), countryCode: node.countryCode }];
-  const seal = node.seal && (node.seal.thumbnailUrl || node.seal.imageUrl);
-  return [...(seal ? [{ type: 'picture', url: seal }] : []), { type: 'drawing', drawing: node.drawing }];
+/** A picture's address, as today's seal drawing reads it: the thumbnail, else the full image. */
+const pictureUrl = (picture) => (picture && (picture.thumbnailUrl || picture.imageUrl)) || null;
+
+/** FR-010: a state's picture in order: its flag, its seal, else none (the initials tile). */
+export function regionPictureUrl(node) {
+  return pictureUrl(node.flag) || pictureUrl(node.seal);
 }
 
-/** The card around a group or a memory: closed = 1px line on the card gradient; open = 1.5px strong edge, no fill. */
+/** FR-009: a country's tile letters: its code, else the first two letters of its name. */
+const countryInitials = (node) => (node.countryCode || String(node.label || '').slice(0, 2)).toUpperCase();
+
+/** The card around a memory: closed = 1px line on the card gradient; open = 1.5px strong edge, no fill. */
 function CardShell({ testID, open, children }) {
   const colours = useFrameColours();
   const { panel } = colours;
@@ -144,6 +174,31 @@ function Chevron({ open, colour }) {
   return open ? <ChevronUpIcon size={16} color={colour} /> : <ChevronDownIcon size={16} color={colour} />;
 }
 
+/** FR-002, FR-003: the plain chevron of a heading or state row, in a 44pt box. */
+function GroupChevron({ open, testID }) {
+  const { panel } = useFrameColours();
+  return (
+    <View testID={testID} style={layout.chevron}>
+      {open
+        ? <ChevronUpIcon size={CHEVRON_SIZE} color={panel.secondary} />
+        : <ChevronDownIcon size={CHEVRON_SIZE} color={panel.secondary} />}
+    </View>
+  );
+}
+
+/** Pictures are decoration: screen readers hear the header's name and count instead. */
+const HIDDEN = { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' };
+
+/** FR-011: the initials tile, in the tile colour with the letters in the accent. */
+function InitialsTile({ testID, size, letters }) {
+  const { panel } = useFrameColours();
+  return (
+    <View testID={testID} style={[layout.tile, { width: size, height: size, backgroundColor: panel.tile }]}>
+      <Text style={[layout.tileText, { color: panel.tileInk }]}>{letters}</Text>
+    </View>
+  );
+}
+
 function Titles({ title, second }) {
   const { panel } = useFrameColours();
   return (
@@ -154,25 +209,40 @@ function Titles({ title, second }) {
   );
 }
 
-function GroupPicture({ node }) {
+/** FR-009: a country's built-in flag, whole; else a tile. Unknown location keeps its pin; Skipped has none. */
+function TopPicture({ node }) {
   const { panel } = useFrameColours();
   if (node.kind === 'unknown') {
     return (
-      <View testID="to-write-pin" style={[layout.pin, { backgroundColor: panel.selected }]}>
-        <Svg width={16} height={16} viewBox="0 0 24 24">
-          <Path d={PIN} fill="none" stroke={panel.text} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
-        </Svg>
+      <View {...HIDDEN}>
+        <View testID="to-write-pin" style={[layout.tile, { width: COUNTRY_PICTURE, height: COUNTRY_PICTURE, backgroundColor: panel.tile }]}>
+          <Svg width={18} height={18} viewBox="0 0 24 24">
+            <Path d={PIN} fill="none" stroke={panel.tileInk} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+          </Svg>
+        </View>
       </View>
     );
   }
-  if (node.kind !== 'country' && node.kind !== 'region') return null;
+  if (node.kind !== 'country') return null;
+  const flag = flagImage(node.countryCode);
   return (
-    <PlacePicture
-      testID={`to-write-picture-${node.key}`}
-      items={picturesOf(node)}
-      style={node.kind === 'country' ? layout.flag : layout.seal}
-      flagSize={22}
-    />
+    <View testID={`to-write-picture-${node.key}`} style={layout.countryBox} {...HIDDEN}>
+      {flag
+        ? <Image source={flag} style={layout.countryImage} resizeMode="contain" />
+        : <InitialsTile testID={`to-write-initials-${node.key}`} size={COUNTRY_PICTURE} letters={countryInitials(node)} />}
+    </View>
+  );
+}
+
+/** FR-010: flag, else seal, else the initials tile; a picture that fails to load becomes the tile, same box. */
+function RegionPicture({ node, failed, onFail }) {
+  const url = failed ? null : regionPictureUrl(node);
+  return (
+    <View testID={`to-write-picture-${node.key}`} style={layout.regionBox} {...HIDDEN}>
+      {url
+        ? <Image source={{ uri: url }} style={layout.regionImage} resizeMode="contain" onError={() => onFail(node.key)} />
+        : <InitialsTile testID={`to-write-initials-${node.key}`} size={REGION_PICTURE} letters={node.initials} />}
+    </View>
   );
 }
 
@@ -240,45 +310,77 @@ function MemoryCard({ node, skipped, open, busy, onToggle, onWrite, onPutBack })
   );
 }
 
-function GroupCard({ node, ctx }) {
-  const { panel } = useFrameColours();
-  const open = ctx.open.has(node.key);
+function GroupChildren({ node, ctx, style }) {
   const skipped = node.kind === 'skipped';
   return (
-    <CardShell testID={`to-write-card-${node.key}`} open={open}>
+    <View testID={`to-write-children-${node.key}`} style={style}>
+      {node.children.map((child) => (isGroup(child)
+        ? <RegionGroup key={child.key} node={child} ctx={ctx} />
+        : (
+          <MemoryCard
+            key={child.key}
+            node={child}
+            skipped={skipped}
+            open={ctx.open.has(memoryKey(child.entryId))}
+            busy={ctx.busy}
+            onToggle={ctx.toggle}
+            onWrite={ctx.write}
+            onPutBack={ctx.putBack}
+          />
+        )))}
+    </View>
+  );
+}
+
+/** FR-003: a state or region: a filled row in the state-row colour; the whole row opens and closes it. */
+function RegionGroup({ node, ctx }) {
+  const { panel } = useFrameColours();
+  const open = ctx.open.has(node.key);
+  return (
+    <View testID={`to-write-card-${node.key}`} style={layout.regionWrap}>
       <Pressable
         testID={`to-write-group-${node.key}`}
-        style={layout.header}
+        style={[layout.region, { backgroundColor: panel.region }]}
         onPress={() => ctx.toggle(node.key)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${node.label}, ${node.countText}`}
       >
-        <GroupPicture node={node} />
-        <Titles title={node.label} second={node.countText} />
-        <View testID={`to-write-chevron-${node.key}`} style={[layout.arrow, { backgroundColor: panel.selected }]}>
-          <Chevron open={open} colour={panel.text} />
+        <RegionPicture node={node} failed={ctx.failed.has(node.key)} onFail={ctx.fail} />
+        <View style={layout.titles}>
+          <Text style={[layout.regionName, { color: panel.text }]}>{node.label}</Text>
+          <Text style={[layout.count, { color: panel.secondary }]}>{node.countText}</Text>
         </View>
+        <GroupChevron open={open} testID={`to-write-chevron-${node.key}`} />
       </Pressable>
-      {open ? (
-        <View testID={`to-write-children-${node.key}`} style={layout.children}>
-          {node.children.map((child) => (isGroup(child)
-            ? <GroupCard key={child.key} node={child} ctx={ctx} />
-            : (
-              <MemoryCard
-                key={child.key}
-                node={child}
-                skipped={skipped}
-                open={ctx.open.has(memoryKey(child.entryId))}
-                busy={ctx.busy}
-                onToggle={ctx.toggle}
-                onWrite={ctx.write}
-                onPutBack={ctx.putBack}
-              />
-            )))}
+      {open ? <GroupChildren node={node} ctx={ctx} style={layout.regionChildren} /> : null}
+    </View>
+  );
+}
+
+/** FR-001, FR-002: a country, Unknown location or Skipped: a heading, no card; the whole heading opens and closes it. */
+function TopGroup({ node, ctx }) {
+  const { panel } = useFrameColours();
+  const open = ctx.open.has(node.key);
+  return (
+    <View testID={`to-write-card-${node.key}`} style={layout.top}>
+      <Pressable
+        testID={`to-write-group-${node.key}`}
+        style={layout.heading}
+        onPress={() => ctx.toggle(node.key)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${node.label}, ${node.countText}`}
+      >
+        <TopPicture node={node} />
+        <View style={layout.titles}>
+          <Text style={[layout.countryName, { color: panel.text }]}>{node.label}</Text>
+          <Text style={[layout.count, { color: panel.secondary }]}>{node.countText}</Text>
         </View>
-      ) : null}
-    </CardShell>
+        <GroupChevron open={open} testID={`to-write-chevron-${node.key}`} />
+      </Pressable>
+      {open ? <GroupChildren node={node} ctx={ctx} style={layout.topChildren} /> : null}
+    </View>
   );
 }
 
@@ -324,6 +426,12 @@ export function ToWriteList({ backlog, navigation, returnTo, onImport, period, p
   const seedable = tree && tree.length > 0;
   if (openKeys === null && seedable) setOpenKeys(new Set(firstOpenKeys(tree)));
   const open = openKeys || (seedable ? new Set(firstOpenKeys(tree)) : new Set());
+
+  // 104 T006 (FR-010): state pictures that failed to load, by region key; they show the initials tile.
+  const [failed, setFailed] = useState(() => new Set());
+  const fail = useCallback((key) => {
+    setFailed((current) => (current.has(key) ? current : new Set(current).add(key)));
+  }, []);
 
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -411,7 +519,7 @@ export function ToWriteList({ backlog, navigation, returnTo, onImport, period, p
       ? data.nothingImported
       : !data.latestImportId && data.count === 0 && skipped.length === 0;
     const toWrite = tree.filter((node) => node.kind !== 'skipped');
-    const ctx = { open, toggle, write, putBack, busy };
+    const ctx = { open, toggle, write, putBack, busy, failed, fail };
     // 102 T015: an empty period with stories waiting elsewhere (never under All time).
     const totalCount = Number.isFinite(data.totalCount) ? data.totalCount : 0;
     const emptyPeriod = !!period && period.kind !== 'all' && toWrite.length === 0 && totalCount > 0;
@@ -419,7 +527,7 @@ export function ToWriteList({ backlog, navigation, returnTo, onImport, period, p
       <Message testID="to-write-empty" text={NOTHING_IMPORTED} onImport={onImport} />
     ) : (
       <>
-        {toWrite.length > 0 ? <Text testID="to-write-intro" style={[layout.intro, text]}>{INTRO}</Text> : null}
+        {toWrite.length > 0 ? <Text testID="to-write-intro" style={[layout.intro, { color: panel.secondary }]}>{INTRO}</Text> : null}
         {emptyPeriod ? (
           <Message
             testID="to-write-empty-period"
@@ -428,7 +536,7 @@ export function ToWriteList({ backlog, navigation, returnTo, onImport, period, p
           />
         ) : null}
         {toWrite.length === 0 && !emptyPeriod ? <Message testID="to-write-empty" text={NOTHING_LEFT} /> : null}
-        {tree.map((node) => <GroupCard key={node.key} node={node} ctx={ctx} />)}
+        {tree.map((node) => <TopGroup key={node.key} node={node} ctx={ctx} />)}
         <ToWriteCredits seals={sealsShown(tree, open)} />
       </>
     );
