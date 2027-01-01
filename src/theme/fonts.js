@@ -49,6 +49,7 @@ import { useEffect, useState } from 'react';
 import * as Font from 'expo-font';
 import { Caveat_400Regular } from '@expo-google-fonts/caveat';
 import { PlayfairDisplay_400Regular } from '@expo-google-fonts/playfair-display';
+import { SourceSerif4_400Regular } from '@expo-google-fonts/source-serif-4';
 import { JOURNAL_FONT_FAMILIES, DEFAULT_FONT } from './journalLook';
 
 /**
@@ -62,6 +63,7 @@ import { JOURNAL_FONT_FAMILIES, DEFAULT_FONT } from './journalLook';
 const LOADABLE_FONT_FILES = Object.freeze({
   handwriting: Object.freeze({ [JOURNAL_FONT_FAMILIES.handwriting]: Caveat_400Regular }),
   elegant: Object.freeze({ [JOURNAL_FONT_FAMILIES.elegant]: PlayfairDisplay_400Regular }),
+  bookserif: Object.freeze({ [JOURNAL_FONT_FAMILIES.bookserif]: SourceSerif4_400Regular }),
 });
 
 /**
@@ -70,7 +72,7 @@ const LOADABLE_FONT_FILES = Object.freeze({
  * Only this module ever writes to it, and only `markLoaded` does (from `loadJournalFonts`), so a
  * screen cannot put it in an inconsistent state by calling the lookups.
  */
-const loaded = { handwriting: false, elegant: false };
+const loaded = { handwriting: false, elegant: false, bookserif: false };
 
 /**
  * Who to tell when `loaded` changes, and a number that changes with it (final review, I2).

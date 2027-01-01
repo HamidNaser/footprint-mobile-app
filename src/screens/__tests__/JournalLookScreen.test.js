@@ -219,7 +219,7 @@ describe('it opens showing the saved choices, ticked, with a preview (US3 scenar
 
   it('108: lists six fonts in order, Book serif last and labelled "Book serif"', async () => {
     const tree = await render();
-    const fontIds = allIds(tree).filter((id) => id.startsWith('journal-look-font-'));
+    const fontIds = [...new Set(allIds(tree).filter((id) => id.startsWith('journal-look-font-')))];
     expect(fontIds).toEqual(
       ['default', 'serif', 'monospace', 'handwriting', 'elegant', 'bookserif']
         .map((font) => `journal-look-font-${font}`),

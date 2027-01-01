@@ -99,6 +99,7 @@ export const FONT_SCALE = Object.freeze({
   monospace: 1,
   handwriting: 1.25,
   elegant: 1,
+  bookserif: 1,
 });
 
 /**
@@ -114,6 +115,7 @@ export const JOURNAL_FONT_FAMILIES = Object.freeze({
   monospace: Platform.select({ ios: 'Courier New', android: 'monospace', default: 'Courier New' }),
   handwriting: 'Caveat',
   elegant: 'PlayfairDisplay',
+  bookserif: 'SourceSerif4',
 });
 
 /**
