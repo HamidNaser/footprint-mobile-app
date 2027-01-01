@@ -18,7 +18,7 @@
  *   two empty lines, decided from the data as today's screen does; the hook's notice and today's
  *   messages for a memory that could not be opened and a failed Put back.
  * - "Place pictures: credits" while a seal is drawn (research R7).
- * - No connecting lines. Colours from `useFrameColours().panel`; White and Dark. It scrolls
+ * - No connecting lines (104 T008 below overrides this). Colours from `useFrameColours().panel`; White and Dark. It scrolls
  *   itself and draws no header or tabs.
  *
  * 102 T015 (FR-010; US2 scenarios 4, 5): the New Journal passes `period` (with `periodLabel`, the
@@ -42,6 +42,13 @@
  * each other. An open memory is the one card (card colour, 1pt border, corner 14, 8pt padding)
  * holding its row and the strip of up to three photos, 76pt tall with 5pt gaps. Writing, opening
  * and closing are unchanged.
+ *
+ * 104 T008 (FR-007, FR-008; research R4): overriding 086's "no connecting lines", a 1.5pt line in
+ * `panel.connector` joins a heading to its shown children and a state to its shown memories, with a
+ * 6pt dot level with each child's row middle. No layout is measured: each child is a `Branch` that
+ * draws its own segment from its top to its dot (on to its bottom when another child follows).
+ * Children of a heading sit 14 in with their line at 7; memories under a state 10 more, line at 4.
+ * Lines and dots live in that gutter, take no touches and are hidden from screen readers.
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -82,6 +89,18 @@ const CHEVRON_BOX = 44;
 const CHEVRON_SIZE = 18;
 const COUNTRY_PICTURE = 40;
 const REGION_PICTURE = 36;
+// 104 T008 (FR-007, FR-008): the connecting lines.
+const LINE = 1.5;
+const DOT = 6;
+const INDENT_TOP = 14; // a heading's children
+const LINE_TOP = 7;
+const INDENT_REGION = 10; // a state's memories, 10 more
+const LINE_REGION = 4;
+// Row middles, from the top of each child: a state row (4 above + 52 / 2); a closed memory row (60 / 2);
+// an open card's row (4 margin + 1 border + 60 / 2).
+const DOT_STATE = 4 + 52 / 2;
+const DOT_CLOSED = 60 / 2;
+const DOT_OPEN = 4 + 1 + 60 / 2;
 const PIN = 'M12 21s-7-6.5-7-11a7 7 0 0114 0c0 4.5-7 11-7 11zM12 8a2 2 0 100 4 2 2 0 000-4z';
 
 const layout = {
@@ -103,8 +122,9 @@ const layout = {
   regionImage: { width: REGION_PICTURE, height: REGION_PICTURE },
   tile: { borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   tileText: { fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
-  topChildren: { paddingLeft: 14 },
-  regionChildren: { paddingLeft: 10, paddingTop: 2 },
+  regionChildren: { paddingTop: 2 },
+  line: { position: 'absolute', width: LINE },
+  dot: { position: 'absolute', width: DOT, height: DOT, borderRadius: DOT / 2 },
   titles: { flex: 1 },
   // 104 T007: a memory's row: its own button (photo, date, place) beside Put back and the chevron, never around them.
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingVertical: 6, gap: 10 },
@@ -310,28 +330,64 @@ function MemoryRow({ node, skipped, open, divider, busy, onToggle, onWrite, onPu
   );
 }
 
+/**
+ * 104 T008 (FR-007, research R4): one child on its group's line. The segment runs from the child's top
+ * to its dot, or the child's full height when another child follows; decorative, so hidden.
+ */
+function Branch({ childKey, indent, lineX, dotY, last, children }) {
+  const { panel } = useFrameColours();
+  return (
+    <View testID={`to-write-branch-${childKey}`} style={{ paddingLeft: indent }}>
+      <View
+        testID={`to-write-line-${childKey}`}
+        pointerEvents="none"
+        {...HIDDEN}
+        style={[layout.line, { left: lineX, top: 0, backgroundColor: panel.connector }, last ? { height: dotY } : { bottom: 0 }]}
+      />
+      <View
+        testID={`to-write-dot-${childKey}`}
+        pointerEvents="none"
+        {...HIDDEN}
+        style={[layout.dot, { left: lineX + LINE / 2 - DOT / 2, top: dotY - DOT / 2, backgroundColor: panel.connector }]}
+      />
+      {children}
+    </View>
+  );
+}
+
 /** A memory shown closed: it is not a group and its strip is not open. */
 const closedMemory = (node, open) => !!node && !isGroup(node) && !open.has(memoryKey(node.entryId));
 
+/** A group's shown children, each on the group's line: a heading's at 14 (line 7), a state's 10 more (line 4). */
 function GroupChildren({ node, ctx, style }) {
   const skipped = node.kind === 'skipped';
+  const underState = node.kind === 'region';
+  const indent = underState ? INDENT_REGION : INDENT_TOP;
+  const lineX = underState ? LINE_REGION : LINE_TOP;
+  const count = node.children.length;
   return (
     <View testID={`to-write-children-${node.key}`} style={style}>
-      {node.children.map((child, i) => (isGroup(child)
-        ? <RegionGroup key={child.key} node={child} ctx={ctx} />
-        : (
-          <MemoryRow
-            key={child.key}
-            node={child}
-            skipped={skipped}
-            open={ctx.open.has(memoryKey(child.entryId))}
-            divider={closedMemory(child, ctx.open) && closedMemory(node.children[i + 1], ctx.open)}
-            busy={ctx.busy}
-            onToggle={ctx.toggle}
-            onWrite={ctx.write}
-            onPutBack={ctx.putBack}
-          />
-        )))}
+      {node.children.map((child, i) => {
+        const group = isGroup(child);
+        const memoryOpen = !group && ctx.open.has(memoryKey(child.entryId));
+        const dotY = group ? DOT_STATE : (memoryOpen ? DOT_OPEN : DOT_CLOSED);
+        return (
+          <Branch key={child.key} childKey={child.key} indent={indent} lineX={lineX} dotY={dotY} last={i === count - 1}>
+            {group ? <RegionGroup node={child} ctx={ctx} /> : (
+              <MemoryRow
+                node={child}
+                skipped={skipped}
+                open={memoryOpen}
+                divider={closedMemory(child, ctx.open) && closedMemory(node.children[i + 1], ctx.open)}
+                busy={ctx.busy}
+                onToggle={ctx.toggle}
+                onWrite={ctx.write}
+                onPutBack={ctx.putBack}
+              />
+            )}
+          </Branch>
+        );
+      })}
     </View>
   );
 }
@@ -383,7 +439,7 @@ function TopGroup({ node, ctx }) {
         </View>
         <GroupChevron open={open} testID={`to-write-chevron-${node.key}`} />
       </Pressable>
-      {open ? <GroupChildren node={node} ctx={ctx} style={layout.topChildren} /> : null}
+      {open ? <GroupChildren node={node} ctx={ctx} /> : null}
     </View>
   );
 }

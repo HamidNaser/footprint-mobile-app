@@ -7,7 +7,9 @@
  * on their header. The newest country, its newest state and the newest memory start open, and the
  * open cards are kept across re-reads. A memory's arrow shows up to three photos; the row or a
  * photo opens today's writing page. Put back on skipped memories, no Skip. Loading, error, empty
- * and notices; the seal credits link; no connecting lines; FR-042's sizes; White and Dark.
+ * and notices; the seal credits link; FR-042's sizes; White and Dark.
+ * 104 T008 (FR-007, FR-008) overrides 086's "no connecting lines": thin lines with dots join each
+ * group to its shown children.
  */
 let mockLook = 'white';
 
@@ -301,14 +303,6 @@ describe('ToWriteList: the tree', () => {
     expect(has(root, 'to-write-strip-e1')).toBe(false); // hidden with Kansas closed
   });
 
-  it('draws no connecting lines', async () => {
-    const { root } = await draw(makeBacklog());
-    const { connector } = screenStyleColours('white').panel;
-    const used = root.findAll((n) => typeof n.type !== 'string' && n.props.style)
-      .map((n) => flat(n))
-      .filter((s) => Object.values(s).includes(connector));
-    expect(used).toHaveLength(0);
-  });
 });
 
 describe('ToWriteList: memories', () => {
@@ -572,8 +566,9 @@ describe('ToWriteList: look (FR-042)', () => {
     const strip = one(root, 'to-write-strip-row-e1');
     expect(flat(strip)).toMatchObject({ flexDirection: 'row', gap: 5, height: 76 });
     expect(strip.props.children).toHaveLength(3);
-    expect(flat(one(root, 'to-write-children-country:US'))).toMatchObject({ paddingLeft: 14 });
-    expect(flat(one(root, `to-write-children-${KANSAS}`))).toMatchObject({ paddingLeft: 10 });
+    // 104 T008: each child's branch carries its indent (the line sits in that gutter).
+    expect(flat(one(root, `to-write-branch-${KANSAS}`))).toMatchObject({ paddingLeft: 14 });
+    expect(flat(one(root, 'to-write-branch-e2'))).toMatchObject({ paddingLeft: 10 });
   });
 
   it('content: 12 at the sides and 96 at the bottom; the intro 12.5 in the secondary colour, 8 below it', async () => {
@@ -712,6 +707,151 @@ describe('ToWriteList: memory rows and the open card (104 FR-004, FR-005)', () =
     expect(s.width + slop.left + slop.right).toBeGreaterThanOrEqual(44);
     expect(s.height + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
     expect(one(root, 'to-write-memory-e2').findAll((n) => n.props.testID === 'to-write-arrow-e2')).toHaveLength(0);
+  });
+});
+
+// 104 T008 (FR-007, FR-008; US1 scenarios 2 to 4; edge cases; research R4): each shown child draws
+// its own 1.5pt segment from its top to its dot (full height when another child follows) and a 6pt dot
+// level with its row's middle, in the indent gutter, hidden from screen readers.
+describe('ToWriteList: connecting lines (104 FR-007, FR-008)', () => {
+  const lineIds = (root) => [...new Set(root.findAll((n) => typeof n.type !== 'string' && /^to-write-line-/.test(n.props.testID || ''))
+    .map((n) => n.props.testID))].sort();
+  const dotIds = (root) => [...new Set(root.findAll((n) => typeof n.type !== 'string' && /^to-write-dot-/.test(n.props.testID || ''))
+    .map((n) => n.props.testID))].sort();
+  const line = (root, key) => flat(one(root, `to-write-line-${key}`));
+  const dot = (root, key) => flat(one(root, `to-write-dot-${key}`));
+  const dotMiddle = (root, key) => dot(root, key).top + 3;
+
+  it('one segment and one dot per shown child, and none for what is hidden', async () => {
+    const { root } = await draw(makeBacklog());
+    // US open: Kansas and Illinois; Kansas open: e1 (open) and e2. Illinois, Jordan, Unknown, Skipped closed.
+    const shown = [KANSAS, ILLINOIS, 'e1', 'e2'];
+    expect(lineIds(root)).toEqual(shown.map((k) => `to-write-line-${k}`).sort());
+    expect(dotIds(root)).toEqual(shown.map((k) => `to-write-dot-${k}`).sort());
+  });
+
+  it('a line starts at the top of each child; the last child\'s ends at its dot, the others run full height', async () => {
+    const { root } = await draw(makeBacklog());
+    // Kansas is followed by Illinois: full height.
+    expect(line(root, KANSAS)).toMatchObject({ position: 'absolute', top: 0, bottom: 0 });
+    expect(line(root, KANSAS).height).toBeUndefined();
+    // Illinois is the last state: the line stops at its dot (4 above the row + half of 52).
+    expect(line(root, ILLINOIS)).toMatchObject({ top: 0, height: 30 });
+    expect(line(root, ILLINOIS).bottom).toBeUndefined();
+    expect(dotMiddle(root, ILLINOIS)).toBe(30);
+    expect(dotMiddle(root, KANSAS)).toBe(30);
+    // e1 (open card: 4 margin + 1 border + half the 60 row) is followed by e2 (closed, the last).
+    expect(line(root, 'e1')).toMatchObject({ top: 0, bottom: 0 });
+    expect(dotMiddle(root, 'e1')).toBe(35);
+    expect(line(root, 'e2')).toMatchObject({ top: 0, height: 30 });
+    expect(dotMiddle(root, 'e2')).toBe(30);
+  });
+
+  it('the lines follow every open and close', async () => {
+    const { root } = await draw(makeBacklog());
+    await press(one(root, `to-write-group-${KANSAS}`));
+    expect(lineIds(root)).toEqual([`to-write-line-${ILLINOIS}`, `to-write-line-${KANSAS}`]);
+    await press(one(root, `to-write-group-${ILLINOIS}`));
+    expect(lineIds(root)).toContain('to-write-line-e3');
+    expect(line(root, 'e3')).toMatchObject({ top: 0, height: 30 });
+    // Opening e3's strip moves its dot to the open card's row.
+    await press(one(root, 'to-write-arrow-e3'));
+    expect(dotMiddle(root, 'e3')).toBe(35);
+    expect(line(root, 'e3').height).toBe(35);
+    await press(one(root, 'to-write-group-country:US'));
+    expect(lineIds(root)).toEqual([]);
+    expect(dotIds(root)).toEqual([]);
+  });
+
+  it('draws none when a group is closed', async () => {
+    const { root } = await draw(makeBacklog());
+    for (const key of [AMMAN, 'e3', 'e5', 'e6']) {
+      expect(has(root, `to-write-line-${key}`)).toBe(false);
+      expect(has(root, `to-write-dot-${key}`)).toBe(false);
+    }
+  });
+
+  it('lines and dots are hidden from screen readers and take no touches', async () => {
+    const { root } = await draw(makeBacklog());
+    const drawn = root.findAll((n) => typeof n.type !== 'string' && /^to-write-(line|dot)-/.test(n.props.testID || '') && n.props.style);
+    expect(drawn.length).toBeGreaterThanOrEqual(8);
+    for (const n of drawn) {
+      expect(n.props.pointerEvents).toBe('none');
+      expect(n.props.accessibilityElementsHidden).toBe(true);
+      expect(n.props.importantForAccessibility).toBe('no-hide-descendants');
+      expect(n.props.accessibilityRole).toBeUndefined();
+      expect(n.findAllByType(Text)).toHaveLength(0);
+    }
+  });
+
+  it.each(['white', 'dark'])('%s: 1.5pt lines and 6pt round dots in the connecting-line colour', async (look) => {
+    mockLook = look;
+    const { root } = await draw(makeBacklog());
+    const { connector } = screenStyleColours(look).panel;
+    for (const key of [KANSAS, ILLINOIS, 'e1', 'e2']) {
+      expect(line(root, key)).toMatchObject({ position: 'absolute', width: 1.5, backgroundColor: connector });
+      expect(dot(root, key)).toMatchObject({ position: 'absolute', width: 6, height: 6, borderRadius: 3, backgroundColor: connector });
+    }
+  });
+
+  it('states sit 14 in with their line at 7; memories under a state 10 more with their line at 4 inside that', async () => {
+    const { root } = await draw(makeBacklog());
+    for (const key of [KANSAS, ILLINOIS]) {
+      expect(flat(one(root, `to-write-branch-${key}`)).paddingLeft).toBe(14);
+      expect(line(root, key).left).toBe(7);
+      // The dot is centred on the line.
+      expect(dot(root, key).left + 3).toBe(7 + 0.75);
+    }
+    for (const key of ['e1', 'e2']) {
+      expect(flat(one(root, `to-write-branch-${key}`)).paddingLeft).toBe(10);
+      expect(line(root, key).left).toBe(4);
+      expect(dot(root, key).left + 3).toBe(4 + 0.75);
+    }
+    // Children containers carry no indent of their own now.
+    expect(flat(one(root, 'to-write-children-country:US')).paddingLeft).toBeUndefined();
+    expect(flat(one(root, `to-write-children-${KANSAS}`)).paddingLeft).toBeUndefined();
+  });
+
+  it('lines and dots stay in the indent gutter, clear of text, photos and controls', async () => {
+    const { root } = await draw(makeBacklog());
+    for (const [key, indent] of [[KANSAS, 14], [ILLINOIS, 14], ['e1', 10], ['e2', 10]]) {
+      const l = line(root, key);
+      const d = dot(root, key);
+      expect(l.left + l.width).toBeLessThanOrEqual(indent);
+      expect(d.left).toBeGreaterThanOrEqual(0);
+      expect(d.left + d.width).toBeLessThanOrEqual(indent);
+    }
+  });
+
+  it("a country's memories with no state sit on the country's line, at the state indent", async () => {
+    const data = backlogData();
+    data.places[0].memories.push(mem('e7', '2026-01-10', { ...US, city: 'Denver' }));
+    const { root } = await draw(makeBacklog({ data }));
+    expect(flat(one(root, 'to-write-branch-e7')).paddingLeft).toBe(14);
+    expect(line(root, 'e7').left).toBe(7);
+    const order = lineIds(root);
+    expect(order).toContain('to-write-line-e7');
+    // Whichever child is last under US ends at its dot; the others run on.
+    const usChildren = one(root, 'to-write-children-country:US');
+    const keys = usChildren.findAll((n) => typeof n.type !== 'string' && /^to-write-branch-/.test(n.props.testID || '') && n.props.style)
+      .map((n) => n.props.testID.replace('to-write-branch-', ''))
+      .filter((k) => k === KANSAS || k === ILLINOIS || k === 'e7');
+    const last = keys[keys.length - 1];
+    for (const k of keys) {
+      if (k === last) expect(line(root, k).height).toBe(dotMiddle(root, k));
+      else expect(line(root, k).bottom).toBe(0);
+    }
+  });
+
+  it('Unknown location and Skipped memories sit on their heading\'s line', async () => {
+    const { root } = await draw(makeBacklog());
+    await press(one(root, 'to-write-group-unknown'));
+    await press(one(root, 'to-write-group-skipped'));
+    for (const key of ['e5', 'e6']) {
+      expect(flat(one(root, `to-write-branch-${key}`)).paddingLeft).toBe(14);
+      expect(line(root, key)).toMatchObject({ left: 7, top: 0, height: 30 });
+      expect(dotMiddle(root, key)).toBe(30);
+    }
   });
 });
 
