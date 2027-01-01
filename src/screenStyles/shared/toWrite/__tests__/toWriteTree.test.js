@@ -273,6 +273,94 @@ describe('buildToWriteTree (085 data model, FR-024, FR-025)', () => {
     expect(ohio.drawing).toBe('state');
   });
 
+  describe('104 T005: region pictures indexed by role (flag, seal, initials)', () => {
+    const pic = (role, key, over = {}) => ({
+      kind: 'state', key, role, imageUrl: `https://i/${role}.png`, thumbnailUrl: `https://i/${role}-t.png`, ...over,
+    });
+    const regionsOf = (pictures) => buildToWriteTree(backlogOf([
+      mem({ countryCode: 'US', country: 'United States', region: 'Kansas', date: '2026-03-01' }),
+      mem({ countryCode: 'US', country: 'United States', region: 'Missouri', date: '2026-02-01' }),
+      mem({ countryCode: 'JO', country: 'Jordan', region: 'Amman', date: '2026-01-01' }),
+    ], { pictures }), { today: TODAY });
+    const kansasOf = (pictures) => regionsOf(pictures)[0].children[0];
+
+    it('keeps the flag and the seal for the same key', () => {
+      const flag = pic('flag', 'US/Kansas');
+      const seal = pic('seal', 'US/Kansas');
+      const kansas = kansasOf([flag, seal]);
+      expect(kansas.flag).toBe(flag);
+      expect(kansas.seal).toBe(seal);
+    });
+
+    it('keeps both whichever order they arrive in', () => {
+      const flag = pic('flag', 'US/Kansas');
+      const seal = pic('seal', 'US/Kansas');
+      const kansas = kansasOf([seal, flag]);
+      expect(kansas.flag).toBe(flag);
+      expect(kansas.seal).toBe(seal);
+    });
+
+    it('flag only: seal is null', () => {
+      const flag = pic('flag', 'US/Kansas');
+      const kansas = kansasOf([flag]);
+      expect(kansas.flag).toBe(flag);
+      expect(kansas.seal).toBeNull();
+    });
+
+    it('seal only: flag is null', () => {
+      const seal = pic('seal', 'US/Kansas');
+      const kansas = kansasOf([seal]);
+      expect(kansas.seal).toBe(seal);
+      expect(kansas.flag).toBeNull();
+    });
+
+    it('neither: both null', () => {
+      const kansas = kansasOf([]);
+      expect(kansas.flag).toBeNull();
+      expect(kansas.seal).toBeNull();
+    });
+
+    it('an unknown role is ignored, and so is a non-state kind', () => {
+      const kansas = kansasOf([pic('banner', 'US/Kansas'), pic('crest', 'US/Kansas'), { ...pic('flag', 'US/Kansas'), kind: 'country' }]);
+      expect(kansas.flag).toBeNull();
+      expect(kansas.seal).toBeNull();
+    });
+
+    it('a flag with no image is not used', () => {
+      const kansas = kansasOf([pic('flag', 'US/Kansas', { imageUrl: null, thumbnailUrl: null })]);
+      expect(kansas.flag).toBeNull();
+    });
+
+    it('matches the flag key lower-case, like seals', () => {
+      const flag = pic('flag', 'US/KANSAS');
+      const kansas = buildToWriteTree(backlogOf([
+        mem({ countryCode: 'us', country: 'United States', region: 'kansas' }),
+      ], { pictures: [flag] }), { today: TODAY })[0].children[0];
+      expect(kansas.flag).toBe(flag);
+    });
+
+    it('a flag for one region is not given to another', () => {
+      const [us] = regionsOf([pic('flag', 'US/Kansas')]);
+      const missouri = us.children[1];
+      expect(missouri.label).toBe('Missouri');
+      expect(missouri.flag).toBeNull();
+    });
+
+    it('fills initials from regionInitials (Kansas KS, Missouri MO, Amman AM)', () => {
+      const tree = regionsOf([]);
+      const us = tree.find((n) => n.countryCode === 'US');
+      const jo = tree.find((n) => n.countryCode === 'JO');
+      expect(us.children.map((r) => r.initials).sort()).toEqual(['KS', 'MO']);
+      expect(jo.children[0].initials).toBe('AM');
+    });
+
+    it('keeps drawing and sealKey as before', () => {
+      const kansas = kansasOf([pic('flag', 'US/Kansas')]);
+      expect(kansas.drawing).toBe('state');
+      expect(kansas.sealKey).toBe('us/kansas');
+    });
+  });
+
   it('older server (no S2 fields, no pictures): everything under Unknown location, thumbnails from thumbnailUrl', () => {
     const old1 = { entryId: 'o1', journalId: 'j', placeName: 'Old Town', date: '2026-03-01', datePrecision: 'day', photoCount: 2, thumbnailUrl: 'https://t/o1.jpg' };
     const old2 = { entryId: 'o2', journalId: 'j', placeName: null, date: '2026-04-01', datePrecision: 'day', photoCount: 1, thumbnailUrl: null };

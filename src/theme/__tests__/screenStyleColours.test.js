@@ -10,10 +10,12 @@ const ROLES = {
   white: {
     page: '#f8f5ef', card: '#ffffff', accent: '#875333', text: '#302b25', secondary: '#686762',
     border: '#e5ded5', connector: '#cfc4b6', onAccent: '#ffffff',
+    region: '#efe8de', tile: '#e6dacb', divider: '#ece5db',
   },
   dark: {
     page: '#111820', card: '#1d2631', accent: '#d3a477', text: '#f4efe7', secondary: '#b4bdc8',
     border: '#35404e', connector: '#4a5666', onAccent: '#111820',
+    region: '#252f3b', tile: '#303b49', divider: '#2a3441',
   },
 };
 const lc = (o) => (typeof o === 'string' ? o.toLowerCase() : o);
@@ -34,6 +36,24 @@ describe.each(['white', 'dark'])('%s look: the fixed roles', (look) => {
     expect(g.panel.strongEdge).toBe(r.accent);
     expect(g.panel.connector).toBe(r.connector);
     expect(g.panel.text).toBe(r.text);
+  });
+
+  it('104 T002: the untold-stories panel keys', () => {
+    expect(g.panel.solid).toBe(r.card);
+    expect(g.panel.region).toBe(r.region);
+    expect(g.panel.tile).toBe(r.tile);
+    expect(g.panel.tileInk).toBe(r.accent);
+    expect(g.panel.divider).toBe(r.divider);
+    expect(g.panel.secondary).toBe(r.secondary);
+    expect(g.panel.accent).toBe(r.accent);
+  });
+
+  it('104 FR-015: text reaches 4.5:1 on page, state row and card; initials on their tile', () => {
+    for (const bg of [r.page, g.panel.region, r.card]) {
+      expect(contrastRatio(g.panel.text, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(g.panel.secondary, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrastRatio(g.panel.tileInk, g.panel.tile)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('the Timeline and Events set', () => {
@@ -123,6 +143,13 @@ describe('the rest of the contract', () => {
     expect(Object.keys(screenStyleColours('white').tabBar).sort()).toEqual(
       ['activeIcon', 'activeLabel', 'activeTint', 'background', 'badgeFill', 'badgeInk', 'icon', 'label', 'line'],
     );
+  });
+
+  it('the panel has exactly the contract keys', () => {
+    expect(Object.keys(screenStyleColours('white').panel).sort()).toEqual([
+      'accent', 'card', 'connector', 'divider', 'line', 'mutedPill', 'openCard', 'region', 'secondary',
+      'selected', 'solid', 'strong', 'strongEdge', 'tabLine', 'text', 'tile', 'tileInk', 'warnText',
+    ]);
   });
 
   it('an unknown look reads as Light', () => {
