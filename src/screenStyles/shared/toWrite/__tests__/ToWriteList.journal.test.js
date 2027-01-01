@@ -102,10 +102,11 @@ describe('look values the Journal spec states and 086 leaves open (090 FR-020, F
     expect(StyleSheet.flatten(root.findByProps({ testID: 'to-write-intro' }).props.style).marginBottom).toBe(8);
   });
 
-  it('a memory thumbnail is 44×40 with about 9px corners (FR-021)', async () => {
+  // 104 T007 (FR-004): now 48 x 48 with 10pt corners.
+  it('a memory thumbnail is 48×48 with 10pt corners (FR-021, 104 FR-004)', async () => {
     const root = await draw({ backlog: makeBacklog() });
     const thumb = StyleSheet.flatten(root.findByProps({ testID: 'to-write-thumb-e1' }).props.style);
-    expect(thumb).toEqual(expect.objectContaining({ width: 44, height: 40, borderRadius: 9 }));
+    expect(thumb).toEqual(expect.objectContaining({ width: 48, height: 48, borderRadius: 10 }));
   });
 });
 

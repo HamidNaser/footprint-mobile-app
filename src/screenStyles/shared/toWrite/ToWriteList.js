@@ -35,13 +35,18 @@
  * pin in the tile colours; Skipped keeps an empty 40pt space); a state is a filled row in `panel.region` with
  * a 36pt picture: its flag, else its seal, else its initials tile. The Places state drawing is no
  * longer drawn. A picture that fails to load shows the tile instead (failures kept by region key and address).
- * Memory rows are still today's cards until T007.
+ *
+ * 104 T007 (FR-004 to FR-006): a closed memory is a row with no card (a 48pt first photo, else the
+ * tile colour; the date at 14.5 medium; today's place line at 12.5 in the secondary colour; Put back
+ * when skipped; the plain chevron), with a 1pt divider only between two closed memories next to
+ * each other. An open memory is the one card (card colour, 1pt border, corner 14, 8pt padding)
+ * holding its row and the strip of up to three photos, 76pt tall with 5pt gaps. Writing, opening
+ * and closing are unchanged.
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { Gradient } from '../../frame/Gradient';
 import { Pill } from '../../frame/Pill';
 import { useFrameColours } from '../../frame/useFrameColours';
 import { ChevronDownIcon, ChevronUpIcon } from '../../../components/newLook/icons';
@@ -69,9 +74,9 @@ export const PUT_BACK_FAILED = 'Couldn’t put that memory back. It is still und
 const ARROW = 27;
 const ARROW_SLOP = 9; // 27 + 9 + 9 = 45
 const HIT_SLOP = { top: ARROW_SLOP, bottom: ARROW_SLOP, left: ARROW_SLOP, right: ARROW_SLOP };
-const RADIUS = 11;
-const CLOSED_BORDER = 1;
-const OPEN_BORDER = 1.5;
+// 104 T007 (FR-004, FR-005): memory rows and the open card.
+const MEMORY_PHOTO = 48;
+const STRIP_HEIGHT = 76;
 // 104 T006 (FR-002, FR-003, FR-011): headings and state rows.
 const CHEVRON_BOX = 44;
 const CHEVRON_SIZE = 18;
@@ -83,7 +88,6 @@ const layout = {
   scroll: { flex: 1 },
   content: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 96, flexGrow: 1 },
   intro: { fontSize: 12.5, marginBottom: 8 },
-  card: { borderRadius: RADIUS, marginBottom: 5 },
   // 104 T006: a country, Unknown location or Skipped is a heading; a state is a filled row.
   top: { marginBottom: 6 },
   heading: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 8, gap: 12 },
@@ -101,17 +105,21 @@ const layout = {
   tileText: { fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
   topChildren: { paddingLeft: 14 },
   regionChildren: { paddingLeft: 10, paddingTop: 2 },
-  header: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingVertical: 8, paddingHorizontal: 9, gap: 10 },
   titles: { flex: 1 },
-  // A memory's row: its own button (thumbnail and titles) beside Put back and the arrow, never around them.
+  // 104 T007: a memory's row: its own button (photo, date, place) beside Put back and the chevron, never around them.
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingVertical: 6, gap: 10 },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' },
-  title: { fontSize: 13, fontWeight: '600' },
-  second: { fontSize: 11, opacity: 0.72, marginTop: 1 },
-  arrow: { width: ARROW, height: ARROW, borderRadius: ARROW / 2, alignItems: 'center', justifyContent: 'center' },
-  thumb: { width: 44, height: 40, borderRadius: 9 },
-  strip: { paddingHorizontal: 9, paddingBottom: 9 },
-  stripRow: { flexDirection: 'row', gap: 5, height: 56 },
-  slot: { flex: 1, height: 56, borderRadius: 6, overflow: 'hidden' },
+  date: { fontSize: 14.5, fontWeight: '500' },
+  place: { fontSize: 12.5, marginTop: 1 },
+  // The chevron's box is 27 (45 to touch with its slop); -1.5 sets its middle level with the group chevrons'.
+  arrow: { width: ARROW, height: ARROW, alignItems: 'center', justifyContent: 'center', marginRight: -1.5 },
+  thumbBox: { width: MEMORY_PHOTO, height: MEMORY_PHOTO, borderRadius: 10, overflow: 'hidden' },
+  thumb: { width: MEMORY_PHOTO, height: MEMORY_PHOTO, borderRadius: 10 },
+  divider: { borderBottomWidth: 1 },
+  // The row keeps its own 6 above; the card adds 8 at the sides and below (research R6: strip >= 322 at 390).
+  openCard: { borderRadius: 14, borderWidth: 1, paddingHorizontal: 8, paddingBottom: 8, marginVertical: 4 },
+  stripRow: { flexDirection: 'row', gap: 5, height: STRIP_HEIGHT },
+  slot: { flex: 1, height: STRIP_HEIGHT, borderRadius: 8, overflow: 'hidden' },
   photo: { width: '100%', height: '100%' },
   state: { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 16, gap: 10 },
   stateText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
@@ -161,25 +169,6 @@ export const failureKey = (regionKey, url) => `${regionKey}\n${url}`;
 /** FR-009: a country's tile letters: its code, else the first two letters of its name. */
 const countryInitials = (node) => (node.countryCode || String(node.label || '').slice(0, 2)).toUpperCase();
 
-/** The card around a memory: closed = 1px line on the card gradient; open = 1.5px strong edge, no fill. */
-function CardShell({ testID, open, children }) {
-  const colours = useFrameColours();
-  const { panel } = colours;
-  const style = open
-    ? { borderWidth: OPEN_BORDER, borderColor: panel.strongEdge, backgroundColor: colours.transparent }
-    : { borderWidth: CLOSED_BORDER, borderColor: panel.line };
-  return (
-    <View testID={testID} style={[layout.card, style]}>
-      {open ? null : <Gradient colors={panel.card} radius={RADIUS - CLOSED_BORDER} />}
-      {children}
-    </View>
-  );
-}
-
-function Chevron({ open, colour }) {
-  return open ? <ChevronUpIcon size={16} color={colour} /> : <ChevronDownIcon size={16} color={colour} />;
-}
-
 /** FR-002, FR-003: the plain chevron of a heading or state row, in a 44pt box. */
 function GroupChevron({ open, testID }) {
   const { panel } = useFrameColours();
@@ -201,16 +190,6 @@ function InitialsTile({ testID, size, letters }) {
   return (
     <View testID={testID} style={[layout.tile, { width: size, height: size, backgroundColor: panel.tile }]}>
       <Text style={[layout.tileText, { color: panel.tileInk }]}>{letters}</Text>
-    </View>
-  );
-}
-
-function Titles({ title, second }) {
-  const { panel } = useFrameColours();
-  return (
-    <View style={layout.titles}>
-      <Text style={[layout.title, { color: panel.text }]}>{title}</Text>
-      <Text style={[layout.second, { color: panel.text }]}>{second}</Text>
     </View>
   );
 }
@@ -255,15 +234,22 @@ function RegionPicture({ node, failed, onFail }) {
   );
 }
 
-function MemoryCard({ node, skipped, open, busy, onToggle, onWrite, onPutBack }) {
+/**
+ * 104 T007 (FR-004, FR-005): a memory. Closed: its row, no card, with a divider below when the next
+ * memory is closed too. Open: the one card, holding its row and the strip.
+ */
+function MemoryRow({ node, skipped, open, divider, busy, onToggle, onWrite, onPutBack }) {
   const { panel } = useFrameColours();
   const { entryId, dateText, metaText, thumbnailUrls } = node;
   const write = () => onWrite(node);
   const label = dateText || metaText;
+  const wrapStyle = open
+    ? [layout.openCard, { backgroundColor: panel.solid, borderColor: panel.line }]
+    : (divider ? [layout.divider, { borderBottomColor: panel.divider }] : undefined);
   return (
-    <CardShell testID={`to-write-card-${memoryKey(entryId)}`} open={open}>
+    <View testID={`to-write-card-${memoryKey(entryId)}`} style={wrapStyle}>
       {/* FR-044: siblings, not nested. On iOS an accessible element hides the buttons inside it. */}
-      <View testID={`to-write-row-${entryId}`} style={layout.header}>
+      <View testID={`to-write-row-${entryId}`} style={layout.row}>
         <Pressable
           testID={`to-write-memory-${entryId}`}
           style={layout.rowMain}
@@ -272,12 +258,15 @@ function MemoryCard({ node, skipped, open, busy, onToggle, onWrite, onPutBack })
           accessibilityRole="button"
           accessibilityLabel={`Write ${label}, ${metaText}`}
         >
-          <View style={[layout.thumb, { backgroundColor: panel.selected }]}>
+          <View style={[layout.thumbBox, { backgroundColor: panel.tile }]}>
             {thumbnailUrls[0] ? (
               <Image testID={`to-write-thumb-${entryId}`} source={{ uri: thumbnailUrls[0] }} style={layout.thumb} resizeMode="cover" />
             ) : null}
           </View>
-          <Titles title={dateText} second={metaText} />
+          <View style={layout.titles}>
+            <Text style={[layout.date, { color: panel.text }]}>{dateText}</Text>
+            <Text style={[layout.place, { color: panel.secondary }]}>{metaText}</Text>
+          </View>
         </Pressable>
         {skipped ? (
           <View testID={`to-write-put-back-${entryId}`}>
@@ -286,18 +275,20 @@ function MemoryCard({ node, skipped, open, busy, onToggle, onWrite, onPutBack })
         ) : null}
         <Pressable
           testID={`to-write-arrow-${entryId}`}
-          style={[layout.arrow, { backgroundColor: panel.selected }]}
+          style={layout.arrow}
           hitSlop={HIT_SLOP}
           onPress={() => onToggle(memoryKey(entryId))}
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
           accessibilityLabel={`${open ? 'Hide photos' : 'Show photos'}, ${label}`}
         >
-          <Chevron open={open} colour={panel.text} />
+          {open
+            ? <ChevronUpIcon size={CHEVRON_SIZE} color={panel.secondary} />
+            : <ChevronDownIcon size={CHEVRON_SIZE} color={panel.secondary} />}
         </Pressable>
       </View>
       {open ? (
-        <View testID={`to-write-strip-${entryId}`} style={layout.strip}>
+        <View testID={`to-write-strip-${entryId}`}>
           <View testID={`to-write-strip-row-${entryId}`} style={layout.stripRow}>
             {[0, 1, 2].map((i) => (thumbnailUrls[i] ? (
               <Pressable
@@ -315,22 +306,26 @@ function MemoryCard({ node, skipped, open, busy, onToggle, onWrite, onPutBack })
           </View>
         </View>
       ) : null}
-    </CardShell>
+    </View>
   );
 }
+
+/** A memory shown closed: it is not a group and its strip is not open. */
+const closedMemory = (node, open) => !!node && !isGroup(node) && !open.has(memoryKey(node.entryId));
 
 function GroupChildren({ node, ctx, style }) {
   const skipped = node.kind === 'skipped';
   return (
     <View testID={`to-write-children-${node.key}`} style={style}>
-      {node.children.map((child) => (isGroup(child)
+      {node.children.map((child, i) => (isGroup(child)
         ? <RegionGroup key={child.key} node={child} ctx={ctx} />
         : (
-          <MemoryCard
+          <MemoryRow
             key={child.key}
             node={child}
             skipped={skipped}
             open={ctx.open.has(memoryKey(child.entryId))}
+            divider={closedMemory(child, ctx.open) && closedMemory(node.children[i + 1], ctx.open)}
             busy={ctx.busy}
             onToggle={ctx.toggle}
             onWrite={ctx.write}

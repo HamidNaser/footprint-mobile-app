@@ -559,15 +559,18 @@ describe('ToWriteList: look (FR-042)', () => {
       // The icon is drawn at 18 in the secondary colour, with no round fill behind it.
       expect(box.findAll((n) => n.props.size === 18 && n.props.color === panel.secondary).length).toBeGreaterThanOrEqual(1);
     }
-    // A memory's arrow is unchanged until its row is redrawn.
-    expect(flat(one(root, 'to-write-arrow-e2'))).toMatchObject({ width: 27, height: 27, borderRadius: 13.5, backgroundColor: panel.selected });
+    // 104 T007 (FR-004): a memory's chevron is plain too: 18pt in the secondary colour, no round fill.
+    const arrow = one(root, 'to-write-arrow-e2');
+    expect(flat(arrow).backgroundColor).toBeUndefined();
+    expect(flat(arrow).borderRadius).toBeUndefined();
+    expect(arrow.findAll((n) => n.props.size === 18 && n.props.color === panel.secondary).length).toBeGreaterThanOrEqual(1);
   });
 
-  it('thumbnail 44 x 40, strip three columns, 5px gap, 56 high; states 14 in, their memories 10 more', async () => {
+  it('thumbnail 48 x 48, strip three columns, 5px gap, 76 high; states 14 in, their memories 10 more', async () => {
     const { root } = await draw(makeBacklog());
-    expect(flat(one(root, 'to-write-thumb-e1'))).toMatchObject({ width: 44, height: 40 });
+    expect(flat(one(root, 'to-write-thumb-e1'))).toMatchObject({ width: 48, height: 48 });
     const strip = one(root, 'to-write-strip-row-e1');
-    expect(flat(strip)).toMatchObject({ flexDirection: 'row', gap: 5, height: 56 });
+    expect(flat(strip)).toMatchObject({ flexDirection: 'row', gap: 5, height: 76 });
     expect(strip.props.children).toHaveLength(3);
     expect(flat(one(root, 'to-write-children-country:US'))).toMatchObject({ paddingLeft: 14 });
     expect(flat(one(root, `to-write-children-${KANSAS}`))).toMatchObject({ paddingLeft: 10 });
@@ -593,6 +596,122 @@ describe('ToWriteList: look (FR-042)', () => {
     if (look === 'dark') expect(panel.card[0]).toBe(panel.card[1]);
     expect(flat(one(root, `to-write-group-${KANSAS}`)).backgroundColor).toBe(panel.region);
     expect(flat(one(root, 'to-write-pin')).backgroundColor).toBe(panel.tile);
+  });
+});
+
+// 104 T007 (FR-004, FR-005; US1 scenario 3; edge cases): a closed memory is a row with no card,
+// faint dividers between closed neighbours; an open memory is the one card, holding its row and strip.
+describe('ToWriteList: memory rows and the open card (104 FR-004, FR-005)', () => {
+  const colours = () => screenStyleColours(mockLook);
+  const card = (root, id) => one(root, `to-write-card-memory:${id}`);
+  const kansasFour = () => backlogData({
+    places: [{
+      placeId: 'p1',
+      placeName: 'Lenexa',
+      memories: [
+        mem('e1', '2026-11-28', { ...US, region: 'Kansas', city: 'Lenexa' }),
+        mem('e2', '2026-11-20', { ...US, region: 'Kansas', city: 'Lenexa' }),
+        mem('e7', '2026-11-10', { ...US, region: 'Kansas', city: 'Lenexa' }),
+        mem('e8', '2026-11-01', { ...US, region: 'Kansas', city: 'Lenexa' }, { thumbnailUrls: [] }),
+      ],
+    }],
+    skipped: [],
+  });
+  const dividerOf = (node) => {
+    const s = flat(node);
+    return s.borderBottomWidth ? { width: s.borderBottomWidth, colour: s.borderBottomColor } : null;
+  };
+
+  it.each(['white', 'dark'])('%s: a closed memory is a row with no card: 60 high, 48pt photo, 14.5 date, 12.5 place', async (look) => {
+    mockLook = look;
+    const { root } = await draw(makeBacklog());
+    const { panel } = colours();
+    const wrap = card(root, 'e2');
+    const s = flat(wrap);
+    expect(s.backgroundColor).toBeUndefined();
+    expect(s.borderWidth).toBeUndefined();
+    expect(s.borderRadius).toBeUndefined();
+    expect(s.borderColor).toBeUndefined();
+    expect(root.findAll((n) => typeof n.type !== 'string' && Array.isArray(n.props.colors))).toHaveLength(0);
+    const row = one(root, 'to-write-row-e2');
+    expect(flat(row).minHeight).toBeGreaterThanOrEqual(60);
+    expect(flat(row).backgroundColor).toBeUndefined();
+    expect(flat(one(root, 'to-write-thumb-e2'))).toMatchObject({ width: 48, height: 48, borderRadius: 10 });
+    expect(one(root, 'to-write-thumb-e2').props.resizeMode).toBe('cover');
+    const [date, place] = one(root, 'to-write-memory-e2').findAllByType(Text);
+    expect(flat(date)).toMatchObject({ fontSize: 14.5, fontWeight: '500', color: panel.text });
+    expect(flat(place)).toMatchObject({ fontSize: 12.5, color: panel.secondary });
+    expect(flat(place).opacity).toBeUndefined();
+  });
+
+  it('a memory with no photo fills its 48pt photo space with the tile colour', async () => {
+    const { root } = await draw(makeBacklog({ data: kansasFour() }));
+    const { panel } = colours();
+    expect(has(root, 'to-write-thumb-e8')).toBe(false);
+    const space = one(root, 'to-write-memory-e8').findAll((n) => typeof n.type !== 'string' && n.props.style
+      && flat(n).width === 48 && flat(n).height === 48);
+    expect(space.length).toBeGreaterThanOrEqual(1);
+    expect(flat(space[0])).toMatchObject({ borderRadius: 10, backgroundColor: panel.tile });
+  });
+
+  it.each(['white', 'dark'])('%s: dividers, 1pt in the divider colour, only between two closed memories', async (look) => {
+    mockLook = look;
+    const { root } = await draw(makeBacklog({ data: kansasFour() }));
+    const { panel } = colours();
+    const line = { width: 1, colour: panel.divider };
+    // e1 is open (first showing); e2, e7, e8 closed; e8 is last.
+    expect(dividerOf(card(root, 'e1'))).toBeNull();
+    expect(dividerOf(card(root, 'e2'))).toEqual(line);
+    expect(dividerOf(card(root, 'e7'))).toEqual(line);
+    expect(dividerOf(card(root, 'e8'))).toBeNull();
+    // Open e7: nothing divides a closed row from an open card.
+    await press(one(root, 'to-write-arrow-e7'));
+    expect(dividerOf(card(root, 'e2'))).toBeNull();
+    expect(dividerOf(card(root, 'e7'))).toBeNull();
+    expect(dividerOf(card(root, 'e8'))).toBeNull();
+    // Close e1 and e7: e1 and e2 are closed neighbours again.
+    await press(one(root, 'to-write-arrow-e1'));
+    await press(one(root, 'to-write-arrow-e7'));
+    expect(dividerOf(card(root, 'e1'))).toEqual(line);
+    expect(dividerOf(card(root, 'e2'))).toEqual(line);
+  });
+
+  it.each(['white', 'dark'])('%s: an open memory is a card: card colour, 1pt border, corner 14, 8pt padding, holding its row and strip', async (look) => {
+    mockLook = look;
+    const { root } = await draw(makeBacklog());
+    const { panel } = colours();
+    const open = card(root, 'e1');
+    expect(flat(open)).toMatchObject({ backgroundColor: panel.solid, borderWidth: 1, borderColor: panel.line, borderRadius: 14 });
+    const s = flat(open);
+    expect(s.paddingLeft ?? s.paddingHorizontal ?? s.padding).toBe(8);
+    expect(s.paddingRight ?? s.paddingHorizontal ?? s.padding).toBe(8);
+    expect(s.paddingBottom ?? s.paddingVertical ?? s.padding).toBe(8);
+    expect(open.findAll((n) => n.props.testID === 'to-write-row-e1').length).toBeGreaterThan(0);
+    expect(open.findAll((n) => n.props.testID === 'to-write-strip-e1').length).toBeGreaterThan(0);
+  });
+
+  it('strip photos are 76 high with 5pt gaps; a memory with one photo keeps empty space for the rest', async () => {
+    const { root } = await draw(makeBacklog());
+    await press(one(root, 'to-write-arrow-e2'));
+    for (const id of ['e1', 'e2']) {
+      const row = one(root, `to-write-strip-row-${id}`);
+      expect(flat(row)).toMatchObject({ flexDirection: 'row', gap: 5, height: 76 });
+      expect(row.props.children).toHaveLength(3);
+    }
+    for (const i of [0, 1, 2]) expect(flat(one(root, `to-write-photo-e1-${i}`))).toMatchObject({ height: 76 });
+    const slots = [].concat(one(root, 'to-write-strip-row-e2').props.children);
+    expect(slots.map((c) => c.props.testID || null)).toEqual(['to-write-photo-e2-0', undefined, undefined].map((t) => t || null));
+    for (const slot of slots) expect(StyleSheet.flatten(slot.props.style)).toMatchObject({ height: 76 });
+  });
+
+  it("the chevron keeps a 44pt touch and toggles only the strip; it is never inside the row's button", async () => {
+    const { root } = await draw(makeBacklog());
+    const arrow = one(root, 'to-write-arrow-e2');
+    const s = flat(arrow);
+    const slop = arrow.props.hitSlop || { top: 0, bottom: 0, left: 0, right: 0 };
+    expect(s.width + slop.left + slop.right).toBeGreaterThanOrEqual(44);
+    expect(s.height + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
+    expect(one(root, 'to-write-memory-e2').findAll((n) => n.props.testID === 'to-write-arrow-e2')).toHaveLength(0);
   });
 });
 
