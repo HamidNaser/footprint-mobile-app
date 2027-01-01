@@ -488,7 +488,7 @@ describe('073 T008 getJournalTextStyle: size', () => {
 describe('073 T008 getJournalTextStyle: font', () => {
   it('scales Handwriting up by 1.25 and leaves the other four alone (research R4)', () => {
     expect(FONT_SCALE).toEqual({
-      default: 1, serif: 1, monospace: 1, handwriting: 1.25, elegant: 1,
+      default: 1, serif: 1, monospace: 1, handwriting: 1.25, elegant: 1, bookserif: 1,
     });
   });
 
