@@ -315,6 +315,8 @@ describe('111 T012: the Family section is "Family tree style"', () => {
     const tree = await render();
     const texts = allText(tree.root);
     expect(texts).toContain('Family tree style');
+    // 111-Q1: the page says choices follow you; the Family pick says it stays on this phone.
+    expect(texts).toContain('Kept on this phone');
     expect(familyRows(tree)).toEqual(['screen-styles-family-option-cards', 'screen-styles-family-option-open']);
     expect(texts).toEqual(expect.arrayContaining([
       'Elegant family cards', 'Framed family groups', 'Open family tree', 'Unframed groups with separators',
