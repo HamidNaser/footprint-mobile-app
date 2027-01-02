@@ -45,3 +45,22 @@ describe.each(['white', 'dark'])('126 T002 HeadingRow plain note (%s)', (look) =
     });
   });
 });
+
+// 126 T006: `largeTitle` (the Everyone toolbar, FR-003) draws the plain title at 16/21 semibold.
+describe.each(['white', 'dark'])('126 T006 HeadingRow plain largeTitle (%s)', (look) => {
+  beforeEach(() => { mockLook = look; });
+
+  it('plain + largeTitle: the title is 16/21 semibold in the text colour, sentence case, the note still under it', () => {
+    const tree = mount(<HeadingRow plain largeTitle title="Your family" note="8 people" />);
+    const title = flat(byId(tree, 'heading-row-title')[0].props.style);
+    expect(title).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600', color: screenStyleColours(look).panel.text });
+    expect(title.textTransform).toBeUndefined();
+    expect(title.letterSpacing).toBeUndefined();
+    expect(flat(byId(tree, 'heading-row-note')[0].props.style)).toMatchObject({ fontSize: 13, lineHeight: 17, marginTop: 2 });
+  });
+
+  it('plain without largeTitle: the title stays 15/20', () => {
+    const tree = mount(<HeadingRow plain title="Your family" />);
+    expect(flat(byId(tree, 'heading-row-title')[0].props.style)).toMatchObject({ fontSize: 15, lineHeight: 20, fontWeight: '600' });
+  });
+});

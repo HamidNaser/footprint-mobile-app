@@ -24,14 +24,17 @@ const layout = {
   plainTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   // 126 T002: with `plain`, the note is a second line under the title, in the secondary colour.
   plainNote: { fontSize: 13, lineHeight: 17, marginTop: 2 },
+  // 126 T006: `largeTitle` (the Everyone toolbar, FR-003) draws the plain title at 16/21.
+  largeTitle: { fontSize: 16, lineHeight: 21 },
 };
 
-export function HeadingRow({ title, note, actions = [], children, plain = false }) {
+export function HeadingRow({ title, note, actions = [], children, plain = false, largeTitle = false }) {
   const { panel } = useFrameColours();
+  const titleStyle = plain ? [layout.plainTitle, largeTitle ? layout.largeTitle : null] : layout.title;
   return (
     <View testID="heading-row" style={plain ? [layout.row, layout.plainRow] : layout.row}>
       <View style={layout.text}>
-        <Text accessibilityRole="header" testID="heading-row-title" style={[plain ? layout.plainTitle : layout.title, { color: panel.text }]}>
+        <Text accessibilityRole="header" testID="heading-row-title" style={[titleStyle, { color: panel.text }]}>
           {title}
         </Text>
         {note ? (

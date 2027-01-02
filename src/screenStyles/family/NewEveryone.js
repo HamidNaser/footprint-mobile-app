@@ -14,8 +14,10 @@
  * and details wrap and are never cut, and the trailing band drops below the identity block when the
  * name column would be under 96 (R4). The offer line sits on its own line, 14/19 semibold accent,
  * in its own touch area. Someone else's family keeps its cards here (T010 gives it the surface).
+ * 126 T006: no count line above the groups; the total ("N people") is reported through `onTotal`
+ * for the toolbar's note (FR-003), and null while loading, failed or empty.
  */
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card } from '../frame/Card';
@@ -43,7 +45,6 @@ const ROW_BASIS = ROW_START + CIRCLE + CIRCLE_GAP + NAME_MIN;
 const OFFER_START = ROW_START + CIRCLE + CIRCLE_GAP - INSET;
 
 const layout = {
-  total: { fontSize: 11, opacity: 0.75, paddingBottom: 4 },
   // FR-005: 12 above (after the toolbar, or after the last surface's 4), 7 down to the surface.
   heading: { fontSize: 15, lineHeight: 20, fontWeight: '600', paddingTop: 12, paddingBottom: 7 },
   // Someone else's family still draws a card per person (T010 moves it into a surface).
@@ -164,7 +165,7 @@ function OwnRow({ item, count, offer, model, parts, sizes }) {
   );
 }
 
-function OwnEveryone({ model }) {
+function OwnEveryone({ model, onTotal }) {
   const { panel } = useFrameColours();
   const { accessToken, treeVersion, everyoneReload } = model.everyone;
   const state = useEveryoneRows(accessToken, treeVersion, everyoneReload);
@@ -174,6 +175,11 @@ function OwnEveryone({ model }) {
   const offerFor = useCallback((userId) => offers.find(
     (o) => o.personId === userId && (o.count > 0 || o.otherCount > 0),
   ), [offers]);
+  const total = state.status === 'ok' && state.rows.length > 0 ? peopleCount(state.rows.length) : null;
+  useEffect(() => {
+    onTotal?.(total);
+  }, [onTotal, total]);
+  useEffect(() => () => onTotal?.(null), [onTotal]);
 
   if (state.status === 'loading') return <NewFamilyState text="Loading your family…" />;
   if (state.status === 'error') return <NewFamilyState text="Couldn't load your family" onRetry={state.retry} testID="everyone-retry" />;
@@ -194,7 +200,6 @@ function OwnEveryone({ model }) {
 
   return (
     <View testID="new-everyone">
-      <Text testID="new-everyone-total" style={[layout.total, { color: panel.text }]}>{peopleCount(state.rows.length)}</Text>
       {groups.map(([heading, rows]) => (
         <View key={heading}>
           <Text accessibilityRole="header" style={[layout.heading, { color: panel.text }]}>{`${heading} · ${rows.length}`}</Text>
@@ -248,8 +253,8 @@ function TheirEveryone({ model }) {
   );
 }
 
-export default function NewEveryone({ model }) {
-  return model.who.isFamilyOf ? <TheirEveryone model={model} /> : <OwnEveryone model={model} />;
+export default function NewEveryone({ model, onTotal }) {
+  return model.who.isFamilyOf ? <TheirEveryone model={model} /> : <OwnEveryone model={model} onTotal={onTotal} />;
 }
 
 export { NewEveryone };

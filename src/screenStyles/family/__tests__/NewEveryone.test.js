@@ -125,9 +125,12 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
 
   describe('your own family', () => {
     // 126 T005: rewritten from "headings in capitals": sentence case, 15/20 semibold (FR-005).
-    it('says "N people", then the two groups with their counts, headings in sentence case 15/20 semibold', async () => {
+    // 126 T006: rewritten from 'says "N people", then the two groups': the count is the toolbar's
+    // note under "Your family" (FR-003); no count line above the groups.
+    it('the toolbar note says "N people", then the two groups with their counts, headings in sentence case 15/20 semibold', async () => {
       const root = await mount();
-      expect(textOf(hosts(root, 'new-everyone-total')[0])).toBe('6 people');
+      expect(textOf(hosts(root, 'heading-row-note')[0])).toBe('6 people');
+      expect(hosts(root, 'new-everyone-total')).toHaveLength(0);
       const t = texts(root);
       expect(t).toContain('Close family · 4');
       expect(t).toContain('Other family · 2');
@@ -138,14 +141,15 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
         expect(style.textTransform).toBeUndefined();
         expect(style.letterSpacing).toBeUndefined();
       }
-      expect(styleOf(hosts(root, 'new-everyone-total')[0])).toMatchObject({ fontSize: 11 });
+      expect(styleOf(hosts(root, 'heading-row-note')[0])).toMatchObject({ fontSize: 13, lineHeight: 17, color: colours().panel.secondary });
       expect(rowsOf(root)).toHaveLength(6);
     });
 
+    // 126 T006: rewritten to read the count in the toolbar note.
     it('one person reads "1 person"', async () => {
       getEveryone.mockResolvedValue([ROWS[0]]);
       const root = await mount();
-      expect(textOf(hosts(root, 'new-everyone-total')[0])).toBe('1 person');
+      expect(textOf(hosts(root, 'heading-row-note')[0])).toBe('1 person');
       expect(texts(root)).not.toContain('Other family · 0');
     });
 
