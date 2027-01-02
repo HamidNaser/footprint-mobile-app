@@ -1217,3 +1217,19 @@ describe('the sharing chip opens "Who can see it?" (110 T005: FR-004, FR-018; US
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 });
+
+// 110 final review fix 2: zIndex orders siblings only, so the Filter button's long-press name
+// (hung below the tabs) was drawn under the memory list on iOS/Android. The tabs' container
+// stacks above the body, and stays below the header (zIndex 10) whose names drop over the tabs.
+describe('the tabs stack above the body so the Filter name is not hidden (110 final review fix 2)', () => {
+  const flatStyle = (style) => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
+  it('the tabs container carries a zIndex above the body and below the header', async () => {
+    await mount();
+    const wrap = byTestID('new-home-tabs')[0];
+    expect(wrap).toBeTruthy();
+    expect(wrap.findAll((n) => n.props.testID === 'underline-tabs' && typeof n.type === 'string')).toHaveLength(1);
+    const z = flatStyle(wrap.props.style).zIndex;
+    expect(z).toBeGreaterThan(0);
+    expect(z).toBeLessThan(10);
+  });
+});

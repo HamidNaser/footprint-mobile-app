@@ -2,6 +2,8 @@
  * 084 T012: the heading row (contract section 4): the heading in 10.5px bold capitals with
  * letter spacing .16em, an optional note, round icon buttons (`actions` are `RoundIconButton`
  * props) and optional `children`. The row keeps its height with no actions.
+ * 110 final review fix 2: zIndex orders siblings only, so the row itself stacks above the content
+ * after it; otherwise an action's long-press name (hung below the row) is hidden under it on native.
  */
 import React from 'react';
 import { Text, View } from 'react-native';
@@ -12,7 +14,7 @@ import { RoundIconButton } from './RoundIconButton';
 const HEADING_SIZE = 10.5;
 
 const layout = {
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingVertical: 4, gap: 9 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingVertical: 4, gap: 9, zIndex: 5 },
   text: { flex: 1 },
   title: { fontSize: HEADING_SIZE, fontWeight: '700', textTransform: 'uppercase', letterSpacing: HEADING_SIZE * 0.16 },
   note: { fontSize: 11, marginTop: 1 },

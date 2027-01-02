@@ -335,3 +335,13 @@ describe('right-edge icon names (110 T009)', () => {
     expect(byId(tree, 'frame-icon-name').map((n) => flat(n.props.style).right)).toEqual([undefined, 0]);
   });
 });
+
+// 110 final review fix 2: zIndex orders siblings only, so the heading row's root stacks above the
+// content drawn after it, or an action's long-press name is hidden under that content on native.
+describe('HeadingRow stacks above what follows (110 final review fix 2)', () => {
+  beforeEach(() => { mockLook = 'white'; });
+  it('the root carries a zIndex', () => {
+    const tree = mount(<HeadingRow title="T" actions={[{ label: 'One', renderIcon: () => null, onPress: () => {} }]} />);
+    expect(flat(byId(tree, 'heading-row')[0].props.style).zIndex).toBeGreaterThan(0);
+  });
+});

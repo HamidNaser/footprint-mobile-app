@@ -155,7 +155,9 @@ const NO_NAMES = Object.freeze({});
 const renderFilterIcon = ({ color, size, strokeWidth }) => <FilterIcon color={color} size={size} strokeWidth={strokeWidth} />;
 
 const layout = {
-  tabs: { paddingHorizontal: 10, marginBottom: 4 },
+  // 110 final review fix 2: above the body, so the Filter button's long-press name (hung below the
+  // tabs) is not drawn under the list on native; below the header's 10, whose names drop over it.
+  tabs: { paddingHorizontal: 10, marginBottom: 4, zIndex: 5 },
   body: { flex: 1 },
   hidden: { display: 'none' },
   centred: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60 },
@@ -458,7 +460,7 @@ export default function NewHomeScreen({ navigation }) {
   return (
     <NewPage testID="new-home">
       <NewHeader title="Aqrava" />
-      <View style={layout.tabs}>
+      <View testID="new-home-tabs" style={layout.tabs}>
         <UnderlineTabs tabs={tabs} activeId={tab} onChange={selectTab} trailing={trailing} />
       </View>
       <MemoryAnsweredNote item={answeredNote.item} onOpen={openAnsweredMemory} onClose={answeredNote.close} />
