@@ -24,7 +24,7 @@
  *   the content (16 from the household's edge), ending at the last child's centre, then the 16 nested
  *   gutter to each child's circle (32 from the edge), with a branch to it stopping 3 short.
  * - Every tree position comes from `onLayout` (no fixed heights): a household's top is the sum of the
- *   measured heights and gaps above it, never its own reported y (111 N3: react-native-web reports
+ *   measured heights and gaps above it (a child's, of the children above it), never its own reported y (111 N3: react-native-web reports
  *   onLayout only on a size change, so a household only pushed down would keep its old y). Until measured a dot or branch is
  *   drawn unseen (opacity 0) and a line is not drawn. Tree pieces take no touches and are hidden
  *   from screen readers. Logical start/end only, so everything mirrors in right-to-left.
@@ -247,7 +247,15 @@ function Children({ list }) {
   const listPad = circleAt - ROW_PAD;
   const branchLength = circleAt - sizes.branchGap - uprightAt;
   // Kept per child (its key), not per position, so a child that moves keeps its own measure.
-  const centreOf = (key) => (items[key] && rows[key] ? items[key].y + rows[key].height / 2 : null);
+  // 111 N3: a child item's top is the sum of the measured heights of the items above it (they sit
+  // with no space between them), never its own reported y: react-native-web fires onLayout only on a
+  // size change, so a child pushed down by an earlier child's open actions never reports its new y.
+  const tops = {};
+  list.reduce((top, { key }) => {
+    tops[key] = top;
+    return top != null && items[key] ? top + items[key].height : null;
+  }, 0);
+  const centreOf = (key) => (tops[key] != null && items[key] && rows[key] ? tops[key] + rows[key].height / 2 : null);
   const lastCentre = list.length > 0 ? centreOf(list[list.length - 1].key) : null;
   const line = { position: 'absolute', start: uprightAt, backgroundColor: connector };
   return (
@@ -257,7 +265,7 @@ function Children({ list }) {
       </Text>
       <View testID="new-branch-children" style={{ paddingStart: listPad, paddingBottom: layout.adult.paddingBottom }}>
         {list.map(({ key, row, actions }) => (
-          <View key={key} testID="new-branch-child-item" onLayout={(e) => setItem(key, { y: e.nativeEvent.layout.y })}>
+          <View key={key} testID="new-branch-child-item" onLayout={(e) => setItem(key, { height: e.nativeEvent.layout.height })}>
             <View testID="new-branch-child" onLayout={(e) => setRow(key, { height: e.nativeEvent.layout.height })}>
               {row}
             </View>

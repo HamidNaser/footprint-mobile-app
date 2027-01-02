@@ -682,6 +682,24 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
     expect(styleOf(hosts(root, 'new-branch-upright')[0]).height).toBe(CHILD_STEP + CHILD_ROW / 2);
   });
 
+  // 111 N3: as the households, a child pushed down by an earlier child's open actions never reports
+  // its new y on react-native-web (onLayout only on a size change): the branches follow the heights.
+  it.each(['cards', 'open'])('%s: an earlier child grows and only it reports (as on the web): the branches below and the upright\'s end follow', async (design) => {
+    const kids = [kid('k0', 'Kid A'), kid('k1', 'Kid B'), kid('k2', 'Kid C')];
+    const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...ME, children: kids, linksDown: false }] } } }));
+    await act(async () => { tree.update(<NewBranch model={model} look={design} />); });
+    await measure(root);
+    const half = CHILD_ROW / 2;
+    const branchTops = () => hosts(root, 'new-branch-branch').map((b) => styleOf(b).top);
+    expect(branchTops()).toEqual([0, 1, 2].map((j) => j * CHILD_STEP + half - 0.625));
+    const GROW = 100;
+    // Only the first child item reports (its actions opened below its row); the others report nothing.
+    await act(async () => { fire([hosts(root, 'new-branch-child-item')[0]], { y: 0, height: CHILD_STEP + GROW }); });
+    expect(branchTops()).toEqual([half - 0.625, CHILD_STEP + GROW + half - 0.625, 2 * CHILD_STEP + GROW + half - 0.625]);
+    // The upright still ends at the last child's centre (FR-012), moved by the same difference.
+    expect(styleOf(hosts(root, 'new-branch-upright')[0]).height).toBe(2 * CHILD_STEP + GROW + half);
+  });
+
   // 111 T008 (T006 review): the chevron itself sits at the 12 inset on both platforms.
   it.each(['ios', 'android'])('on %s the chevron glyph sits 12 from the end, in its 44/48 target', async (os) => {
     const was = Platform.OS;
