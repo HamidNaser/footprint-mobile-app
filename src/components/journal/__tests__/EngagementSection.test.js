@@ -838,6 +838,37 @@ describe('the premium Journal footer (102 T020)', () => {
       await flush();
       expect(onSubmitComment).toHaveBeenCalledWith('Hi');
     });
+
+    // 110 final review fix 3: on Home's premium card `primaryColor` falls back to the iOS blue, so
+    // the filled heart and the send button take the footer's own accent (the card's strong colour).
+    const ACCENT = '#8a5a2b';
+    const sendButton = (tree) => tree.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === 'Send' && typeof n.type !== 'string')[0];
+
+    it('a liked memory\'s filled heart is in the footer\'s accent, not primaryColor', async () => {
+      const tree = await collapsed({ likeSummary: { likes: 3, likedByMe: true }, primaryColor: '#007aff', journalFooter: { ...FOOT, accent: ACCENT } });
+      const [heart] = iconsIn(named(tree, 'Remove heart'), 'heart');
+      expect(heart.props.color).toBe(ACCENT);
+    });
+
+    it('the comment send button is filled with the footer\'s accent, not primaryColor', async () => {
+      CommentsApi.getComments.mockResolvedValue([]);
+      const tree = await mount({ journalFooter: { ...FOOT, accent: ACCENT }, primaryColor: '#007aff', likeSummary: SUMMARY, onSubmitComment: jest.fn(), entryId: 'entry-1', currentUserId: ME });
+      const input = tree.root.findAll((n) => n.type === 'TextInput')[0];
+      await act(async () => { input.props.onChangeText('Hi'); });
+      const send = sendButton(tree);
+      expect(send).toBeDefined();
+      expect(flatStyle(send.props.style).backgroundColor).toBe(ACCENT);
+    });
+
+    it('with no footer accent both keep primaryColor', async () => {
+      CommentsApi.getComments.mockResolvedValue([]);
+      const liked = await collapsed({ likeSummary: { likes: 3, likedByMe: true }, primaryColor: '#123456' });
+      expect(iconsIn(named(liked, 'Remove heart'), 'heart')[0].props.color).toBe('#123456');
+      const tree = await mount({ journalFooter: FOOT, primaryColor: '#123456', likeSummary: SUMMARY, onSubmitComment: jest.fn(), entryId: 'entry-1', currentUserId: ME });
+      const input = tree.root.findAll((n) => n.type === 'TextInput')[0];
+      await act(async () => { input.props.onChangeText('Hi'); });
+      expect(flatStyle(sendButton(tree).props.style).backgroundColor).toBe('#123456');
+    });
   });
 
   it('without journalFooter the row is today\'s: no names on the heart and comment, no Gallery icon', async () => {

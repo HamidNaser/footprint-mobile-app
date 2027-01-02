@@ -312,6 +312,9 @@ export const EngagementSection = memo(({
   const footIcon = journalFooter ? journalFooter.quiet : palette.textSecondary;
   const footArrow = journalFooter ? journalFooter.quiet : palette.textFaint;
   const footButton = journalFooter ? styles.newActionButton : styles.actionButton;
+  // 110 final review fix 3: the premium footer's own accent (the card's strong colour) fills the
+  // liked heart and the send button; Home's card has no panel, so `primaryColor` would be iOS blue.
+  const footAccent = journalFooter?.accent || primaryColor;
   // 086 final review (FR-039): the New row's text and icon colour.
   const rowText = panelColours?.text || palette.textSecondary;
   // Internal expansion state if not controlled
@@ -585,7 +588,7 @@ export const EngagementSection = memo(({
               </Text>
             ) : likeSummary?.likedByMe ? (
               // 110 T003: Home's like summary has no emoji, so a liked memory shows the filled heart.
-              <Ionicons name="heart" size={20} color={primaryColor} />
+              <Ionicons name="heart" size={20} color={footAccent} />
             ) : (
               <Ionicons name="heart-outline" size={20} color={footIcon} />
             )}
@@ -681,7 +684,7 @@ export const EngagementSection = memo(({
                 />
                 {responseText.trim().length > 0 && (
                   <TouchableOpacity
-                    style={[styles.sendButton, { backgroundColor: primaryColor }]}
+                    style={[styles.sendButton, { backgroundColor: footAccent }]}
                     onPress={handleSubmitResponse}
                     {...(onSubmitComment ? { accessibilityRole: 'button', accessibilityLabel: SEND_LABEL, hitSlop: SEND_SLOP } : null)}
                   >
