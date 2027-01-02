@@ -345,3 +345,28 @@ describe('HeadingRow stacks above what follows (110 final review fix 2)', () => 
     expect(flat(byId(tree, 'heading-row')[0].props.style).zIndex).toBeGreaterThan(0);
   });
 });
+
+// 110 final review fix 4 (FR-015): the Filter button while on (the filled circle) also shows its
+// name while held, held to its right edge and drawn outside the touchable.
+describe('the active Filter button\'s long-press name (110 final review fix 4)', () => {
+  beforeEach(() => { mockLook = 'white'; });
+  const tabs = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
+  const names = (node) => node.findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string');
+  const btn = (tree) => tree.root.find((n) => n.props.testID === 'round-icon-button' && typeof n.type !== 'string');
+
+  it('long press shows "Filter" at the right edge until released; a tap still filters', () => {
+    const onPress = jest.fn();
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} trailing={{ label: 'Filter', renderIcon: () => null, onPress, active: true }} />);
+    expect(names(tree.root)).toHaveLength(0);
+    act(() => { btn(tree).props.onLongPress(); });
+    expect(names(tree.root)).toHaveLength(1);
+    expect(names(tree.root)[0].findByType(Text).props.children).toBe('Filter');
+    expect(flat(names(tree.root)[0].props.style).right).toBe(0);
+    expect(names(btn(tree))).toHaveLength(0);
+    act(() => { btn(tree).props.onPressOut(); });
+    expect(names(tree.root)).toHaveLength(0);
+    act(() => { btn(tree).props.onPress(); });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(names(tree.root)).toHaveLength(0);
+  });
+});
