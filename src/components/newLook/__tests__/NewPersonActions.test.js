@@ -14,6 +14,8 @@ jest.mock('../../../services/RequestsService', () => ({
 }));
 jest.mock('../../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+const { Ionicons } = require('@expo/vector-icons');
 const { NewPersonActions } = require('../NewPersonActions');
 const { labelFor } = require('../../family/PersonSheet');
 
@@ -126,5 +128,65 @@ describe.each(['white', 'dark'])('NewPersonActions (%s)', (look) => {
   it('word view draws the own-word field', () => {
     const { root } = mount({ view: 'word' });
     expect(has(root, 'inline-change-word')).toBe(true);
+  });
+});
+
+// 126 T004: the optional `sheet` prop (FR-016). Without it, everything above is unchanged.
+describe('NewPersonActions sheet (126 T004)', () => {
+  const ICONS = {
+    viewProfile: 'person-circle-outline', viewDetails: 'information-circle-outline', editBox: 'create-outline',
+    suggestBox: 'chatbox-ellipses-outline', joinedInto: 'git-merge-outline', showFamily: 'people-outline',
+    changeWord: 'pricetag-outline', removeFamily: 'person-remove-outline', removeFriend: 'person-remove-outline', block: 'ban-outline',
+  };
+  const iconNames = (root) => root.findAllByType(Ionicons).map((n) => n.props.name);
+  beforeEach(() => { mockLook = 'white'; });
+  afterEach(() => { act(() => tree.unmount()); });
+
+  it('without sheet draws no icons', () => {
+    const { root } = mount();
+    expect(iconNames(root)).toEqual([]);
+  });
+
+  it('with sheet each row has its icon, in the same order with the same labels and reasons', () => {
+    const { root } = mount({ sheet: true });
+    expect(iconNames(root)).toEqual(ROWS.map((r) => ICONS[r.kind]));
+    const sheetTexts = texts(root);
+    act(() => tree.unmount());
+    const plain = texts(mount().root);
+    expect(sheetTexts).toEqual(plain);
+    expect(plain).toContain('Salma has not shared her family.');
+  });
+
+  it('with sheet a disabled row does nothing and a row calls its handler', () => {
+    const { root, p } = mount({ sheet: true });
+    press(root, 'person-actions-row-showFamily');
+    expect(p.handlers.onShowFamily).not.toHaveBeenCalled();
+    press(root, 'person-actions-row-viewProfile');
+    expect(p.handlers.onViewProfile).toHaveBeenCalled();
+    press(root, 'person-actions-row-removeFamily');
+    expect(p.onView).toHaveBeenCalledWith('remove');
+  });
+
+  it('with sheet the option rows are radius 12 / padding 13 and Cancel is centred', () => {
+    const { root, p } = mount({ sheet: true });
+    const flat = (n) => Object.assign({}, ...[].concat(n.props.style).flat(3).filter(Boolean));
+    expect(flat(byId(root, 'person-actions-row-viewProfile'))).toMatchObject({ borderRadius: 12, paddingVertical: 13 });
+    const label = byId(root, 'person-actions-row-viewProfile').findByType(Text);
+    expect(flat(label)).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+    press(root, 'person-actions-cancel');
+    expect(p.onClose).toHaveBeenCalled();
+    expect(has(root, 'person-actions-cancel')).toBe(true);
+  });
+
+  it('with sheet Remove shows the same two choices and the other follow-ups still draw', () => {
+    const withSheet = mount({ sheet: true, view: 'remove' });
+    const a = texts(withSheet.root);
+    act(() => tree.unmount());
+    const plain = mount({ view: 'remove' });
+    expect(a).toEqual(texts(plain.root));
+    act(() => tree.unmount());
+    expect(has(mount({ sheet: true, view: 'block' }).root, 'inline-block')).toBe(true);
+    act(() => tree.unmount());
+    expect(has(mount({ sheet: true, view: 'word' }).root, 'inline-change-word')).toBe(true);
   });
 });

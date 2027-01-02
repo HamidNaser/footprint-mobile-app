@@ -11,8 +11,10 @@
  */
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
+import { useLook } from '../../theme/LookProvider';
 import { labelFor } from '../family/PersonSheet';
 import { NewInitialsCircle } from './NewInitialsCircle';
 import { NewInlineBlock } from './NewInlineBlock';
@@ -24,6 +26,22 @@ const VIEW_OF_ROW = { viewDetails: 'details', changeWord: 'word', removeFamily: 
 const HANDLER_OF_ROW = {
   viewProfile: 'onViewProfile', showFamily: 'onShowFamily', editBox: 'onEdit', suggestBox: 'onSuggest', joinedInto: 'onJoined',
 };
+
+// 126 T004: the outline icon of each action row, drawn only with `sheet`.
+const ICON_OF_ROW = {
+  viewProfile: 'person-circle-outline',
+  viewDetails: 'information-circle-outline',
+  editBox: 'create-outline',
+  suggestBox: 'chatbox-ellipses-outline',
+  joinedInto: 'git-merge-outline',
+  showFamily: 'people-outline',
+  changeWord: 'pricetag-outline',
+  removeFamily: 'person-remove-outline',
+  removeFriend: 'person-remove-outline',
+  block: 'ban-outline',
+};
+const SHEET_ROW = { borderRadius: 12, paddingVertical: 13, flexDirection: 'row', alignItems: 'center', gap: 12 };
+const SHEET_LABEL = { fontSize: 16, lineHeight: 21, fontWeight: '600', flexShrink: 1 };
 
 function yearsLabel(birthYear, deathYear) {
   if (birthYear && deathYear) return `${birthYear} – ${deathYear}`;
@@ -52,8 +70,9 @@ function Details({ person, details, onClose }) {
   );
 }
 
-export function NewPersonActions({ person, kind, rows = [], view = 'list', onView, details, handlers = {}, onClose }) {
+export function NewPersonActions({ person, kind, rows = [], view = 'list', onView, details, handlers = {}, onClose, sheet = false }) {
   const { panel } = useFrameColours();
+  const { palette } = useLook();
 
   if (view === 'details') return <Details person={person} details={details} onClose={onClose} />;
   if (view === 'remove') {
@@ -89,17 +108,30 @@ export function NewPersonActions({ person, kind, rows = [], view = 'list', onVie
               accessibilityState={{ disabled: !row.enabled }}
               disabled={!row.enabled}
               onPress={press}
-              style={[inlineLayout.choice, { borderColor: panel.line, backgroundColor: panel.card[0] }, !row.enabled && { opacity: 0.5 }]}
+              style={[inlineLayout.choice, sheet && SHEET_ROW, { borderColor: panel.line, backgroundColor: panel.card[0] }, !row.enabled && { opacity: 0.5 }]}
             >
-              <Text style={[inlineLayout.title, { color: panel.text }]}>{label}</Text>
+              {sheet && ICON_OF_ROW[row.kind] ? <Ionicons name={ICON_OF_ROW[row.kind]} size={22} color={panel.text} /> : null}
+              <Text style={[inlineLayout.title, sheet && SHEET_LABEL, { color: panel.text }]}>{label}</Text>
             </Pressable>
             {row.reason ? <InlineText testID={`${id}-reason`}>{row.reason}</InlineText> : null}
           </View>
         );
       })}
-      <View style={inlineLayout.buttonRow}>
-        <InlineButton testID="person-actions-cancel" label="Cancel" onPress={onClose} />
-      </View>
+      {sheet ? (
+        <Pressable
+          testID="person-actions-cancel"
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+          onPress={onClose}
+          style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Text style={[SHEET_LABEL, { color: palette.textSecondary }]}>Cancel</Text>
+        </Pressable>
+      ) : (
+        <View style={inlineLayout.buttonRow}>
+          <InlineButton testID="person-actions-cancel" label="Cancel" onPress={onClose} />
+        </View>
+      )}
     </InlineArea>
   );
 }
