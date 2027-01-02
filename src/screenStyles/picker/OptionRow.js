@@ -103,8 +103,8 @@ const framedLayout = {
   inUse: { fontSize: 12.5, fontWeight: '600' },
   // 111 T004: the help line under a label.
   labelColumn: { flex: 1 },
-  plainName: { flex: 0, marginLeft: 16 },
-  plainNote: { marginLeft: 16 },
+  plainName: { flex: 0, marginLeft: 0, marginStart: 16 },
+  plainNote: { marginStart: 16 },
   note: { fontSize: 12, lineHeight: 16, marginTop: 2 },
 };
 
