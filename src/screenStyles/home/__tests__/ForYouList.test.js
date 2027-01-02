@@ -160,6 +160,7 @@ import { Card } from '../../frame/Card';
 import { JournalEntryCard } from '../../../components/journal/JournalEntryCard';
 import { FullScreenMediaViewer } from '../../../components/journal/FullScreenMediaViewer';
 import { ViewportFlatList } from '../../../components/media/ViewportLists';
+import { EngagementSection } from '../../../components/journal/EngagementSection';
 import HomeEventLine from '../../../components/home/HomeEventLine';
 import { JournalDateBar } from '../../../components/journal/JournalDateBar';
 import { CalendarSheet } from '../../../components/journal/CalendarSheet';
@@ -686,6 +687,32 @@ describe('ForYouList: the Journal premium card on Home (110 T004; FR-001 to FR-0
     expect(shown).toContain('Unfinished edit — continue');
   });
 
+  it('numbers two photos and a note 1, 2, 3 and draws the Journal map with no heading or pieces line (FR-007, FR-008, US1-4)', async () => {
+    const SPOT = { lat: 51.5001, lng: -0.1401 };
+    const entry = mem('s1', TODAY, {
+      userId: 'me',
+      contentBlocks: [
+        {
+          type: 'photos',
+          media: [
+            { id: 'p1', localId: 'p1', thumbnailUrl: 'https://cdn/p1.jpg', url: 'https://cdn/p1o.jpg', location: SPOT },
+            { id: 'p2', localId: 'p2', thumbnailUrl: 'https://cdn/p2.jpg', url: 'https://cdn/p2o.jpg', location: SPOT },
+          ],
+        },
+        { type: 'text', content: 'Lina fed the ducks', location: SPOT },
+      ],
+    });
+    await draw({ timeline: timelineWith({ entries: [entry] }) });
+    const card = cardFor('s1');
+    const hostIds = card.findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string')
+      .map((n) => n.props.testID);
+    expect(hostIds).toEqual(expect.arrayContaining(['memory-map-slot', 'piece-badge-1', 'piece-badge-2', 'piece-badge-3']));
+    expect(hostIds).not.toContain('piece-badge-4');
+    const shown = card.findAllByType(Text).map(textOf);
+    expect(shown).not.toContain('Where this happened');
+    expect(shown.filter((t) => /^\d+ pieces?$/.test(t))).toEqual([]);
+  });
+
   it('has the one-row footer with Gallery, fed by Home\'s like summary, and no round gallery button (FR-009)', async () => {
     const entry = mem('s1', TODAY, {
       contentBlocks: [{ type: 'photos', media: [photo('p1'), photo('p2')] }],
@@ -695,7 +722,8 @@ describe('ForYouList: the Journal premium card on Home (110 T004; FR-001 to FR-0
     const card = cardFor('s1');
     const gallery = card.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'memory-open-gallery');
     expect(gallery).toHaveLength(1);
-    expect(card.findAllByType(Text).map(textOf)).toContain('12');
+    const footer = card.findAll((n) => n.type === EngagementSection || n.type === EngagementSection.type)[0];
+    expect(footer.findAllByType(Text).map(textOf)).toContain('12');
     await act(async () => { gallery[0].props.onPress(); });
     expect(viewer().props).toEqual(expect.objectContaining({ visible: true, mediaType: 'photo', initialIndex: 0 }));
     expect(viewer().props.media.map((m) => m.id)).toEqual(['p1', 'p2']);
@@ -813,9 +841,12 @@ describe('ForYouList: the whole chain (real timeline, real card, useMemoryEngage
     expect(realCard('s2').props.likeSummary).toEqual({ likes: 2, likedByMe: false });
     // 110 T004: updated drawing lines -- were "5 reactions" / "1 reaction", Home's own footer row;
     // the premium card draws the Journal's one-row footer, which shows the count alone (R2).
-    const s3 = realCard('s3').findAllByType(Text).map(textOf);
-    expect(s3).toContain('5');
-    expect(s3).not.toContain('4');
-    expect(realCard('s1').findAllByType(Text).map(textOf)).toContain('1');
+    // Read from the footer alone, so no number badge or photo count can satisfy it.
+    const footerTexts = (serverId) => realCard(serverId)
+      .findAll((n) => n.type === EngagementSection || n.type === EngagementSection.type)[0]
+      .findAllByType(Text).map(textOf);
+    expect(footerTexts('s3')).toContain('5');
+    expect(footerTexts('s3')).not.toContain('4');
+    expect(footerTexts('s1')).toContain('1');
   });
 });
