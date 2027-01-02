@@ -115,7 +115,7 @@ export function useInlineActionsState(model) {
     onBlocked: tree.refresh,
   });
 
-  const panelFor = (rowKey) => {
+  const panelFor = (rowKey, { sheet = false } = {}) => {
     if (!open || open.rowKey !== rowKey || !menu.actionPerson) return null;
     return (
       <RowArea rowKey={rowKey} onGone={onGone}>
@@ -128,6 +128,7 @@ export function useInlineActionsState(model) {
           details={menu.menuDetails}
           handlers={handlersFor(rowKey)}
           onClose={close}
+          sheet={sheet}
         />
       </RowArea>
     );

@@ -1,14 +1,17 @@
 /**
  * 088 T013: the New Family screen, drawn from `FamilyScreen`'s `model` (data-model.md) on the 084
  * frame: `NewPage`, `NewHeader` ("Family", calendar, bell, picture), `UnderlineTabs` (Branch `me`,
- * Everyone `members`), then the heading row "YOUR FAMILY" with three round icons on the viewer's
- * own family, or today's `ViewingBar` on someone else's. The body is chosen by tab.
+ * Everyone `members`), then the toolbar "Your family" (HeadingRow `plain`) with three round icons on
+ * the viewer's own family, or today's `ViewingBar` on someone else's. The body is chosen by tab.
+ * On Everyone the toolbar's title is larger, it wraps at large text, and its note is the total
+ * ("N people", reported by `NewEveryone`; none while loading, failed or empty) (126 T006, FR-003).
  *
  * Branch draws `NewBranch` (T014) and Everyone `NewEveryone` (T015) at the `BODIES` seam below.
- * The person actions under a row (T021) are held here, one at a time, and provided to both
- * bodies; they close when their row stops being drawn (a tab switch, a collapsed household).
+ * The person actions (T021) are held here, one at a time, and provided to both bodies: Branch draws
+ * them under the row, Everyone in its bottom sheet (126 T009). They close when their row stops being
+ * drawn (a tab switch, a collapsed household).
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 
 import { NewPage } from '../frame/NewPage';
@@ -42,9 +45,9 @@ const layout = {
   bodyContent: { paddingBottom: 16 },
 };
 
-// 111 T007: the Branch inset is BRANCH_FRAME.inset (12), or 16 on screens 600 or more wide; Everyone's
-// list keeps 10. 111 T009: the tabs and toolbar sit at the Branch inset on both tabs, so they never move.
-const EVERYONE_INSET = 10;
+// 111 T007: the Branch inset is BRANCH_FRAME.inset (12), or 16 on screens 600 or more wide.
+// 111 T009: the tabs and toolbar sit at the Branch inset on both tabs, so they never move.
+// 126 T006 (FR-004): Everyone's list takes the same inset (it was 10).
 const WIDE_SCREEN = 600;
 const WIDE_INSET = 16;
 export const branchInset = (width) => (width >= WIDE_SCREEN ? WIDE_INSET : BRANCH_FRAME.inset);
@@ -89,8 +92,9 @@ function BranchBody({ model }) {
   );
 }
 
-function EveryoneBody({ model }) {
-  return <NewEveryone model={model} />;
+/** 126 T006: Everyone reports its total ("N people") through `onTotal`, for the toolbar's note. */
+function EveryoneBody({ model, onTotal }) {
+  return <NewEveryone model={model} onTotal={onTotal} />;
 }
 
 /** The seam: which body each tab draws. */
@@ -107,8 +111,10 @@ export default function NewFamilyView({ model }) {
   const waiting = extras.waitingCount > 0 ? extras.waitingCount : null;
   const inlineActions = useInlineActionsState(model);
   const { width } = useWindowDimensions();
-  const headerInset = { paddingHorizontal: branchInset(width) };
-  const listInset = { paddingHorizontal: activeId === 'me' ? branchInset(width) : EVERYONE_INSET };
+  const inset = { paddingHorizontal: branchInset(width) };
+  // 126 T006 (FR-003): on the Everyone tab the toolbar's note is the total count; Branch has none.
+  const [everyoneTotal, setEveryoneTotal] = useState(null);
+  const toolbarNote = activeId === 'members' ? everyoneTotal : null;
 
   const actions = [
     { label: 'Add a relative', platformTarget: true, iconSize: 20, renderIcon: (p) => <AddRelativeIcon {...p} />, onPress: extras.openAddRelative },
@@ -119,7 +125,7 @@ export default function NewFamilyView({ model }) {
   return (
     <NewPage testID="new-family">
       <NewHeader title="Family" />
-      <View style={[layout.content, headerInset]}>
+      <View style={[layout.content, inset]}>
         <View style={layout.tabsGap}>
           <UnderlineTabs large tabs={TABS} activeId={activeId} onChange={tab.setActiveView} />
         </View>
@@ -133,13 +139,13 @@ export default function NewFamilyView({ model }) {
           />
         ) : (
           <View style={layout.headingGap}>
-            <HeadingRow plain title="Your family" actions={actions} />
+            <HeadingRow plain largeTitle={activeId === 'members'} title="Your family" note={toolbarNote} actions={actions} />
           </View>
         )}
       </View>
       <ScrollView
         style={layout.body}
-        contentContainerStyle={[layout.bodyContent, listInset]}
+        contentContainerStyle={[layout.bodyContent, inset]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
@@ -150,7 +156,7 @@ export default function NewFamilyView({ model }) {
         ) : null}
         {who.familyOfReady ? (
           <InlineActionsContext.Provider value={inlineActions}>
-            <Body model={model} />
+            <Body model={model} onTotal={setEveryoneTotal} />
           </InlineActionsContext.Provider>
         ) : null}
       </ScrollView>

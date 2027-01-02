@@ -250,12 +250,14 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
 
     // 111 T009 (rewritten from T007's "Branch inset is 12 under 600 wide and 16 at 600 or more;
     // Everyone stays 10"): the tabs and toolbar sit at the Branch inset on both tabs (the approved
-    // regression-everyone picture); only the Everyone list keeps 10.
+    // regression-everyone picture).
+    // 126 T006 (rewritten from 111's "Everyone's list stays 10", FR-004): Everyone's list takes the
+    // Branch inset too, 12 under 600 wide and 16 at 600 or more.
     const listInset = () => {
       const [list] = tree.root.findAll((n) => n.props.contentContainerStyle && typeof n.type !== 'string');
       return Object.assign({}, ...[].concat(list.props.contentContainerStyle).flat(Infinity).filter(Boolean)).paddingHorizontal;
     };
-    it('Branch inset is 12 under 600 wide and 16 at 600 or more, for the tabs, toolbar and list; Everyone\'s list stays 10', async () => {
+    it('Branch inset is 12 under 600 wide and 16 at 600 or more, for the tabs, toolbar and list; Everyone\'s list is the same, 12 / 16', async () => {
       await mount();
       expect(flat(contentBox()).paddingHorizontal).toBe(12);
       expect(listInset()).toBe(12);
@@ -266,13 +268,13 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
       expect(listInset()).toBe(16);
       act(() => tree.unmount());
       await mount({ view: 'members' });
-      expect(listInset()).toBe(10);
+      expect(listInset()).toBe(16);
       expect(flat(contentBox()).paddingHorizontal).toBe(16);
       act(() => tree.unmount());
       dims.mockReturnValue({ width: 390, height: 800, scale: 2, fontScale: 1 });
       await mount({ view: 'members' });
       expect(flat(contentBox()).paddingHorizontal).toBe(12);
-      expect(listInset()).toBe(10);
+      expect(listInset()).toBe(12);
     });
 
     it('the tabs and toolbar do not move when switching tabs', async () => {
@@ -892,5 +894,192 @@ describe('111 T013: a pick applies at once and survives a reload', () => {
     // Light/Dark never writes the pick.
     expect(AsyncStorage.setItem.mock.calls.length).toBe(setItemsBefore);
     expect(FamilyTreeStyleService.get('u-me')).toBe(design);
+  });
+});
+
+// 126 T006 (FR-003): the Everyone toolbar reads "Your family" at 16/21 with the total count under it;
+// the count line Everyone drew above its groups is gone, so the count shows once. Branch is unchanged.
+describe.each(['white', 'dark'])('126 T006 the Everyone toolbar count (%s)', (look) => {
+  const { screenStyleColours } = require('../../../theme/screenStyleColours');
+  const EIGHT = ['a', 'b', 'c', 'd', 'e'].map((k) => ({ key: k, name: `Close ${k}`, userId: `u-${k}`, boxId: null, group: 'close', relationship: 'cousin', avatar: null }))
+    .concat(['f', 'g', 'h'].map((k) => ({ key: k, name: `Other ${k}`, userId: null, boxId: null, group: 'other', avatar: null })));
+  const flatStyle = (node) => Object.assign({}, ...[].concat(node.props.style).flat(Infinity).filter(Boolean));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLook = look;
+    mockWaiting.count = null;
+    mockNav = {
+      navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), popToTop: jest.fn(),
+      addListener: jest.fn(() => () => {}), getState: () => ({ routes: [{ key: 'k-home', name: 'FamilyHome' }] }),
+    };
+    useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Hamid', lastName: 'Naser', name: 'Hamid Naser', avatarUrl: null }, accessToken: 'tok' });
+    useFamilyTree.mockReturnValue(treeState());
+    getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
+    findFamilyLink.mockResolvedValue(null);
+    getEveryone.mockResolvedValue(EIGHT);
+    getMemoryCounts.mockResolvedValue({});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => { act(() => tree?.unmount()); jest.restoreAllMocks(); FamilyTreeStyleService.resetForTests(); });
+
+  it('the Everyone toolbar shows "Your family" (16/21 semibold, primary) with "8 people" under it (13/17, secondary)', async () => {
+    await mount({ view: 'members' });
+    const [title] = hostsById(tree, 'heading-row-title');
+    expect(textOf(title)).toBe('Your family');
+    expect(flatStyle(title)).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600', color: screenStyleColours(look).panel.text });
+    const [note] = hostsById(tree, 'heading-row-note');
+    expect(textOf(note)).toBe('8 people');
+    expect(flatStyle(note)).toMatchObject({ fontSize: 13, lineHeight: 17, marginTop: 2, color: screenStyleColours(look).panel.secondary });
+    // The three buttons keep their order in the toolbar.
+    expect(roundButtons(tree).map((b) => b.props.label)).toEqual(['Add a relative', 'Invite family', 'Requests']);
+  });
+
+  it('the Branch toolbar is unchanged: "Your family" at 15/20 with no note', async () => {
+    await mount();
+    const [title] = hostsById(tree, 'heading-row-title');
+    expect(textOf(title)).toBe('Your family');
+    expect(flatStyle(title)).toMatchObject({ fontSize: 15, lineHeight: 20, fontWeight: '600' });
+    expect(has(tree, 'heading-row-note')).toBe(false);
+  });
+
+  it('the count shows once: in the toolbar, not above the groups', async () => {
+    await mount({ view: 'members' });
+    expect(texts(tree).filter((t) => t === '8 people')).toHaveLength(1);
+    expect(has(tree, 'new-everyone-total')).toBe(false);
+  });
+
+  it('switching back to Branch drops the count from the toolbar', async () => {
+    await mount({ view: 'members' });
+    expect(has(tree, 'heading-row-note')).toBe(true);
+    await press(tree.root.findAll((n) => n.props.testID === 'underline-tab-me' && typeof n.props.onPress === 'function')[0]);
+    await flush();
+    expect(has(tree, 'heading-row-note')).toBe(false);
+    expect(flatStyle(hostsById(tree, 'heading-row-title')[0])).toMatchObject({ fontSize: 15, lineHeight: 20 });
+  });
+});
+
+// 126 T011 (FR-001, FR-002, FR-018, FR-024, SC-006): Everyone is drawn the same under family tree
+// style A (`cards`) and B (`open`); switching the style while on Everyone asks for nothing new;
+// Branch after a visit to Everyone is drawn as 111's cases expect.
+describe.each(['white', 'dark'])('126 T011 Everyone is the same under style A and B (%s)', (look) => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  const PEOPLE_ROWS = ['a', 'b', 'c'].map((k) => ({ key: k, name: `Close ${k}`, userId: `u-${k}`, boxId: `b-${k}`, group: 'close', relationship: 'cousin', avatar: null }))
+    .concat(['f', 'g'].map((k) => ({ key: k, name: `Other ${k}`, userId: null, boxId: null, group: 'other', avatar: null })));
+  const ME = {
+    id: 'me', name: 'Hamid Naser', birthYear: 1994, avatar: null, linkedUserId: 'u-me', isMe: true,
+    spouse: { id: 'sp', name: 'Sarah Naser', gender: 'female', avatar: null, linkedUserId: 'u-sarah' },
+    children: [{ id: 'c1', name: 'Zain Naser', avatar: null, linkedUserId: 'u-zain' }], linksDown: true,
+  };
+  const DAD = {
+    id: 'dad', name: 'Mahmoud Awad', birthYear: 1960, avatar: null, linkedUserId: 'u-dad',
+    spouse: null, children: [{ id: 'sis', name: 'Rana Awad', avatar: null, linkedUserId: 'u-rana' }], linksDown: false,
+  };
+  const toggles = () => tree.root.findAll((n) => n.props.testID === 'new-household-toggle' && typeof n.props.onPress === 'function' && typeof n.type !== 'string');
+  const expanded = () => toggles().map((t) => t.props.accessibilityState.expanded);
+  const everyoneSubtree = () => {
+    const find = (node) => {
+      if (!node || typeof node !== 'object') return null;
+      if (node.props && node.props.testID === 'new-everyone') return node;
+      const kids = [].concat(node.children || []);
+      for (const k of kids) { const f = find(k); if (f) return f; }
+      return null;
+    };
+    const found = find(tree.toJSON());
+    return found ? JSON.stringify(found) : null;
+  };
+  const tabSelected = (id) => hostsById(tree, `underline-tab-${id}`)[0].props.accessibilityState.selected;
+  let store;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLook = look;
+    mockWaiting.count = null;
+    mockNav = {
+      navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), popToTop: jest.fn(),
+      addListener: jest.fn(() => () => {}), getState: () => ({ routes: [{ key: 'k-home', name: 'FamilyHome' }] }),
+    };
+    useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Hamid', lastName: 'Naser', name: 'Hamid Naser', avatarUrl: null }, accessToken: 'tok' });
+    useFamilyTree.mockReturnValue(treeState({ branchData: { branches: [ME, DAD] } }));
+    getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
+    findFamilyLink.mockResolvedValue(null);
+    getEveryone.mockResolvedValue(PEOPLE_ROWS);
+    getMemoryCounts.mockResolvedValue({});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    store = {};
+    AsyncStorage.getItem.mockImplementation(async (k) => (k in store ? store[k] : null));
+    AsyncStorage.setItem.mockImplementation(async (k, v) => { store[k] = v; });
+    FamilyTreeStyleService.resetForTests();
+  });
+  afterEach(() => {
+    act(() => tree?.unmount());
+    jest.restoreAllMocks();
+    AsyncStorage.getItem.mockImplementation(async () => null);
+    AsyncStorage.setItem.mockImplementation(async () => undefined);
+    FamilyTreeStyleService.resetForTests();
+  });
+
+  const everyoneUnder = async (design) => {
+    FamilyTreeStyleService.resetForTests();
+    if (design === 'open') await FamilyTreeStyleService.save('u-me', 'open');
+    await mount({ view: 'members' });
+    const json = everyoneSubtree();
+    act(() => tree.unmount());
+    return json;
+  };
+
+  it('Everyone has the same tree of testIDs and styles under A and B', async () => {
+    const a = await everyoneUnder('cards');
+    const b = await everyoneUnder('open');
+    expect(a).toBeTruthy();
+    expect(a).toContain('everyone-group-surface');
+    expect(a).toContain('new-person-row');
+    expect(b).toBe(a);
+  });
+
+  it('switching the style while on Everyone redraws nothing and asks for nothing new', async () => {
+    await mount({ view: 'members' });
+    const before = everyoneSubtree();
+    const counts = {
+      access: getFamilyAccess.mock.calls.length, everyone: getEveryone.mock.calls.length,
+      of: getFamilyOf.mock.calls.length, offers: getFamilyOffers.mock.calls.length, counts: getMemoryCounts.mock.calls.length,
+    };
+    await act(async () => { await FamilyTreeStyleService.save('u-me', 'open'); });
+    await flush();
+    expect(everyoneSubtree()).toBe(before);
+    await act(async () => { await FamilyTreeStyleService.save('u-me', 'cards'); });
+    await flush();
+    expect(everyoneSubtree()).toBe(before);
+    expect(getFamilyAccess.mock.calls.length).toBe(counts.access);
+    expect(getEveryone.mock.calls.length).toBe(counts.everyone);
+    expect(getFamilyOf.mock.calls.length).toBe(counts.of);
+    expect(getFamilyOffers.mock.calls.length).toBe(counts.offers);
+    expect(getMemoryCounts.mock.calls.length).toBe(counts.counts);
+  });
+
+  it.each(['cards', 'open'])('Branch after a visit to Everyone is drawn as before (design %s)', async (design) => {
+    if (design === 'open') await FamilyTreeStyleService.save('u-me', 'open');
+    await mount();
+    const frames = () => hostsById(tree, 'new-household-frame').length;
+    const separators = () => hostsById(tree, 'new-household-separator').length;
+    const before = { expanded: expanded(), frames: frames(), separators: separators() };
+    expect(before.frames).toBe(2);
+
+    await press(tree.root.findAll((n) => n.props.testID === 'underline-tab-members' && typeof n.props.onPress === 'function')[0]);
+    await flush();
+    expect(tabSelected('members')).toBe(true);
+    expect(has(tree, 'new-everyone')).toBe(true);
+
+    await press(tree.root.findAll((n) => n.props.testID === 'underline-tab-me' && typeof n.props.onPress === 'function')[0]);
+    await flush();
+    expect(tabSelected('me')).toBe(true);
+    expect(has(tree, 'new-everyone')).toBe(false);
+    expect(tree.root.findByType(NewBranch).props.look).toBe(design);
+    expect(frames()).toBe(before.frames);
+    expect(separators()).toBe(before.separators);
+    // Branch keeps its inline panel and never the Everyone sheet (FR-018).
+    expect(has(tree, 'everyone-actions-sheet')).toBe(false);
+    expect(hostsById(tree, 'new-household-name')).toHaveLength(2);
+    expect(expanded()).toEqual(before.expanded);
   });
 });

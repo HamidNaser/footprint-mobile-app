@@ -14,6 +14,8 @@ jest.mock('../../../services/RequestsService', () => ({
 }));
 jest.mock('../../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+const { Ionicons } = require('@expo/vector-icons');
 const { NewPersonActions } = require('../NewPersonActions');
 const { labelFor } = require('../../family/PersonSheet');
 
@@ -126,5 +128,120 @@ describe.each(['white', 'dark'])('NewPersonActions (%s)', (look) => {
   it('word view draws the own-word field', () => {
     const { root } = mount({ view: 'word' });
     expect(has(root, 'inline-change-word')).toBe(true);
+  });
+});
+
+// 126 T004: the optional `sheet` prop (FR-016). Without it, everything above is unchanged.
+describe('NewPersonActions sheet (126 T004)', () => {
+  const ICONS = {
+    viewProfile: 'person-circle-outline', viewDetails: 'information-circle-outline', editBox: 'create-outline',
+    suggestBox: 'chatbox-ellipses-outline', joinedInto: 'git-merge-outline', showFamily: 'people-outline',
+    changeWord: 'pricetag-outline', removeFamily: 'person-remove-outline', removeFriend: 'person-remove-outline', block: 'ban-outline',
+  };
+  const iconNames = (root) => root.findAllByType(Ionicons).map((n) => n.props.name);
+  beforeEach(() => { mockLook = 'white'; });
+  afterEach(() => { act(() => tree.unmount()); });
+
+  it('without sheet draws no icons', () => {
+    const { root } = mount();
+    expect(iconNames(root)).toEqual([]);
+  });
+
+  it('with sheet each row has its icon, in the same order with the same labels and reasons', () => {
+    const { root } = mount({ sheet: true });
+    expect(iconNames(root)).toEqual(ROWS.map((r) => ICONS[r.kind]));
+    const sheetTexts = texts(root);
+    act(() => tree.unmount());
+    const plain = texts(mount().root);
+    expect(sheetTexts).toEqual(plain);
+    expect(plain).toContain('Salma has not shared her family.');
+  });
+
+  it('with sheet a disabled row does nothing and a row calls its handler', () => {
+    const { root, p } = mount({ sheet: true });
+    press(root, 'person-actions-row-showFamily');
+    expect(p.handlers.onShowFamily).not.toHaveBeenCalled();
+    press(root, 'person-actions-row-viewProfile');
+    expect(p.handlers.onViewProfile).toHaveBeenCalled();
+    press(root, 'person-actions-row-removeFamily');
+    expect(p.onView).toHaveBeenCalledWith('remove');
+  });
+
+  it('with sheet the option rows are radius 12 / padding 13 and Cancel is centred', () => {
+    const { root, p } = mount({ sheet: true });
+    const flat = (n) => Object.assign({}, ...[].concat(n.props.style).flat(3).filter(Boolean));
+    expect(flat(byId(root, 'person-actions-row-viewProfile'))).toMatchObject({ borderRadius: 12, paddingVertical: 13 });
+    const label = byId(root, 'person-actions-row-viewProfile').findByType(Text);
+    expect(flat(label)).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+    press(root, 'person-actions-cancel');
+    expect(p.onClose).toHaveBeenCalled();
+    expect(has(root, 'person-actions-cancel')).toBe(true);
+    // 126 final review fix 2 (SC-005): the centred Cancel is 48 high on Android, 44 on iOS.
+    const { Platform } = require('react-native');
+    const original = Platform.OS;
+    try {
+      [['android', 48], ['ios', 44]].forEach(([os, height]) => {
+        Platform.OS = os;
+        const { root: r } = remount({ sheet: true });
+        const cancel = r.findAll((n) => n.props.testID === 'person-actions-cancel' && typeof n.type === 'string')[0];
+        expect(flat(cancel)).toMatchObject({ minHeight: height, alignItems: 'center', justifyContent: 'center' });
+      });
+    } finally {
+      Platform.OS = original;
+    }
+  });
+
+  // 126 final review fix 5: the approved icon sheet draws the sheet's action icons in the accent; a
+  // greyed row greys its icon with its label (the whole row at .5).
+  it('with sheet the action icons are in the accent; a greyed row greys icon and label together', () => {
+    const { root } = mount({ sheet: true });
+    const { panel } = require('../../../theme/screenStyleColours').screenStyleColours(mockLook);
+    root.findAllByType(Ionicons).forEach((icon) => expect(icon.props.color).toBe(panel.accent));
+    const greyed = root.findAll((n) => n.props.testID === 'person-actions-row-showFamily' && typeof n.type === 'string')[0];
+    expect(flat(greyed).opacity).toBe(0.5);
+    expect(greyed.findAllByType(Ionicons)).toHaveLength(1);
+  });
+
+  const flat = (n) => Object.assign({}, ...[].concat(n.props.style).flat(3).filter(Boolean));
+  const styled = (root, id) => root.findAll((n) => n.props.testID === id && n.props.style !== undefined)[0];
+  const remount = (props) => { act(() => tree.unmount()); return mount(props); };
+
+  it('with sheet Remove has the same two choices (same wording) in the sheet shape', () => {
+    const sheetRoot = mount({ sheet: true, view: 'remove' }).root;
+    const sheetTexts = texts(sheetRoot);
+    const sheetChoice = flat(styled(sheetRoot, 'inline-remove-wrong'));
+    const sheetTitle = flat(styled(sheetRoot, 'inline-remove-wrong').findAllByType(Text)[0]);
+    const sheetDetail = flat(styled(sheetRoot, 'inline-remove-wrong').findAllByType(Text)[1]);
+    const question = flat(sheetRoot.findAllByType(Text)[0]);
+    expect(has(sheetRoot, 'inline-remove-ended')).toBe(true);
+    const plainRoot = remount({ view: 'remove' }).root;
+    expect(sheetTexts).toEqual(texts(plainRoot));
+    expect(flat(styled(plainRoot, 'inline-remove-wrong'))).toMatchObject({ borderRadius: 8, paddingVertical: 8 });
+    expect(flat(styled(plainRoot, 'inline-remove-wrong').findAllByType(Text)[0])).toMatchObject({ fontSize: 13 });
+    expect(sheetChoice).toMatchObject({ borderRadius: 12, paddingVertical: 13 });
+    expect(sheetTitle).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+    expect(sheetDetail).toMatchObject({ fontSize: 13, lineHeight: 17, color: require('../../../theme/palettes').palettes[mockLook].textSecondary });
+    expect(question).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+  });
+
+  it('with sheet the Block confirm and Change word take the sheet look, Cancel stays as today', () => {
+    const block = mount({ sheet: true, view: 'block' }).root;
+    expect(flat(block.findAllByType(Text)[0])).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+    expect(flat(block.findAllByType(Text)[1])).toMatchObject({ fontSize: 13, lineHeight: 17 });
+    expect(flat(styled(block, 'inline-block-cancel'))).toMatchObject({ borderRadius: 19 });
+    const word = remount({ sheet: true, view: 'word' }).root;
+    const option = word.findAllByProps({ testID: 'inline-word-option-yes' }).length
+      ? 'inline-word-option-yes' : word.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('inline-word-option-'))[0].props.testID;
+    expect(flat(styled(word, option))).toMatchObject({ borderRadius: 12, paddingVertical: 13 });
+    expect(flat(styled(word, option).findByType(Text))).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+    expect(flat(styled(word, 'inline-word-cancel'))).toMatchObject({ borderRadius: 19 });
+    const plain = remount({ view: 'word' }).root;
+    expect(flat(styled(plain, option))).toMatchObject({ borderRadius: 8, paddingVertical: 8 });
+  });
+
+  it('with sheet Details draws as a step: same texts, 16/21 name, Close as today', () => {
+    const d = mount({ sheet: true, view: 'details', details: { birthYear: 1950 } }).root;
+    expect(flat(styled(d, 'person-actions-details-name'))).toMatchObject({ fontSize: 16, lineHeight: 21 });
+    expect(has(d, 'person-actions-details-close')).toBe(true);
   });
 });
