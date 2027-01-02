@@ -41,7 +41,7 @@ jest.mock('../../../services/FamilyService', () => ({
 jest.mock('../../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
 
 import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { I18nManager, StyleSheet, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import FamilyScreen from '../../../screens/FamilyScreen';
@@ -246,11 +246,69 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(colour(hosts(root, 'family-offer-row-u-dad')[0].findAllByType(Text)[0])).toBe(panel.accent);
     });
 
-    it('selecting a row marks it selected', async () => {
+    // 126 T007: rewritten from "selecting a row marks it selected", which only read the
+    // accessibility state. It now also checks the marker on that row only, the fill `panel.selected`
+    // and that there is no outline (FR-013, FR-014).
+    it('selecting a row marks it selected: the marker on that row only, the panel.selected fill, no outline', async () => {
       const root = await mount();
+      const { panel } = colours();
       await press(comp(rowNamed(root, 'Sarah K.'), 'new-person-press'));
       expect(comp(rowNamed(root, 'Sarah K.'), 'new-person-press').props.accessibilityState).toEqual({ selected: true });
       expect(comp(rowNamed(root, 'Mahmoud'), 'new-person-press').props.accessibilityState).toEqual({ selected: false });
+      expect(hosts(root, 'new-person-marker')).toHaveLength(1);
+      const sarah = rowNamed(root, 'Sarah K.');
+      expect(hosts(sarah, 'new-person-marker')).toHaveLength(1);
+      expect(styleOf(hosts(sarah, 'new-person-marker')[0]).backgroundColor).toBe(panel.accent);
+      expect(hosts(rowNamed(root, 'Mahmoud'), 'new-person-marker')).toHaveLength(0);
+      const fill = styleOf(sarah);
+      expect(fill.backgroundColor).toBe(panel.selected);
+      expect(fill.borderWidth).toBeUndefined();
+      expect(fill.borderColor).toBeUndefined();
+      const other = styleOf(rowNamed(root, 'Mahmoud'));
+      expect(other?.backgroundColor).toBeUndefined();
+    });
+
+    // 126 T007 (FR-013): nothing is chosen until a row is opened; no default is invented.
+    it('no marker anywhere while nothing has been opened (selectedId null)', async () => {
+      const root = await mount();
+      expect(rowsOf(root).length).toBeGreaterThan(0);
+      expect(hosts(root, 'new-person-marker')).toHaveLength(0);
+    });
+
+    // 126 T007: the opened person leaves the list; the marker goes with them.
+    it('a selectedId that is no longer in the list shows no marker', async () => {
+      const root = await mount();
+      await press(comp(rowNamed(root, 'Sarah K.'), 'new-person-press'));
+      expect(hosts(root, 'new-person-marker')).toHaveLength(1);
+      getEveryone.mockResolvedValue(ROWS.filter((r) => r.boxId !== 'b-sarah'));
+      useFamilyTree.mockReturnValue(treeState({ peopleData: { people: [] } }));
+      await act(async () => {
+        tree.update(
+          <FamilyViewProvider initialView="members">
+            <FamilyScreen navigation={mockNav} route={{ name: 'FamilyHome', key: 'k-home' }} newLook={NewFamilyView} />
+          </FamilyViewProvider>,
+        );
+      });
+      await flush();
+      expect(rowNamed(tree.root, 'Sarah K.')).toBeUndefined();
+      expect(rowsOf(tree.root).length).toBeGreaterThan(0);
+      expect(hosts(tree.root, 'new-person-marker')).toHaveLength(0);
+    });
+
+    // 126 T007 (FR-022): the marker sits on the logical start edge, so it mirrors in right-to-left.
+    it('under right-to-left the marker uses start, never left or right', async () => {
+      const was = I18nManager.isRTL;
+      try {
+        I18nManager.isRTL = true;
+        const root = await mount();
+        await press(comp(rowNamed(root, 'Sarah K.'), 'new-person-press'));
+        const s = styleOf(hosts(root, 'new-person-marker')[0]);
+        expect(s.start).toBe(4);
+        expect(s.left).toBeUndefined();
+        expect(s.right).toBeUndefined();
+      } finally {
+        I18nManager.isRTL = was;
+      }
     });
 
     it('rows are read once, with the same requests as Classic', async () => {
