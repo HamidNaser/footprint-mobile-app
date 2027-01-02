@@ -100,14 +100,17 @@ const fire = (nodes, layout) => nodes.forEach((n) => { if (typeof n.props.onLayo
 const withId = (root, id) => root.findAll((n) => n.props.testID === id && typeof n.props.onLayout === 'function');
 // 111 T006: the measured layout the tree reads (react-test-renderer lays nothing out): household rows
 // 200 apart, each header at 1 (under the card's border) and 60 high; children 64 apart, each row 56 high.
+// 111 N3: the tree now adds up the rows' heights and gaps, so each row's height is the step less its
+// own gap (A's 8 between cards, B's none): the fake layout stays consistent in both designs.
 const ROW_STEP = 200;
+const rowHeight = (h) => ROW_STEP - (styleOf(h).marginBottom ?? 0);
 const HEADER = { y: 1, height: 60 };
 const CHILD_STEP = 64;
 const CHILD_ROW = 56;
 const measure = async (root) => {
   await act(async () => {
     hosts(root, 'new-household').forEach((h, i) => {
-      fire([h], { y: i * ROW_STEP, height: ROW_STEP - 8 });
+      fire([h], { y: i * ROW_STEP, height: rowHeight(h) });
       fire(withId(h, 'new-household-toggle'), HEADER);
       hosts(h, 'new-branch-children').forEach((list) => {
         hosts(list, 'new-branch-child-item').forEach((item, j) => {
@@ -570,6 +573,40 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
       expect(styleOf(hosts(root, 'new-branch-line')[0])).toMatchObject({ top: 46, height: centre(1) - 46 });
       hosts(root, 'new-branch-dot').forEach((d) => expect(styleOf(d).opacity).toBeUndefined());
     });
+
+    // 111 N3: react-native-web reports onLayout only when a view's SIZE changes, so a household that
+    // is only pushed down (one above it opened, or its ⋮ actions opened) never reports its new y.
+    it.each(['cards', 'open'])('%s: a household above grows and only it reports (as on the web): every dot and line below follows', async (design) => {
+      const gap = design === 'cards' ? 8 : 0;
+      const H = 192;
+      const GROW = 300;
+      const root = await draw(makeModel({
+        tree: { branchData: { branches: [{ ...ME, linksDown: true }, { ...PARENTS, linksDown: true }, OTHERS] } },
+      }));
+      await act(async () => { tree.update(<NewBranch model={model} look={design} />); });
+      const rows = () => hosts(root, 'new-household');
+      await act(async () => {
+        rows().forEach((h, i) => {
+          fire([h], { y: i * (H + gap), height: H });
+          fire(withId(h, 'new-household-toggle'), HEADER);
+        });
+      });
+      const mid = HEADER.y + HEADER.height / 2;
+      const before = hosts(root, 'new-branch-line').map(styleOf);
+      expect(before).toHaveLength(2);
+      expect(before[1]).toMatchObject({ top: (H + gap) + mid, height: H + gap });
+      // Only the middle household reports: it grew; its own y did not change. The one below reports nothing.
+      await act(async () => { fire([rows()[1]], { y: H + gap, height: H + GROW }); });
+      const lines = hosts(root, 'new-branch-line').map(styleOf);
+      const top1 = H + gap;
+      const top2 = 2 * (H + gap) + GROW;
+      // The line above the one that grew is unchanged; the one below it now ends exactly at the moved dot.
+      expect(lines[0]).toMatchObject({ top: mid, height: top1 });
+      expect(lines[1]).toMatchObject({ top: top1 + mid, height: top2 - top1 });
+      expect(lines[1].top + lines[1].height).toBe(top2 + mid);
+      // Each dot sits at its header's centre within its row, and the row itself moves down with the layout.
+      rows().forEach((h) => expect(styleOf(hosts(h, 'new-branch-dot')[0]).top).toBe(mid - 3));
+    });
   });
 
   // 111 T006: rewritten from "every Text is in the frame text colour": names in primary text, second
@@ -610,7 +647,10 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
     expect(toggles(root).map((t) => t.props.accessibilityState.expanded)).toEqual(before);
     // No onLayout fired again, yet the tree is still placed: the state survived, so nothing remounted.
     expect(hosts(root, 'new-branch-dot').map(styleOf).map((d) => d.top)).toEqual(dotsBefore.map((d) => d.top));
-    expect(hosts(root, 'new-branch-line').map(styleOf)).toEqual(linesBefore);
+    // 111 N3: the line is placed from the kept row heights; B has no 8 gap between households, so it
+    // is 8 shorter than in A (with the measures lost there would be no line at all).
+    expect(linesBefore).toHaveLength(1);
+    expect(hosts(root, 'new-branch-line').map(styleOf)).toEqual([{ ...linesBefore[0], height: linesBefore[0].height - 8 }]);
   });
 
   // 111 T008 (T006 review): measures are kept per household and per child, not per position.

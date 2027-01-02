@@ -23,7 +23,9 @@
  * - Children (FR-012): "Children · N" 12.5/17 secondary, 8 above and 4 below; a 1.25 upright 4 into
  *   the content (16 from the household's edge), ending at the last child's centre, then the 16 nested
  *   gutter to each child's circle (32 from the edge), with a branch to it stopping 3 short.
- * - Every tree position comes from `onLayout` (no fixed heights): until measured a dot or branch is
+ * - Every tree position comes from `onLayout` (no fixed heights): a household's top is the sum of the
+ *   measured heights and gaps above it, never its own reported y (111 N3: react-native-web reports
+ *   onLayout only on a size change, so a household only pushed down would keep its old y). Until measured a dot or branch is
  *   drawn unseen (opacity 0) and a line is not drawn. Tree pieces take no touches and are hidden
  *   from screen readers. Logical start/end only, so everything mirrors in right-to-left.
  * - "No family recorded yet." when you are alone, as today, 12.5/17 secondary (the approved pictures).
@@ -393,7 +395,7 @@ export default function NewBranch({ model, look = 'cards' }) {
   const [isOpen, toggle] = useOpenHouseholds(households, selectedId, model.everyone.everyoneReload);
   // Stable, so the stars are not redrawn; `NewPersonRow branch` sizes and colours the glyph by state.
   const glyphStyle = useMemo(() => ({ fontSize: 20, color: secondary }), [secondary]);
-  const [rowTops, setRowTop] = useMeasures();
+  const [rowSizes, setRowSize] = useMeasures();
   const [headers, setHeader] = useMeasures();
 
   // T021: the dots open the person's actions under the row; the key is household plus person.
@@ -422,10 +424,22 @@ export default function NewBranch({ model, look = 'cards' }) {
     const h = headers[keyOf(i)];
     return h ? h.y + h.height / 2 : null;
   };
-  // The same, in the list: the household row's measured top plus that.
+  // 111 N3: the gap below a household row (A's 8 between cards; B none, none after the last).
+  const gapAfter = (i) => (look !== 'open' && i < households.length - 1 ? BRANCH_FRAME.cardGap : 0);
+  // A household row's top in the list, from the measured HEIGHTS of the rows above it plus the gaps
+  // between them (nothing else sits between rows), never from a row's own reported y: react-native-web
+  // fires onLayout only when a view's size changes, so a row that is only pushed down (one above it
+  // opened, or its actions opened) never reports its new y. Unknown until every row above is measured.
+  const tops = [];
+  for (let i = 0, top = 0; i < households.length; i += 1) {
+    tops.push(top);
+    const size = rowSizes[keyOf(i)];
+    top = top != null && size ? top + size.height + gapAfter(i) : null;
+  }
+  // The same, in the list: the household row's derived top plus that.
   const centreAt = (i) => {
-    const top = rowTops[keyOf(i)];
-    return top && centreIn(i) != null ? top.y + centreIn(i) : null;
+    const top = tops[i];
+    return top != null && rowSizes[keyOf(i)] && centreIn(i) != null ? top + centreIn(i) : null;
   };
   const lines = [];
   for (let i = 0; i < households.length - 1; i += 1) {
@@ -453,8 +467,8 @@ export default function NewBranch({ model, look = 'cards' }) {
           <View
             key={household.key ?? i}
             testID="new-household"
-            onLayout={(e) => setRowTop(keyOf(i), { y: e.nativeEvent.layout.y })}
-            style={[layout.household, look !== 'open' && i < households.length - 1 ? { marginBottom: BRANCH_FRAME.cardGap } : null]}
+            onLayout={(e) => setRowSize(keyOf(i), { height: e.nativeEvent.layout.height })}
+            style={[layout.household, gapAfter(i) ? { marginBottom: gapAfter(i) } : null]}
           >
             <View testID="new-branch-gutter" style={layout.gutter} {...HIDDEN}>
               <View
