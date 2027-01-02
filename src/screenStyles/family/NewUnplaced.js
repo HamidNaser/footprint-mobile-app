@@ -33,7 +33,7 @@ const layout = {
 };
 
 export default function NewUnplaced({
-  people, viewerId, onPlace, onPlaceAccount, linkMissing, wordTarget, onWordClose, look = 'cards',
+  people, viewerId, onPlace, onPlaceAccount, linkMissing, wordTarget, onWordClose, look = 'cards', above = true,
 }) {
   const { panel } = useFrameColours();
   const actions = useContext(InlineActionsContext);
@@ -70,6 +70,7 @@ export default function NewUnplaced({
       {people && people.length > 0 ? (
         <BranchGroup
           look={look}
+          above={above}
           testID="unplaced-card"
           title={TITLE}
           titleRole="header"

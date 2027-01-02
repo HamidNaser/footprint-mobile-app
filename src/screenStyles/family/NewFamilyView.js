@@ -17,7 +17,7 @@ import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { HeadingRow } from '../frame/HeadingRow';
 import ViewingBar from '../../components/family/ViewingBar';
 import { AddRelativeIcon, InviteIcon, RequestsIcon } from './icons';
-import NewBranch, { BRANCH_FRAME } from './NewBranch';
+import NewBranch, { BRANCH_FRAME, NewBranchEmpty, branchesOf } from './NewBranch';
 import { useFamilyTreeStyle } from './familyTreeStyle';
 import NewEveryone from './NewEveryone';
 import NewByWord from './NewByWord';
@@ -61,14 +61,17 @@ function BranchBody({ model }) {
   if (!branchData && isLoading) return <NewFamilyState text="Loading your family…" />;
   if (!branchData && error) return <NewFamilyState text="Couldn't load your family" onRetry={refresh} />;
   // No flash of another design: the Branch drawing (households and the groups below) waits for the pick.
-  if (look === null) return null;
+  // Only today's "No family recorded yet." shows meanwhile; it does not wait for the pick.
+  if (look === null) return <NewBranchEmpty model={model} />;
   const { unplacedData } = model.tree;
   const { onPlaceBox, onPlaceAccount, linkMissing } = model.extras;
   const { wordTarget, onWordClose } = model.menu;
+  const hasHouseholds = branchesOf(model).length > 0;
+  const hasByWord = (branchData?.byWord || []).length > 0;
   return (
     <>
       <NewBranch model={model} look={look} />
-      <NewByWord model={model} look={look} />
+      <NewByWord model={model} look={look} above={hasHouseholds} />
       {model.who.isFamilyOf ? null : (
         <NewUnplaced
           people={unplacedData}
@@ -79,6 +82,7 @@ function BranchBody({ model }) {
           wordTarget={wordTarget}
           onWordClose={onWordClose}
           look={look}
+          above={hasHouseholds || hasByWord}
         />
       )}
     </>

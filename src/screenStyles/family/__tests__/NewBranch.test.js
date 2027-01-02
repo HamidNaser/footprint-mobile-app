@@ -46,6 +46,7 @@ import { Platform, StyleSheet, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import NewBranch, { BRANCH_FRAME, useBranchSizes } from '../NewBranch';
+import { NewPersonRow } from '../../../components/newLook/NewPersonRow';
 import { branchConnector } from '../../../theme/branchColours';
 import NewFamilyView from '../NewFamilyView';
 import FamilyScreen from '../../../screens/FamilyScreen';
@@ -55,6 +56,7 @@ import { useFamilyTree } from '../../../hooks/useFamilyTree';
 import { useAuth } from '../../../context/AuthContext';
 import { getFamilyAccess, getEveryone, getMemoryCounts } from '../../../services/FamilyService';
 import { findFamilyLink } from '../../../services/RequestsService';
+import { displayName } from '../../../components/family/households';
 import { FamilyViewProvider } from '../../../context/FamilyViewContext';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -999,5 +1001,142 @@ describe.each(['white', 'dark'])('The groups below the tree (%s)', (colourLook) 
     root = await mount('open');
     const b = [...hosts(root, 'new-by-word'), ...hosts(root, 'unplaced-card')].map((n) => texts(n));
     expect(b).toEqual(a);
+  });
+});
+
+// 111 T011 (FR-013, SC-005): right-to-left and the edge states, in both designs. Nothing here changes
+// an existing case.
+describe.each(['white', 'dark'])('Branch edges and right-to-left (%s)', (colourLook) => {
+  const { BranchGroup } = require('../NewBranch');
+  let tree;
+  const FORBIDDEN = /^(left|right|margin(Left|Right)|padding(Left|Right)|border(Left|Right)\w*)$/;
+  // Every style key on every host node under `root`, flattened (arrays and nested arrays included).
+  const styleKeys = (root) => {
+    const keys = new Set();
+    root.findAll((n) => typeof n.type === 'string').forEach((n) => {
+      Object.keys(StyleSheet.flatten(n.props.style) || {}).forEach((k) => keys.add(k));
+    });
+    return [...keys];
+  };
+  const fakeStar = jest.fn((userId, name, style, glyphStyle) => (userId
+    ? <StarButton starred={false} name={name} style={style} glyphStyle={glyphStyle} onPress={() => {}} /> : null));
+  const modelOf = (branches, over = {}) => ({
+    tree: { branchData: { branches, ...over.branchData }, standInOwner: null, birthYears: new Map() },
+    people: { selectedId: null, starFor: fakeStar, onChainCardPress: jest.fn(), onMemberPress: jest.fn() },
+    menu: { open: jest.fn() },
+    everyone: { everyoneReload: 0 },
+  });
+  const draw = async (element) => {
+    await act(async () => { tree = renderer.create(element); });
+    return tree.root;
+  };
+  const AR = 'محمد عبد الرحمن بن سليمان الفاطمي القرشي الهاشمي الكبير';
+  const LATIN = 'Bartholomew Maximilian Montgomery-Featherstonehaugh Wolfeschlegelsteinhausen';
+
+  beforeEach(() => { mockLook = colourLook; fakeStar.mockClear(); });
+  afterEach(() => { act(() => tree?.unmount()); tree = null; });
+
+  describe.each([['A', 'cards'], ['B', 'open']])('design %s', (_n, design) => {
+    const drawBranch = (m) => draw(<NewBranch model={m} look={design} />);
+
+    it('every inset, gutter, line and branch uses start/end: no left/right style keys', async () => {
+      const many = [{ ...ME, linksDown: true }, { ...PARENTS, linksDown: true }, OTHERS];
+      const root = await drawBranch(modelOf(many));
+      await measure(root);
+      // Open every household so the body, the children, the upright and the branches are drawn too.
+      await act(async () => { toggles(root).filter((t) => !t.props.accessibilityState.expanded).forEach((t) => t.props.onPress()); });
+      await measure(root);
+      expect(hosts(root, 'new-branch-upright').length).toBeGreaterThan(0);
+      expect(hosts(root, 'new-branch-line').length).toBeGreaterThan(0);
+      expect(styleKeys(root).filter((k) => FORBIDDEN.test(k))).toEqual([]);
+      expect(styleKeys(root)).toEqual(expect.arrayContaining(['start']));
+    });
+
+    it('a group below the tree uses start/end too', async () => {
+      const root = await draw(<BranchGroup look={design} title="Not placed" hint="help" rows={[<NewPersonRow key="a" branch name="A B" />]} />);
+      expect(styleKeys(root).filter((k) => FORBIDDEN.test(k))).toEqual([]);
+      expect(styleKeys(root)).toEqual(expect.arrayContaining(['marginStart']));
+    });
+
+    it('a single household: the dot only, no line', async () => {
+      const root = await drawBranch(modelOf([{ ...ME, linksDown: true }]));
+      await measure(root);
+      expect(hosts(root, 'new-branch-dot')).toHaveLength(1);
+      expect(hosts(root, 'new-branch-line')).toHaveLength(0);
+      expect(hosts(root, 'new-branch-tree')).toHaveLength(0);
+    });
+
+    it('seven households: all drawn, a line between each pair and none below the last', async () => {
+      const seven = Array.from({ length: 7 }, (_, i) => ({
+        id: `h${i}`, name: `Person${i} Family${i}`, avatar: null, linkedUserId: null, spouse: null, children: [], linksDown: true,
+      }));
+      const root = await drawBranch(modelOf(seven));
+      await measure(root);
+      expect(hosts(root, 'new-household')).toHaveLength(7);
+      expect(hosts(root, 'new-branch-dot')).toHaveLength(7);
+      const lines = hosts(root, 'new-branch-line').map(styleOf);
+      expect(lines).toHaveLength(6);
+      const lastCentre = 6 * ROW_STEP + HEADER.y + HEADER.height / 2;
+      lines.forEach((l) => expect(l.top + l.height).toBeLessThanOrEqual(lastCentre));
+      expect(Math.max(...lines.map((l) => l.top + l.height))).toBe(lastCentre);
+    });
+
+    it('a household with no children: no "Children" label and no child lines', async () => {
+      const root = await drawBranch(modelOf([OTHERS]));
+      await measure(root);
+      expect(rowsOf(root)).toHaveLength(2);
+      expect(hosts(root, 'new-branch-children-label')).toHaveLength(0);
+      expect(hosts(root, 'new-branch-children')).toHaveLength(0);
+      ['new-branch-child-lines', 'new-branch-upright', 'new-branch-branch'].forEach((id) => expect(hosts(root, id)).toHaveLength(0));
+      expect(texts(root).some((t) => t.startsWith('Children'))).toBe(false);
+    });
+
+    it('no photo: solid initials of the first and last word', async () => {
+      const person = { ...OTHERS, name: 'Ibrahim Yusuf Nasser' };
+      const root = await drawBranch(modelOf([person]));
+      const circle = rowNamed(root, 'Ibrahim Nasser') || rowsOf(root)[0];
+      const [c] = hosts(circle, 'initials-circle');
+      expect(styleOf(c).backgroundColor).toBe(screenStyleColours(colourLook).te.filledPill);
+      expect(styleOf(c).borderWidth).toBeUndefined();
+      expect(circle.findAllByType(Text).map(textOf)).toContain('IN');
+    });
+
+    it('no year: the line is left out and nothing is invented', async () => {
+      const root = await drawBranch(modelOf([{ ...OTHERS, spouse: null, children: [kid('k', 'Kid Lone')] }]));
+      expect(rowsOf(root)).toHaveLength(2);
+      rowsOf(root).forEach((r) => expect(hosts(r, 'new-person-lines')).toHaveLength(0));
+      expect(texts(root).some((t) => /Born|died|Died/.test(t))).toBe(false);
+    });
+
+    it('long Arabic and Latin names wrap, with the star and the dots still there and pressable', async () => {
+      const head = {
+        id: 'long', name: LATIN, avatar: null, linkedUserId: 'u-long', spouse: null, linksDown: false,
+        children: [kid('ar', AR, { linkedUserId: 'u-ar' })],
+      };
+      const root = await drawBranch(modelOf([head]));
+      const names = hosts(root, 'new-person-name');
+      expect(names.map(textOf)).toEqual([displayName(LATIN), displayName(AR)]);
+      names.forEach((n) => expect(n.props.numberOfLines).toBeUndefined());
+      rowsOf(root).forEach((row) => {
+        expect(hosts(row, 'star-button')).toHaveLength(1);
+        expect(row.findAll((n) => n.props.testID === 'star-button' && typeof n.props.onPress === 'function' && typeof n.type !== 'string').length).toBeGreaterThan(0);
+        expect(typeof dotsOf(row).props.onPress).toBe('function');
+        expect(typeof pressOf(row).props.onPress).toBe('function');
+      });
+    });
+  });
+
+  describe('BranchGroup hairline (carried-over fix): B draws it only when something is above', () => {
+    const rows = [<NewPersonRow key="a" branch name="A B" />];
+    it('B: above (default) draws it; not above leaves it out; A never draws it', async () => {
+      let root = await draw(<BranchGroup look="open" rows={rows} />);
+      expect(hosts(root, 'new-branch-group-hairline')).toHaveLength(1);
+      act(() => tree.unmount());
+      root = await draw(<BranchGroup look="open" above={false} rows={rows} />);
+      expect(hosts(root, 'new-branch-group-hairline')).toHaveLength(0);
+      act(() => tree.unmount());
+      root = await draw(<BranchGroup look="cards" above={false} rows={rows} />);
+      expect(hosts(root, 'new-branch-group-hairline')).toHaveLength(0);
+    });
   });
 });

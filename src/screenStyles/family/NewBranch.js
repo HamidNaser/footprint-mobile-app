@@ -188,9 +188,9 @@ export function HouseholdFrame({ look = 'cards', separator = false, children }) 
  * B no card, border or fill, with a 1pt neutral hairline above it, inset 12 as the separators between
  * households. An optional header (the household header's sizes: the title 17/22 semibold, its help
  * line 12/16 secondary, padding 12 / 8), then the rows with a hairline between them, at the content
- * inset. `rows` are `NewPersonRow branch` rows (or boxes holding one); `titleRole` is passed to the title.
+ * inset (drawn only when something is above it: `above`, default true). `rows` are `NewPersonRow branch` rows (or boxes holding one); `titleRole` is passed to the title.
  */
-export function BranchGroup({ look = 'cards', testID, title, hint, titleRole, rows }) {
+export function BranchGroup({ look = 'cards', testID, title, hint, titleRole, rows, above = true }) {
   const { surface, border, hairline, text, secondary } = useBranchColours();
   const sizes = useBranchSizes();
   const list = (rows || []).filter(Boolean);
@@ -199,7 +199,7 @@ export function BranchGroup({ look = 'cards', testID, title, hint, titleRole, ro
     : [layout.groupA, { backgroundColor: surface, borderColor: border }];
   return (
     <View testID="new-branch-group" style={frame}>
-      {look === 'open' ? (
+      {look === 'open' && above ? (
         <View testID="new-branch-group-hairline" {...HIDDEN} style={[layout.separator, { backgroundColor: hairline }]} />
       ) : null}
       <View testID={testID}>
@@ -346,6 +346,28 @@ function HouseholdHeader({ household, open, onToggle, onLayout }) {
   );
 }
 
+/** The households the tree draws: the branches, or the stand-in owner when the tree has nobody. */
+export function branchesOf(model) {
+  const { branchData, standInOwner } = model.tree;
+  const fromTree = branchData?.branches || [];
+  return fromTree.length > 0 ? fromTree : standInOwner ? [standInOwner] : [];
+}
+
+/** Today's "No family recorded yet." (you alone, nobody placed by a word); the same wherever the tree style is. */
+function ownerIsAlone(model, branches) {
+  return branches.length === 1 && isOwnLoneCard(branches[0]) && !(model.tree.branchData?.byWord || []).length;
+}
+
+/** Drawn while the tree style is still loading: only the empty state, never a household (no flash of A). */
+export function NewBranchEmpty({ model }) {
+  const { panel } = useFrameColours();
+  return ownerIsAlone(model, branchesOf(model)) ? (
+    <View testID="new-branch">
+      <Text style={[layout.hint, { color: panel.text }]}>No family recorded yet.</Text>
+    </View>
+  ) : null;
+}
+
 export default function NewBranch({ model, look = 'cards' }) {
   const { panel } = useFrameColours();
   const { dot, connector, secondary } = useBranchColours();
@@ -380,7 +402,7 @@ export default function NewBranch({ model, look = 'cards' }) {
     onPress: () => onTap(person),
   });
 
-  const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]) && !(branchData?.byWord || []).length;
+  const ownerAlone = ownerIsAlone(model, branches);
 
   // A header's centre within its household row (the frame starts at the row's top), once measured.
   // Measures are kept per household (its key), not per position: after the list shifts, a header

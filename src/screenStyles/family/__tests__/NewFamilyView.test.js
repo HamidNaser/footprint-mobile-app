@@ -601,3 +601,122 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
     });
   });
 });
+
+// 111 T011: the family's own states inside the new inset, and the two carried-over fixes.
+describe.each(['white', 'dark'])('111 edge states and carried-over fixes (%s)', (look) => {
+  const ALONE = { id: 'me', name: 'Hamid Naser', avatar: null, linkedUserId: 'u-me', isMe: true, spouse: null, children: [], linksDown: false };
+  const NADIA = { id: 'nadia', name: 'Nadia Haddad', birthYear: 1955, addedByHand: true, avatar: null, linkedUserId: null };
+  const UNPLACED = [{ id: 'x1', name: 'Hand Made', addedByHand: true, ownerId: 'u-me', avatar: null }];
+  const flatStyle = (node) => Object.assign({}, ...[].concat(node.props.style).flat(Infinity).filter(Boolean));
+  const listInsetNow = () => {
+    const [list] = tree.root.findAll((n) => n.props.contentContainerStyle && typeof n.type !== 'string');
+    return Object.assign({}, ...[].concat(list.props.contentContainerStyle).flat(Infinity).filter(Boolean)).paddingHorizontal;
+  };
+  const inList = (text) => {
+    const [list] = tree.root.findAll((n) => n.props.contentContainerStyle && typeof n.type !== 'string');
+    return list.findAllByType(Text).some((t) => textOf(t) === text);
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLook = look;
+    mockWaiting.count = null;
+    mockNav = {
+      navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), popToTop: jest.fn(),
+      addListener: jest.fn(() => () => {}), getState: () => ({ routes: [{ key: 'k-home', name: 'FamilyHome' }] }),
+    };
+    useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Hamid', lastName: 'Naser', name: 'Hamid Naser', avatarUrl: null }, accessToken: 'tok' });
+    useFamilyTree.mockReturnValue(treeState());
+    getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
+    findFamilyLink.mockResolvedValue(null);
+    getEveryone.mockResolvedValue([]);
+    getMemoryCounts.mockResolvedValue({});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(require('react-native').Dimensions, 'get').mockReturnValue({ width: 390, height: 800, scale: 2, fontScale: 1 });
+  });
+  afterEach(() => { act(() => tree?.unmount()); jest.restoreAllMocks(); FamilyTreeStyleService.resetForTests(); });
+
+  describe.each([['A', 'cards'], ['B', 'open']])('design %s', (_n, design) => {
+    const saveDesign = async () => { if (design === 'open') await FamilyTreeStyleService.save('u-me', 'open'); };
+
+    it('loading shows today\'s message inside the new inset', async () => {
+      await saveDesign();
+      useFamilyTree.mockReturnValue(treeState({ branchData: null, peopleData: null, isLoading: true }));
+      await mount();
+      expect(inList('Loading your family…')).toBe(true);
+      expect(listInsetNow()).toBe(12);
+    });
+
+    it('error shows today\'s message and "Try again" inside the new inset', async () => {
+      await saveDesign();
+      const state = treeState({ branchData: null, peopleData: null, error: new Error('down') });
+      useFamilyTree.mockReturnValue(state);
+      await mount();
+      expect(inList("Couldn't load your family")).toBe(true);
+      expect(listInsetNow()).toBe(12);
+      await press(byLabel(tree, 'Try again'));
+      expect(state.refresh).toHaveBeenCalled();
+    });
+
+    it('offline (saved tree and an error): the households still draw, inside the inset, with no error message', async () => {
+      await saveDesign();
+      useFamilyTree.mockReturnValue(treeState({ isLive: false, error: new Error('offline') }));
+      await mount();
+      expect(texts(tree)).toContain('Hamid Naser');
+      expect(texts(tree)).not.toContain("Couldn't load your family");
+      expect(listInsetNow()).toBe(12);
+    });
+
+    it('"No family recorded yet." shows when you are alone', async () => {
+      await saveDesign();
+      useFamilyTree.mockReturnValue(treeState({ branchData: { branches: [ALONE] } }));
+      await mount();
+      expect(inList('No family recorded yet.')).toBe(true);
+    });
+  });
+
+  // Carried-over fix 1: the empty state does not wait for the tree style.
+  it('"No family recorded yet." shows while the style is still loading, and no household does', async () => {
+    jest.spyOn(FamilyTreeStyleService, 'isLoaded').mockReturnValue(false);
+    jest.spyOn(FamilyTreeStyleService, 'load').mockReturnValue(new Promise(() => {}));
+    useFamilyTree.mockReturnValue(treeState({ branchData: { branches: [ALONE] } }));
+    await mount();
+    expect(tree.root.findAllByType(NewBranch)).toHaveLength(0);
+    expect(texts(tree)).toContain('No family recorded yet.');
+    expect(has(tree, 'new-household')).toBe(false);
+  });
+
+  it('while the style is loading, a family with people draws neither households nor the empty state (no flash of A)', async () => {
+    jest.spyOn(FamilyTreeStyleService, 'isLoaded').mockReturnValue(false);
+    jest.spyOn(FamilyTreeStyleService, 'load').mockReturnValue(new Promise(() => {}));
+    await mount();
+    expect(has(tree, 'new-household')).toBe(false);
+    expect(texts(tree)).not.toContain('No family recorded yet.');
+  });
+
+  // Carried-over fix 2: in B a group below the tree draws its hairline only when something is above it.
+  describe('B: the hairline above a group below the tree', () => {
+    const hairlines = () => hostsById(tree, 'new-branch-group-hairline');
+    const openStyle = () => FamilyTreeStyleService.save('u-me', 'open');
+
+    // Someone else's family has no stand-in owner, so a tree with nobody can still have people placed by a word.
+    it('no households above (someone else\'s family): no hairline on the first group (no stray line under the toolbar)', async () => {
+      await openStyle();
+      getFamilyOf.mockResolvedValue({
+        status: 'ok', ownerUserId: 'u-omar', ownerName: 'Omar Awad', sharedAs: null, members: [],
+        branch: { branches: [], byWord: [NADIA] }, list: { families: [] }, people: { people: [] }, truncated: false,
+      });
+      await mount({ route: { name: 'FamilyOf', key: 'k-of', params: { userId: 'u-omar', firstName: 'Omar' } } });
+      expect(has(tree, 'new-branch-group')).toBe(true);
+      expect(has(tree, 'new-household')).toBe(false);
+      expect(hairlines()).toHaveLength(0);
+    });
+
+    it('households above: each group draws its hairline', async () => {
+      await openStyle();
+      useFamilyTree.mockReturnValue(treeState({ branchData: { branches: [HEAD], byWord: [NADIA] }, unplacedData: UNPLACED }));
+      await mount();
+      expect(hairlines()).toHaveLength(2);
+    });
+  });
+});

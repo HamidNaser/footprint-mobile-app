@@ -132,7 +132,7 @@ function linesOf(member, role) {
   ];
 }
 
-export default function NewByWord({ model, look = 'cards' }) {
+export default function NewByWord({ model, look = 'cards', above = true }) {
   const { panel } = useFrameColours();
   const { branchData } = model.tree;
   const { isFamilyOf, accessToken } = model.who;
@@ -147,6 +147,7 @@ export default function NewByWord({ model, look = 'cards' }) {
     <View testID="new-by-word">
       <BranchGroup
         look={look}
+        above={above}
         rows={byWord.map((m) => (m.probable && !isFamilyOf ? (
           <ProbableBox key={m.id} member={m} accessToken={accessToken} />
         ) : (
