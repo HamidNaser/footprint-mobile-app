@@ -35,8 +35,8 @@ describe.each(['white', 'dark'])('126 T002 HeadingRow plain note (%s)', (look) =
     expect(flat(note.props.style).opacity).toBeUndefined();
     // Same column as the title, after it.
     const col = byId(tree, 'heading-row-title')[0].parent;
-    const kids = col.children.filter((c) => typeof c !== 'string');
-    expect(kids.indexOf(byId(tree, 'heading-row-title')[0])).toBeLessThan(kids.indexOf(note));
+    const ids = col.findAll((n) => typeof n.type === 'string' && n.props.testID).map((n) => n.props.testID);
+    expect(ids).toEqual(['heading-row-title', 'heading-row-note']);
   });
 
   it('without plain: the note is unchanged (11, marginTop 1, text colour at .75)', () => {
