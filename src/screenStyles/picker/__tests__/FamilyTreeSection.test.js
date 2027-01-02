@@ -82,6 +82,16 @@ describe('FamilyTreeSection: what is on it (FR-019, US3-1)', () => {
     expect(texts.indexOf('FAMILY SCREEN')).toBeLessThan(texts.indexOf('Family tree style'));
   });
 
+  it('says "Kept on this phone" right under the title, as a plain line (111-Q1 option A)', async () => {
+    // The page's general text says choices follow you to other devices; this pick does not.
+    const tree = await render();
+    const texts = allText(tree.root);
+    expect(texts).toContain('Kept on this phone');
+    expect(texts.indexOf('Kept on this phone')).toBe(texts.indexOf('Family tree style') + 1);
+    const line = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Kept on this phone');
+    expect(line.props.accessibilityRole).toBeUndefined();
+  });
+
   it('lists exactly two rows, with those words, A first', async () => {
     const tree = await render();
     expect(rowIds(tree)).toEqual(['screen-styles-family-option-cards', 'screen-styles-family-option-open']);

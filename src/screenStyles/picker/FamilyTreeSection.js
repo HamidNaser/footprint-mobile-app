@@ -3,7 +3,8 @@
  * research R7). It replaces Family's Classic/New `ScreenSection` (Family is always the New screen,
  * FR-021); other screens keep theirs.
  *
- * The page's "FAMILY SCREEN" heading, the title "Family tree style", then exactly two `OptionRow`s
+ * The page's "FAMILY SCREEN" heading, the title "Family tree style" with the line "Kept on this
+ * phone" under it (111-Q1: the page's general text says choices follow you), then exactly two `OptionRow`s
  * with notes: A "Elegant family cards" ("Framed family groups") and B "Open family tree" ("Unframed
  * groups with separators"). Each draws a live preview, the real Branch (`NewBranch` with that
  * `look`) with invented people, in the page's 74 x 104 box, not touchable and hidden from screen
@@ -80,7 +81,9 @@ export default function FamilyTreeSection() {
   return (
     <View style={styles.section}>
       <Text style={[pickerText.heading, { color: framed.text }]}>{`${name} SCREEN`.toUpperCase()}</Text>
-      <Text accessibilityRole="header" style={[pickerText.description, { color: framed.text }]}>Family tree style</Text>
+      <Text accessibilityRole="header" style={[pickerText.description, styles.title, { color: framed.text }]}>Family tree style</Text>
+      {/* 111-Q1 (option A): the page says choices follow you to other devices; this one does not. */}
+      <Text style={[pickerText.description, { color: framed.text }]}>Kept on this phone</Text>
       {FAMILY_TREE_STYLES.map((id) => (
         <OptionRow
           key={id}
@@ -126,6 +129,10 @@ export default function FamilyTreeSection() {
 const useStyles = makeStyles((p) => ({
   section: {
     marginBottom: 20,
+  },
+  // The title sits close above its "Kept on this phone" line.
+  title: {
+    marginBottom: 2,
   },
   message: {
     flexDirection: 'row',
