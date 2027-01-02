@@ -730,6 +730,47 @@ describe('ForYouList: the Journal premium card on Home (110 T004; FR-001 to FR-0
     // The old round button carried no testID and the 'images-outline' icon; only one Gallery icon now.
     expect(card.findAllByType(Text).map(textOf).filter((t) => t === 'images-outline')).toHaveLength(1);
   });
+
+  // 110 T005 (FR-004, US1-1, US1-3; research R4): the sharing chip, once Home passes onChangeAudience.
+  const chipOf = (serverId) => cardFor(serverId)
+    .findAll((n) => n.type === TouchableOpacity && n.props.testID === `memory-audience-${serverId}`);
+
+  it('an own memory shared with 5 people shows "5 people" on its chip, and a tap hands that memory up (US1-1, US1-3)', async () => {
+    const onChangeAudience = jest.fn();
+    const own = mem('s1', TODAY, {
+      userId: 'me', author: undefined, visibility: 'custom', sharedWith: ['a', 'b', 'c', 'd', 'e'],
+    });
+    await draw({ timeline: timelineWith({ entries: [own] }), onChangeAudience });
+    const chip = chipOf('s1');
+    expect(chip).toHaveLength(1);
+    expect(chip[0].findAllByType(Text).map(textOf)).toContain('5 people');
+    await act(async () => { chip[0].props.onPress(); });
+    expect(onChangeAudience).toHaveBeenCalledTimes(1);
+    expect(onChangeAudience).toHaveBeenCalledWith(own);
+  });
+
+  it('uses the Journal\'s words on the chip: "1 person", "Only Me" (FR-004)', async () => {
+    await draw({
+      timeline: timelineWith({
+        entries: [
+          mem('one', TODAY, { userId: 'me', author: undefined, visibility: 'custom', sharedWith: ['a'] }),
+          mem('me1', TODAY, { userId: 'me', author: undefined, visibility: 'private' }),
+        ],
+      }),
+      onChangeAudience: jest.fn(),
+    });
+    expect(chipOf('one')[0].findAllByType(Text).map(textOf)).toContain('1 person');
+    expect(chipOf('me1')[0].findAllByType(Text).map(textOf)).toContain('Only Me');
+  });
+
+  it('others\' memories show no chip, even with onChangeAudience (premium rule)', async () => {
+    await draw({
+      timeline: timelineWith({ entries: [mem('s2', TODAY, { visibility: 'custom', sharedWith: ['me', 'b'] })] }),
+      onChangeAudience: jest.fn(),
+    });
+    expect(chipOf('s2')).toHaveLength(0);
+    expect(cardFor('s2').findAllByType(Text).map(textOf)).not.toContain('2 people');
+  });
 });
 
 describe('ForYouList: the whole chain (real timeline, real card, useMemoryEngagement)', () => {

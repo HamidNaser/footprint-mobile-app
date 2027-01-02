@@ -16,7 +16,9 @@
  * Home props still reach it: `onEdit` = `useOpenMemoryEdit`, `relationLabel`, `isVisible` from
  * `useViewableKeys`, `onRequestScrollTo`, `onHeart` / `onComment` / `onCommentDeleted` from
  * `useMemoryEngagement` on the timeline's `update` (acting on the memory's `serverId`), its
- * `likeSummary` (which feeds the Journal's one-row footer), and `timeText`. Past events are
+ * `likeSummary` (which feeds the Journal's one-row footer), and `timeText`. 110 T005 (FR-004,
+ * R4): `onChangeAudience` from the screen, so an own memory's header shows the sharing chip
+ * (the card draws it for the reader's own memories only). Past events are
  * today's `HomeEventLine` in the frame's `Card`. The list sits 12 from each side.
  *
  * - **Unfinished edit (R5)**: the edit draft slot is read on every focus, as `JournalScreen`
@@ -41,7 +43,8 @@
  * (`useHomeEvents().events`). `eventsFailed`, `onRetryEvents`. `peopleNote` -- the 50-people
  * note's words, or nothing. `relationOf(userId)` -- 'Me' | 'Family' | 'Friend'. `navigation`.
  * `emptyText` -- the line for a ready list with nothing in it. `today` -- "YYYY-MM-DD" (tests;
- * defaults to the phone's civil day).
+ * defaults to the phone's civil day). `onChangeAudience(entry)` -- the sharing chip's tap
+ * (110 T005), handed to every card.
  *
  * Colours: `useFrameColours().panel`, inline; every Text sets its colour.
  */
@@ -139,6 +142,7 @@ export function ForYouList({
   navigation,
   emptyText,
   today,
+  onChangeAudience,
 }) {
   const colours = useFrameColours();
   const { panel } = colours;
@@ -260,11 +264,12 @@ export function ForYouList({
         likeSummary={entry?.likeSummary}
         timeText={memoryTimeText(cardDate(entry), entry?.createdAt, day)}
         journalLook={cardLook}
+        onChangeAudience={onChangeAudience}
       />
     );
   }, [
     cardLook, day, userForEntry, user?.id, relationOf, isViewable, scrollPieceIntoView, openEdit,
-    hasUnfinishedEdit, openPhotos, openVideos, openGallery, heart, comment, commentDeleted,
+    hasUnfinishedEdit, openPhotos, openVideos, openGallery, heart, comment, commentDeleted, onChangeAudience,
   ]);
 
   // -------------------------------------------------------------------------
