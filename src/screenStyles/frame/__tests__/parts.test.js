@@ -214,3 +214,55 @@ describe.each(['white', 'dark'])('Pill (%s)', (look) => {
     expect(onPress).toHaveBeenCalled();
   });
 });
+
+// 110 T009 (FR-015): a long press on a heading-row icon shows its name while held.
+describe('RoundIconButton long-press name (110 T009)', () => {
+  const { RoundIconButton } = require('../RoundIconButton');
+  const button = (tree) => tree.root.findByProps({ testID: 'round-icon-button' });
+  const names = (tree) => tree.root.findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string');
+  beforeEach(() => { mockLook = 'white'; });
+
+  it('long press shows the name, release hides it', () => {
+    const tree = mount(<RoundIconButton label="Add event" renderIcon={() => null} onPress={() => {}} />);
+    expect(names(tree)).toHaveLength(0);
+    act(() => { button(tree).props.onLongPress(); });
+    expect(names(tree)).toHaveLength(1);
+    expect(names(tree)[0].findByType(Text).props.children).toBe('Add event');
+    act(() => { button(tree).props.onPressOut(); });
+    expect(names(tree)).toHaveLength(0);
+  });
+
+  it('a tap calls onPress once and shows no name', () => {
+    const onPress = jest.fn();
+    const tree = mount(<RoundIconButton label="Add event" renderIcon={() => null} onPress={onPress} />);
+    act(() => { button(tree).props.onPress(); });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(names(tree)).toHaveLength(0);
+  });
+
+  it('keeps the accessibility label', () => {
+    const tree = mount(<RoundIconButton label="Requests, 2 waiting" renderIcon={() => null} onPress={() => {}} />);
+    expect(button(tree).props.accessibilityLabel).toBe('Requests, 2 waiting');
+  });
+
+  it('the name is not inside the touchable (it would fade with it)', () => {
+    const tree = mount(<RoundIconButton label="Add event" renderIcon={() => null} onPress={() => {}} />);
+    act(() => { button(tree).props.onLongPress(); });
+    expect(button(tree).findAll((n) => n.props.testID === 'frame-icon-name')).toHaveLength(0);
+    expect(names(tree)).toHaveLength(1);
+  });
+
+  it("also runs the caller's own onLongPress", () => {
+    const onLongPress = jest.fn();
+    const tree = mount(<RoundIconButton label="Add" renderIcon={() => null} onPress={() => {}} onLongPress={onLongPress} />);
+    act(() => { button(tree).props.onLongPress(); });
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+    expect(names(tree)).toHaveLength(1);
+  });
+
+  it('align="end" holds the name to the right edge', () => {
+    const tree = mount(<RoundIconButton label="Filter" renderIcon={() => null} onPress={() => {}} nameAlign="end" />);
+    act(() => { button(tree).props.onLongPress(); });
+    expect(flat(names(tree)[0].props.style).right).toBe(0);
+  });
+});
