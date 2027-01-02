@@ -957,3 +957,80 @@ describe('ForYouList: the whole chain (real timeline, real card, useMemoryEngage
     expect(footerTexts('s1')).toContain('1');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 110 T015 (FR-020; US6 scenarios 1 and 2; research R6): 073's Dark text lift reaches Home's
+// premium card. No production code: `getJournalTextStyle` -> `resolveColour`, fed the premium
+// card (`journalLook.colours.panel.card[0]`), already lightens a saved text colour in Dark to
+// 4.5:1 and leaves Light exactly as saved. Drawn here through the real list and the real card.
+// ---------------------------------------------------------------------------
+
+describe('ForYouList: a saved memory text colour on Home\'s premium card (110 T015; FR-020, US6)', () => {
+  const { LookService } = require('../../../services/LookService');
+  const { contrastRatio } = require('../../../theme/journalLook');
+  const NAVY = '#1F2A44'; // the person's saved text colour (test data)
+  const WORDS = 'A navy note by the harbour';
+  const savedLook = Object.freeze({
+    journalType: null, backgroundId: null, font: null, textSize: null, textColour: NAVY,
+  });
+  const flatStyle = (st) => (Array.isArray(st) ? st.reduce((a, x) => ({ ...a, ...flatStyle(x) }), {}) : (st || {}));
+  let defaultLook;
+
+  beforeEach(() => {
+    mockRealCard = true;
+    defaultLook = LookService.getCachedLookSync.getMockImplementation();
+    LookService.getCachedLookSync.mockImplementation(() => savedLook);
+  });
+  afterEach(() => {
+    LookService.getCachedLookSync.mockImplementation(defaultLook);
+  });
+
+  async function drawIn(look, entry) {
+    const props = {
+      timeline: timelineWith({ entries: [entry] }),
+      events: [],
+      eventsFailed: false,
+      onRetryEvents: jest.fn(),
+      relationOf,
+      navigation: mockNav,
+      today: TODAY,
+    };
+    await act(async () => {
+      tree = renderer.create(<LookProvider initialLook={look}><ForYouList {...props} /></LookProvider>);
+    });
+    await flush();
+  }
+  const wordsColour = () => {
+    const node = cardFor('s1').findAll((n) => n.type === Text && textOf(n) === WORDS)[0];
+    expect(node).toBeTruthy();
+    return flatStyle(node.props.style).color;
+  };
+  const memory = () => mem('s1', TODAY, { userId: 'me', contentBlocks: [{ type: 'text', content: WORDS }] });
+
+  it('Dark: the navy text is drawn lightened to at least 4.5:1 against the Dark premium card (US6-1)', async () => {
+    const entry = memory();
+    await drawIn('dark', entry);
+    const card = screenStyleColours('dark').panel.card[0];
+    expect(cardFor('s1').props.journalLook.colours.panel.card[0]).toBe(card);
+    // The saved navy itself does not read on the Dark card, so the lift is what is being proven.
+    expect(contrastRatio(NAVY, card)).toBeLessThan(4.5);
+    const drawn = wordsColour();
+    expect(drawn).not.toBe(NAVY);
+    expect(drawn).not.toBe(screenStyleColours('dark').panel.text); // lightened, never replaced
+    expect(contrastRatio(drawn, card)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('Light: the same memory draws the saved navy exactly (US6-2)', async () => {
+    await drawIn('white', memory());
+    expect(wordsColour()).toBe(NAVY);
+  });
+
+  it('the saved colour and the memory are unchanged after drawing in Dark (FR-020)', async () => {
+    const entry = memory();
+    const before = JSON.parse(JSON.stringify(entry));
+    await drawIn('dark', entry);
+    expect(wordsColour()).not.toBe(NAVY);
+    expect(entry).toEqual(before);
+    expect(LookService.getCachedLookSync().textColour).toBe(NAVY);
+  });
+});
