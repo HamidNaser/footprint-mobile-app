@@ -941,6 +941,19 @@ describe.each(['white', 'dark'])('New Branch in the screen (%s)', (look) => {
     await act(async () => { dotsOf(rowNamed(root, 'Sarah Naser')).props.onPress(); });
     expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-sarah');
   });
+
+  // 126 T009 (FR-018): the bottom sheet is for Everyone only; Branch keeps 111's inline panel.
+  it('the dots on Branch still draw the inline panel under the person, and no sheet', async () => {
+    const root = await mount(NewFamilyView);
+    await act(async () => { dotsOf(rowNamed(root, 'Sarah Naser')).props.onPress(); });
+    await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+    const row = rowNamed(root, 'Sarah Naser');
+    expect(hosts(row, 'person-actions')).toHaveLength(1);
+    expect(hosts(root, 'person-actions')).toHaveLength(1);
+    expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+    expect(hosts(root, 'everyone-actions-sheet')).toHaveLength(0);
+    expect(root.findAllByType(require('react-native').Modal)).toHaveLength(0);
+  });
 });
 
 // 111 T009 (FR-014, US4-3, US4-4): the "placed by a word" group (people in the family not on the

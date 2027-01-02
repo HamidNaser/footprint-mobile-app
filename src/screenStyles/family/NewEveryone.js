@@ -16,6 +16,10 @@
  * in its own touch area. Someone else's family keeps its cards here (T010 gives it the surface).
  * 126 T006: no count line above the groups; the total ("N people") is reported through `onTotal`
  * for the toolbar's note (FR-003), and null while loading, failed or empty.
+ * 126 T009: the dots open `EveryoneActionsSheet` holding today's actions (`panelFor(key, { sheet: true })`),
+ * own family and someone else's; nothing is drawn inline under an Everyone row (FR-015–FR-017). The
+ * sheet closes through the inline state's `close`, so closing saves nothing, and an action that
+ * finishes closes it as it closes today's panel. Branch keeps its inline panel (FR-018).
  */
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -27,6 +31,7 @@ import { displayName, peopleCount } from '../../components/family/households';
 import { useEveryoneRows } from '../../hooks/useEveryoneRows';
 import { wordText } from '../../components/requests/requestsWording';
 import { NewFamilyState } from './NewFamilyState';
+import EveryoneActionsSheet from './EveryoneActionsSheet';
 import { rowKeyOf, useInlineActions } from './inlineActions';
 
 // Everyone has no households: each person is there once, under this one key.
@@ -106,14 +111,25 @@ function useRowParts(model) {
   const { panel } = useFrameColours();
   const { starFor, selectedId } = model.people;
   const glyphStyle = useMemo(() => ({ fontSize: 17, color: panel.text }), [panel.text]);
-  // T021: the dots open the person's actions under the row (one at a time across the screen).
+  // T021: the dots open the person's actions (one at a time across the screen); 126 T009: in the
+  // bottom sheet, not under the row.
   const actions = useInlineActions(model);
   const keyOf = (person) => rowKeyOf(EVERYONE_KEY, person.id);
   const starOf = (person) => (person.isMe || !starFor
     ? null : starFor(person.linkedUserId, person.name, STAR_TARGET, glyphStyle));
   const dotsOf = (person) => (person.isMe ? undefined : actions.dotsFor(keyOf(person), person));
-  const actionsOf = (person) => (person && !person.isMe ? actions.panelFor(keyOf(person)) : null);
-  return { starOf, dotsOf, actionsOf, selectedId };
+  const sheetOf = (person) => (person && !person.isMe ? actions.panelFor(keyOf(person), { sheet: true }) : null);
+  return { starOf, dotsOf, sheetOf, close: actions.close, selectedId };
+}
+
+/** 126 T009: the person's actions in the bottom sheet; drawn only while that person's are open. */
+function RowSheet({ person, parts }) {
+  const sheet = parts.sheetOf(person);
+  return (
+    <EveryoneActionsSheet visible={!!sheet} name={person?.name} uri={person?.avatar ?? null} onClose={parts.close}>
+      {sheet}
+    </EveryoneActionsSheet>
+  );
 }
 
 function OfferLink({ offer, item, onChoose, target }) {
@@ -145,23 +161,25 @@ function OwnRow({ item, count, offer, model, parts, sizes }) {
   const selected = parts.selectedId != null && (item.boxId ?? item.userId) === parts.selectedId;
   const openable = !!person || !!item.userId;
   return (
-    <NewPersonRow
-      name={name}
-      displayName={displayName(name)}
-      uri={item.avatar ?? null}
-      you={isViewer}
-      lines={[relationOf(item), typeof count === 'number' ? `${count} shared with you` : null]}
-      extra={item.note ? <Text testID="new-everyone-note" style={[layout.note, { color: panel.secondary }]}>{item.note}</Text> : null}
-      star={person ? parts.starOf(person) : null}
-      onDots={person ? parts.dotsOf(person) : undefined}
-      selected={selected}
-      chevron={openable}
-      onPress={openable ? () => open(item) : undefined}
-      everyone={sizes}
-    >
-      {offer ? <OfferLink offer={offer} item={item} onChoose={model.extras.onChooseOffer} target={sizes.target} /> : null}
-      {parts.actionsOf(person)}
-    </NewPersonRow>
+    <>
+      <NewPersonRow
+        name={name}
+        displayName={displayName(name)}
+        uri={item.avatar ?? null}
+        you={isViewer}
+        lines={[relationOf(item), typeof count === 'number' ? `${count} shared with you` : null]}
+        extra={item.note ? <Text testID="new-everyone-note" style={[layout.note, { color: panel.secondary }]}>{item.note}</Text> : null}
+        star={person ? parts.starOf(person) : null}
+        onDots={person ? parts.dotsOf(person) : undefined}
+        selected={selected}
+        chevron={openable}
+        onPress={openable ? () => open(item) : undefined}
+        everyone={sizes}
+      >
+        {offer ? <OfferLink offer={offer} item={item} onChoose={model.extras.onChooseOffer} target={sizes.target} /> : null}
+      </NewPersonRow>
+      <RowSheet person={person} parts={parts} />
+    </>
   );
 }
 
@@ -243,9 +261,8 @@ function TheirEveryone({ model }) {
               onDots={parts.dotsOf(person)}
               chevron
               onPress={() => model.people.onMemberPress(person)}
-            >
-              {parts.actionsOf(person)}
-            </NewPersonRow>
+            />
+            <RowSheet person={person} parts={parts} />
           </Card>
         );
       })}

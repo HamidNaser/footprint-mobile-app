@@ -500,6 +500,100 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
     });
   });
 
+  // 126 T009 (FR-015–FR-017): ⋮ on an Everyone row opens the bottom sheet with today's actions.
+  describe('the ⋮ sheet (126 T009)', () => {
+    const { Ionicons } = require('@expo/vector-icons');
+    const { Modal } = require('react-native');
+    const sheetOf = (root) => hosts(root, 'everyone-actions-sheet')[0];
+    const actionRows = (node) => node.findAll((n) => typeof n.type === 'string' && /^person-actions-row-[a-zA-Z]+$/.test(n.props.testID || ''));
+    const openSheet = async (root, name) => {
+      await act(async () => { comp(rowNamed(root, name), 'new-person-dots').props.onPress(); });
+      await flush();
+    };
+    const inSheet = (root, id) => sheetOf(root).findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function'
+      && typeof n.type !== 'string')[0];
+
+    beforeEach(() => {
+      findFamilyLink.mockImplementation(async (userId) => (userId === 'u-sarah' ? { id: 'l-sarah', proposedRelationship: 'Spouse' } : null));
+    });
+
+    it('⋮ on Sarah opens the sheet with her name and an icon by each action, and does not open the Journal', async () => {
+      const root = await mount();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+      await openSheet(root, 'Sarah K.');
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(1);
+      const sheet = sheetOf(root);
+      expect(texts(sheet)).toContain('Sarah K. Naser');
+      const rows = actionRows(sheet);
+      expect(rows.map((r) => r.props.testID.replace('person-actions-row-', ''))).toEqual(['viewProfile', 'showFamily', 'changeWord', 'removeFamily', 'block']);
+      const icons = {
+        viewProfile: 'person-circle-outline', showFamily: 'people-outline', changeWord: 'pricetag-outline', removeFamily: 'person-remove-outline', block: 'ban-outline',
+      };
+      for (const r of rows) {
+        const kind = r.props.testID.replace('person-actions-row-', '');
+        expect(r.parent.findAllByType(Ionicons).map((i) => i.props.name)).toEqual([icons[kind]]);
+      }
+      expect(inSheet(root, 'person-actions-cancel')).toBeTruthy();
+      // Nothing is drawn inline under the row on Everyone.
+      expect(hosts(rowNamed(root, 'Sarah K.'), 'person-actions')).toHaveLength(0);
+      expect(hosts(root, 'person-actions')).toHaveLength(1);
+      expect(mockNav.navigate).not.toHaveBeenCalled();
+      expect(mockNav.push).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Cancel', (root) => inSheet(root, 'person-actions-cancel').props.onPress()],
+      ['the backdrop', (root) => comp(root, 'everyone-actions-sheet-backdrop').props.onPress()],
+      ['Android Back (onRequestClose)', (root) => root.findAllByType(Modal)[0].props.onRequestClose()],
+    ])('%s closes it with no action handler called', async (_l, close) => {
+      const { block } = require('../../../services/RequestsService');
+      const root = await mount();
+      await openSheet(root, 'Sarah K.');
+      await act(async () => { close(root); });
+      await flush();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+      expect(hosts(root, 'person-actions')).toHaveLength(0);
+      expect(block).not.toHaveBeenCalled();
+      expect(mockNav.navigate).not.toHaveBeenCalled();
+      expect(mockNav.push).not.toHaveBeenCalled();
+      // It opens again from the same dots.
+      await openSheet(root, 'Sarah K.');
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(1);
+    });
+
+    it('Remove inside the sheet shows today\'s two choices there', async () => {
+      const root = await mount();
+      await openSheet(root, 'Sarah K.');
+      await act(async () => { inSheet(root, 'person-actions-row-removeFamily').props.onPress(); });
+      await flush();
+      const sheet = sheetOf(root);
+      expect(hosts(sheet, 'inline-remove')).toHaveLength(1);
+      expect(hosts(sheet, 'inline-remove-wrong')).toHaveLength(1);
+      expect(hosts(sheet, 'inline-remove-ended')).toHaveLength(1);
+      expect(hosts(rowNamed(root, 'Sarah K.'), 'inline-remove')).toHaveLength(0);
+    });
+
+    it('finishing an action closes the sheet as today\'s panel closes (Block, then View profile)', async () => {
+      const { block } = require('../../../services/RequestsService');
+      block.mockResolvedValue(undefined);
+      const root = await mount();
+      await openSheet(root, 'Sarah K.');
+      await act(async () => { inSheet(root, 'person-actions-row-block').props.onPress(); });
+      await flush();
+      expect(hosts(sheetOf(root), 'inline-block')).toHaveLength(1);
+      await act(async () => { inSheet(root, 'inline-block-confirm').props.onPress(); });
+      await flush();
+      expect(block).toHaveBeenCalledWith('u-sarah', 'tok');
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+
+      await openSheet(root, 'Sarah K.');
+      await act(async () => { inSheet(root, 'person-actions-row-viewProfile').props.onPress(); });
+      await flush();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+      expect(mockNav.navigate.mock.calls.length + mockNav.push.mock.calls.length).toBe(1);
+    });
+  });
+
   describe('states', () => {
     it('loading', async () => {
       getEveryone.mockReturnValue(new Promise(() => {}));
@@ -588,6 +682,22 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(classic).toHaveLength(3);
       expect(classic[0][1]).toHaveProperty('treeOwnerId', 'u-omar');
       expect(fresh).toEqual(classic);
+    });
+
+    // 126 T009 (FR-015): someone else's family takes the same sheet, nothing inline.
+    it('⋮ on a person opens the sheet with their name; the backdrop closes it', async () => {
+      const root = await mount({ route });
+      await act(async () => { comp(rowNamed(root, 'Omar'), 'new-person-dots').props.onPress(); });
+      await flush();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(1);
+      const sheet = hosts(root, 'everyone-actions-sheet')[0];
+      expect(texts(sheet)).toContain('Omar Awad');
+      expect(hosts(sheet, 'person-actions')).toHaveLength(1);
+      expect(hosts(rowNamed(root, 'Omar'), 'person-actions')).toHaveLength(0);
+      await act(async () => { comp(root, 'everyone-actions-sheet-backdrop').props.onPress(); });
+      await flush();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+      expect(mockNav.navigate).not.toHaveBeenCalled();
     });
 
     it('loading and the notice are today\'s', async () => {

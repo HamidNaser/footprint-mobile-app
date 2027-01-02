@@ -324,13 +324,19 @@ describe.each(['white', 'dark'])('New Family inline actions (%s)', (look) => {
       expect(anyArea(root)).toHaveLength(0);
     });
 
-    it('in Everyone too, one at a time, dots and Back close', async () => {
+    // 126 T009: rewritten from "in Everyone too, one at a time, dots and Back close", which found the
+    // actions under the row. On Everyone they are in the bottom sheet (FR-015); the rest is unchanged.
+    const sheetTitled = (root, name) => hosts(root, 'everyone-actions-sheet')
+      .filter((s) => s.findAllByType(Text).some((t) => textOf(t) === name));
+    it('in Everyone too, in the sheet, one at a time, dots and Back close', async () => {
       const root = await mount({ view: 'members' });
       await newDots(root, 'Sarah');
-      expect(hosts(under(root, 'Sarah', 0), 'person-actions')).toHaveLength(1);
+      expect(hosts(sheetTitled(root, 'Sarah Naser')[0], 'person-actions')).toHaveLength(1);
+      expect(hosts(under(root, 'Sarah', 0), 'person-actions')).toHaveLength(0);
       await newDots(root, 'Mahmoud');
       expect(openAreas(root)).toHaveLength(1);
-      expect(hosts(under(root, 'Mahmoud', 0), 'person-actions')).toHaveLength(1);
+      expect(hosts(root, 'everyone-actions-sheet')).toHaveLength(1);
+      expect(hosts(sheetTitled(root, 'Mahmoud Awad')[0], 'person-actions')).toHaveLength(1);
       await newDots(root, 'Mahmoud');
       expect(anyArea(root)).toHaveLength(0);
       await newDots(root, 'Sarah');
@@ -381,7 +387,9 @@ describe.each(['white', 'dark'])('New Family inline actions (%s)', (look) => {
       expect(lastModel.menu.menuPerson).toBeNull();
     });
 
-    it("on someone else's family (Everyone): the actions open under the person, one at a time", async () => {
+    // 126 T009: rewritten from "on someone else's family (Everyone): the actions open under the person,
+    // one at a time", which found them under the row with no Modal. They are in the sheet now (FR-015).
+    it("on someone else's family (Everyone): the actions open in the sheet, one at a time", async () => {
       getFamilyOf.mockResolvedValue({
         status: 'ok', ownerUserId: 'u-omar', ownerName: 'Omar Awad', sharedAs: null, members: [],
         branch: { branches: [] }, list: { families: [] }, truncated: false,
@@ -394,12 +402,14 @@ describe.each(['white', 'dark'])('New Family inline actions (%s)', (look) => {
       const root = await mount({ view: 'members', route: { name: 'FamilyOf', key: 'k-of', params: { userId: 'u-omar', firstName: 'Omar' } } });
       expect(dotsIn(rowsNamed(root, 'Hamid')[0])).toBeUndefined();
       await press(dotsIn(rowsNamed(root, 'Omar')[0]));
-      expect(hosts(under(root, 'Omar'), 'person-actions')).toHaveLength(1);
+      expect(hosts(sheetTitled(root, 'Omar Awad')[0], 'person-actions')).toHaveLength(1);
+      expect(hosts(under(root, 'Omar'), 'person-actions')).toHaveLength(0);
       expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-omar');
       await press(dotsIn(rowsNamed(root, 'Zed')[0]));
       expect(openAreas(root)).toHaveLength(1);
-      expect(hosts(under(root, 'Zed'), 'person-actions')).toHaveLength(1);
-      expect(root.findAllByType(Modal)).toHaveLength(0);
+      expect(hosts(sheetTitled(root, 'Zed Awad')[0], 'person-actions')).toHaveLength(1);
+      expect(hosts(under(root, 'Zed'), 'person-actions')).toHaveLength(0);
+      expect(root.findAllByType(Modal)).toHaveLength(1);
       expect(pressBack()).toBe(true);
       await flush();
       expect(anyArea(root)).toHaveLength(0);
