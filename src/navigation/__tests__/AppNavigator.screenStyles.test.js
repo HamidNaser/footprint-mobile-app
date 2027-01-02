@@ -151,9 +151,25 @@ describe('084: navigators hold New screens and their pages', () => {
       expect(tabBar().props.state.routes.map((r) => r.name)).toEqual(['Home', 'Journal', 'Family', 'Friends', 'Places', 'Timeline']);
     });
 
+    // 111 FR-021: Family always shows New, so its first page is the New Family stand-in, never Classic.
+    it('re-tapping the family tab returns to its first page (New, whatever the saved choice)', async () => {
+      const Page = standIn(React, 'Page-family');
+      register('family', { Screen: standIn(React, 'New-family'), Preview: () => null, routes: [{ name: 'NewPageFamily', component: Page }] });
+      await mount();
+      await pressTab('Family');
+      const first = tree.root.findAll(byName('New-family'))[0];
+      await act(async () => { first.props.navigation.navigate('NewPageFamily'); });
+      expect(tree.root.findAllByType(Page)).toHaveLength(1);
+
+      await pressTab('Family');
+      expect(tree.root.findAllByType(Page)).toHaveLength(0);
+      expect(focusedTab()).toBe('Family');
+      expect(tree.root.findAll(byName('New-family')).length).toBeGreaterThan(0);
+      expect(classicShown('FamilyScreen')).toBe(false);
+    });
+
     it.each([
       ['home', 'Home', 'HomeScreen'],
-      ['family', 'Family', 'FamilyScreen'],
       ['friends', 'Friends', 'FriendsScreen'],
     ])('re-tapping the %s tab returns to its first page', async (id, tab, classicName) => {
       const Page = standIn(React, `Page-${id}`);
@@ -381,14 +397,16 @@ describe('084: navigators hold New screens and their pages', () => {
       expect(fabColour('HomeStack')).toBeUndefined();
     });
 
-    it('Classic keeps today\'s add button on every tab but Places', async () => {
+    // 111 FR-021: Family always shows New (which has no add button), so it joins Places as the exception.
+    it('Classic keeps today\'s add button on every tab but Places and Family', async () => {
       await mount();
       const counts = [];
       for (const [tab, inner] of TABS) {
         await goToTab(tab);
-        counts.push([tab, fabCount(inner), inner === 'PlacesScreen' ? undefined : fabColour(inner)]);
+        const noButton = inner === 'PlacesScreen' || inner === 'FamilyStack';
+        counts.push([tab, fabCount(inner), noButton ? undefined : fabColour(inner)]);
       }
-      expect(counts).toEqual([['Home', 1, undefined], ['Journal', 1, undefined], ['Family', 1, undefined],
+      expect(counts).toEqual([['Home', 1, undefined], ['Journal', 1, undefined], ['Family', 0, undefined],
         ['Friends', 1, undefined], ['Places', 0, undefined], ['Timeline', 1, undefined]]);
     });
   });
