@@ -545,13 +545,205 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
     hosts(root, 'new-person-name').forEach((n) => expect(styleOf(n).color).toBe(colours().panel.text));
   });
 
-  it('look="cards" is the default, and the same element switches look without losing the open households', async () => {
+  // 111 T008 (T006 review): was "look="cards" is the default, and the same element switches look
+  // without losing the open households", which never switched; now split and completed.
+  it('look="cards" is the default', async () => {
+    const root = await draw(makeModel());
+    const implicit = hosts(root, 'new-household-frame').map(styleOf);
+    await redraw(model);
+    await act(async () => { tree.update(<NewBranch model={model} look="cards" />); });
+    expect(hosts(root, 'new-household-frame').map(styleOf)).toEqual(implicit);
+    expect(implicit.map((f) => f.borderRadius)).toEqual([12, 12]);
+  });
+
+  it('switching cards → open on the same element keeps the open households and the measures (no remount)', async () => {
     const root = await draw(makeModel());
     await act(async () => { toggles(root)[1].props.onPress(); });
+    await act(async () => { toggles(root)[0].props.onPress(); });
     const before = toggles(root).map((t) => t.props.accessibilityState.expanded);
-    await act(async () => { tree.update(<NewBranch model={model} look="cards" />); });
+    expect(before).toEqual([false, true]);
+    await measure(root);
+    const dotsBefore = hosts(root, 'new-branch-dot').map(styleOf);
+    const linesBefore = hosts(root, 'new-branch-line').map(styleOf);
+    await act(async () => { tree.update(<NewBranch model={model} look="open" />); });
+    // Really switched: no card now.
+    expect(hosts(root, 'new-household-frame').map((f) => styleOf(f).borderWidth)).toEqual([0, 0]);
     expect(toggles(root).map((t) => t.props.accessibilityState.expanded)).toEqual(before);
-    expect(hosts(root, 'new-household-frame').map((f) => styleOf(f).borderRadius)).toEqual([12, 12]);
+    // No onLayout fired again, yet the tree is still placed: the state survived, so nothing remounted.
+    expect(hosts(root, 'new-branch-dot').map(styleOf).map((d) => d.top)).toEqual(dotsBefore.map((d) => d.top));
+    expect(hosts(root, 'new-branch-line').map(styleOf)).toEqual(linesBefore);
+  });
+
+  // 111 T008 (T006 review): measures are kept per household and per child, not per position.
+  it('after the list shifts, each household keeps its own header measure', async () => {
+    const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...OTHERS, linksDown: false }, ME, PARENTS] } } }));
+    await measure(root);
+    // The first household's header is taller.
+    await act(async () => { fire(withId(hosts(root, 'new-household')[0], 'new-household-toggle'), { y: 1, height: 90 }); });
+    // It leaves; the others move up (their rows report new tops, their headers do not change size).
+    await redraw(makeModel({ tree: { branchData: { branches: [ME, PARENTS] } } }));
+    await act(async () => {
+      hosts(root, 'new-household').forEach((h, i) => fire([h], { y: i * ROW_STEP, height: ROW_STEP - 8 }));
+    });
+    hosts(root, 'new-branch-dot').forEach((d) => expect(styleOf(d).top).toBe(HEADER.y + HEADER.height / 2 - 3));
+    expect(styleOf(hosts(root, 'new-branch-line')[0])).toMatchObject({ top: 31, height: ROW_STEP });
+  });
+
+  it('after the children change, each child keeps its own row measure', async () => {
+    const kids = [kid('k0', 'Kid A'), kid('k1', 'Kid B'), kid('k2', 'Kid C')];
+    const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...ME, children: kids, linksDown: false }] } } }));
+    await measure(root);
+    // Kid A's row is taller; then Kid A leaves and the others move up (only their tops are reported).
+    await act(async () => { fire(hosts(hosts(root, 'new-branch-child-item')[0], 'new-branch-child'), { y: 0, height: 100 }); });
+    await redraw(makeModel({ tree: { branchData: { branches: [{ ...ME, children: kids.slice(1), linksDown: false }] } } }));
+    await act(async () => {
+      hosts(root, 'new-branch-child-item').forEach((item, j) => fire([item], { y: j * CHILD_STEP, height: CHILD_STEP }));
+    });
+    expect(hosts(root, 'new-branch-branch').map((b) => styleOf(b).top)).toEqual([CHILD_ROW / 2 - 0.625, CHILD_STEP + CHILD_ROW / 2 - 0.625]);
+    expect(styleOf(hosts(root, 'new-branch-upright')[0]).height).toBe(CHILD_STEP + CHILD_ROW / 2);
+  });
+
+  // 111 T008 (T006 review): the chevron itself sits at the 12 inset on both platforms.
+  it.each(['ios', 'android'])('on %s the chevron glyph sits 12 from the end, in its 44/48 target', async (os) => {
+    const was = Platform.OS;
+    Platform.OS = os;
+    try {
+      const root = await draw(makeModel());
+      const target = os === 'android' ? 48 : 44;
+      const headers = hosts(root, 'new-household-toggle');
+      hosts(root, 'new-household-chevron').forEach((c, i) => {
+        const st = styleOf(c);
+        expect(st.width).toBe(target);
+        const padEnd = styleOf(headers[i]).paddingHorizontal;
+        expect(padEnd + st.marginEnd + (st.width - 20) / 2).toBe(12);
+      });
+    } finally {
+      Platform.OS = was;
+    }
+  });
+
+  // 111 T008 (FR-018, FR-016, US2): design B, the open tree.
+  describe('design B (look="open")', () => {
+    const FAMILY = [{ ...ME, linksDown: true }, PARENTS, OTHERS];
+    const drawB = (over) => draw(makeModel({ tree: { branchData: { branches: FAMILY } }, ...over }));
+    const redrawAs = async (lk) => { await act(async () => { tree.update(<NewBranch model={model} look={lk} />); }); };
+
+    it('no card, border, fill, radius or shadow around any household; the tree is drawn as in A', async () => {
+      const root = await drawB();
+      await redrawAs('open');
+      await measure(root);
+      const frames = hosts(root, 'new-household-frame');
+      expect(frames).toHaveLength(3);
+      frames.forEach((f) => {
+        const st = styleOf(f);
+        expect(st.borderWidth).toBe(0);
+        ['backgroundColor', 'borderColor', 'borderRadius', 'shadowOpacity', 'shadowColor', 'elevation'].forEach((k) => expect(st[k]).toBeUndefined());
+      });
+      expect(hosts(root, 'frame-card')).toHaveLength(0);
+      // Households sit on the page: no gap between them; the separator divides them instead.
+      expect(hosts(root, 'new-household').map((h) => styleOf(h).marginBottom)).toEqual([undefined, undefined, undefined]);
+      expect(hosts(root, 'new-branch-dot')).toHaveLength(3);
+      expect(hosts(root, 'new-branch-line')).toHaveLength(1);
+    });
+
+    it('n − 1 separators for n households: a 1pt neutral hairline at the end of each but the last', async () => {
+      const root = await drawB();
+      await redrawAs('open');
+      const households = hosts(root, 'new-household');
+      expect(hosts(root, 'new-household-separator')).toHaveLength(2);
+      expect(households.map((h) => hosts(h, 'new-household-separator').length)).toEqual([1, 1, 0]);
+      hosts(root, 'new-household-separator').forEach((sep) => {
+        expect(styleOf(sep)).toEqual({ height: 1, marginStart: 12, marginEnd: 12, backgroundColor: colours().panel.line });
+        expect(sep.props.importantForAccessibility).toBe('no-hide-descendants');
+      });
+      // One household: none.
+      act(() => tree.unmount());
+      const lone = await draw(makeModel({ tree: { branchData: { branches: [ME] } } }));
+      await act(async () => { tree.update(<NewBranch model={model} look="open" />); });
+      expect(hosts(lone, 'new-household-separator')).toHaveLength(0);
+    });
+
+    it('the separators never cross the tree gutter: they sit in the frame, after the gutter, inset to the content', async () => {
+      const root = await drawB();
+      await redrawAs('open');
+      hosts(root, 'new-household').forEach((h, i) => {
+        const [gutter] = hosts(h, 'new-branch-gutter');
+        const [frame] = hosts(h, 'new-household-frame');
+        const seps = hosts(h, 'new-household-separator');
+        seps.forEach((sep) => {
+          expect(hosts(gutter, 'new-household-separator')).toHaveLength(0);
+          expect(frame.findAll((n) => n === sep)).toHaveLength(1);
+          // The header's content starts 12 into the frame; the separator starts there too.
+          expect(styleOf(sep).marginStart).toBe(styleOf(hosts(frame, 'new-household-toggle')[0]).paddingHorizontal);
+          ['left', 'right', 'width', 'position'].forEach((k) => expect(styleOf(sep)[k]).toBeUndefined());
+        });
+        expect(styleOf(h).flexDirection).toBe('row');
+        expect(h.children.map((c) => c.props.testID)[0]).toBe('new-branch-gutter');
+        if (i === 2) expect(seps).toHaveLength(0);
+      });
+    });
+
+    it('A has no separators', async () => {
+      const root = await drawB();
+      expect(hosts(root, 'new-household-separator')).toHaveLength(0);
+    });
+
+    it('the insets are as in A: the frame keeps a 1pt clear edge in place of the border, so the header and rows sit where they do in A', async () => {
+      const root = await drawB();
+      const a = hosts(root, 'new-household-frame').map(styleOf)[0];
+      await redrawAs('open');
+      const b = hosts(root, 'new-household-frame').map(styleOf)[0];
+      expect(a.borderWidth + (a.padding ?? 0)).toBe(b.borderWidth + b.padding);
+      expect(b.padding).toBe(1);
+    });
+
+    it('pressing a header in B uses today\'s feedback only: no pressed style, no scale', async () => {
+      const root = await drawB();
+      await redrawAs('open');
+      toggles(root).forEach((t) => {
+        expect(typeof t.props.style).not.toBe('function');
+        expect(StyleSheet.flatten(t.props.style).transform).toBeUndefined();
+        expect(StyleSheet.flatten(t.props.style).backgroundColor).toBeUndefined();
+      });
+    });
+
+    // SC-002 / US2-2: the same family and state in both designs, compared piece by piece.
+    it('A and B draw the same households, people, counts, order, open state, stars, menus and taps', async () => {
+      const snapshot = (root) => ({
+        households: hosts(root, 'new-household-name').map(textOf),
+        counts: hosts(root, 'new-household-count').map(textOf),
+        toggles: toggles(root).map((t) => [t.props.accessibilityLabel, t.props.accessibilityState.expanded]),
+        people: rowsOf(root).map((r) => [hosts(r, 'new-person-name').map(textOf)[0], linesTextOf(r) ?? null,
+          pressOf(r).props.accessibilityLabel, pressOf(r).props.accessibilityState.selected]),
+        stars: hosts(root, 'star-button').map((st) => st.props.accessibilityLabel),
+        menus: rowsOf(root).map((r) => dotsOf(r)?.props.accessibilityLabel ?? null),
+        circles: hosts(root, 'initials-circle').map((c) => styleOf(c).width),
+        children: hosts(root, 'new-branch-children-label').map(textOf),
+        dots: hosts(root, 'new-branch-dot').length,
+        branches: hosts(root, 'new-branch-branch').length,
+      });
+      const tapAll = async (root) => {
+        for (const r of rowsOf(root)) await act(async () => { pressOf(r).props.onPress(); });
+        return [...model.people.onChainCardPress.mock.calls, ...model.people.onMemberPress.mock.calls].map((c) => c[0].id);
+      };
+      // The same state in both: the second household opened by hand, the sister selected.
+      const root = await drawB({ people: { selectedId: 'sis' } });
+      await act(async () => { toggles(root)[2].props.onPress(); });
+      const a = snapshot(root);
+      const aTaps = await tapAll(root);
+      act(() => tree.unmount());
+      const rootB = await drawB({ people: { selectedId: 'sis' } });
+      await redrawAs('open');
+      await act(async () => { toggles(rootB)[2].props.onPress(); });
+      const b = snapshot(rootB);
+      const bTaps = await tapAll(rootB);
+      expect(a.people.length).toBeGreaterThan(5);
+      expect(a.stars.length).toBeGreaterThan(0);
+      expect(b).toEqual(a);
+      expect(bTaps).toEqual(aTaps);
+      // Only the frame differs.
+      expect(hosts(rootB, 'new-household-frame').map((f) => styleOf(f).borderWidth)).toEqual([0, 0, 0]);
+    });
   });
 });
 

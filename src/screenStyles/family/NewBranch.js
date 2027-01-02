@@ -9,8 +9,10 @@
  *   48 (Android) target. No accent ring or fill when open; pressed feedback is today's (none).
  * - Frame A: one surface card per household (radius 12, 1pt neutral border, no shadow, 8 between
  *   cards); header and body share it, with no inner panel. Hairlines (the neutral border colour)
- *   inset 12: under the header, between the adults, before "Children · N". `look='open'` (B) draws
- *   the same card until T008 adds B's frame here.
+ *   inset 12: under the header, between the adults, before "Children · N".
+ * - Frame B (111 T008, FR-018): no card, border or fill; households sit on the page with no gap, a
+ *   1pt neutral hairline inset 12 between them (never across the tree gutter, none after the last).
+ *   Everything else, the tree included, is A's.
  * - Rows: `NewPersonRow branch` (children `small`). Second lines, stars, dots and taps are today's.
  * - Tree (FR-010): a 6 dot in the full accent at each header's centre, in a 16 gutter at the start
  *   of the household; one 1.25 line in the connector (the accent blended over the page, computed in
@@ -88,6 +90,9 @@ const layout = {
   gutter: { width: BRANCH_FRAME.gutter },
   tree: { position: 'absolute', top: 0, bottom: 0, start: 0, width: BRANCH_FRAME.gutter },
   frameA: { flex: 1, borderRadius: BRANCH_FRAME.radius, borderWidth: BRANCH_FRAME.border },
+  // B keeps a clear edge the width of A's border, so the header, rows and tree sit where they do in A.
+  frameB: { flex: 1, borderWidth: 0, padding: BRANCH_FRAME.border },
+  separator: { height: 1, marginStart: BRANCH_FRAME.inset, marginEnd: BRANCH_FRAME.inset },
   header: { flexDirection: 'row', alignItems: 'center' },
   titles: { flex: 1 },
   chevron: { alignItems: 'center', justifyContent: 'center' },
@@ -150,13 +155,25 @@ function Rule() {
 }
 
 /**
- * The household frame (research R3): A draws one surface card, radius 12, a 1pt neutral border, no
- * shadow. `look='open'` (B) draws the same card until T008 gives it its own (page, hairline between
- * households); the header, body and tree around it do not change.
+ * The household frame (research R3), the only part that differs between the designs.
+ * - A (`cards`): one surface card, radius 12, a 1pt neutral border, no shadow.
+ * - B (`open`): no card, border or fill: the household sits on the page. A 1pt neutral hairline
+ *   at its end, inset 12 to the content, separates it from the next (`separator`); none after the
+ *   last. It lies inside the frame, so it never crosses the tree gutter beside it.
+ * Neither adds pressed feedback: the header and rows keep today's.
  */
-// eslint-disable-next-line no-unused-vars -- `look` picks B's frame from T008; until then both draw A.
-export function HouseholdFrame({ look = 'cards', children }) {
-  const { surface, border } = useBranchColours();
+export function HouseholdFrame({ look = 'cards', separator = false, children }) {
+  const { surface, border, hairline } = useBranchColours();
+  if (look === 'open') {
+    return (
+      <View testID="new-household-frame" style={layout.frameB}>
+        {children}
+        {separator ? (
+          <View testID="new-household-separator" {...HIDDEN} style={[layout.separator, { backgroundColor: hairline }]} />
+        ) : null}
+      </View>
+    );
+  }
   return <View testID="new-household-frame" style={[layout.frameA, { backgroundColor: surface, borderColor: border }]}>{children}</View>;
 }
 
@@ -175,8 +192,9 @@ function Children({ list }) {
   const uprightAt = ROW_PAD + sizes.uprightInset;
   const circleAt = listPad + ROW_PAD;
   const branchLength = circleAt - sizes.branchGap - uprightAt;
-  const centreOf = (i) => (items[i] && rows[i] ? items[i].y + rows[i].height / 2 : null);
-  const lastCentre = centreOf(list.length - 1);
+  // Kept per child (its key), not per position, so a child that moves keeps its own measure.
+  const centreOf = (key) => (items[key] && rows[key] ? items[key].y + rows[key].height / 2 : null);
+  const lastCentre = list.length > 0 ? centreOf(list[list.length - 1].key) : null;
   const line = { position: 'absolute', start: uprightAt, backgroundColor: connector };
   return (
     <>
@@ -184,9 +202,9 @@ function Children({ list }) {
         {`Children · ${list.length}`}
       </Text>
       <View testID="new-branch-children" style={{ paddingStart: listPad }}>
-        {list.map(({ key, row, actions }, i) => (
-          <View key={key} testID="new-branch-child-item" onLayout={(e) => setItem(i, { y: e.nativeEvent.layout.y })}>
-            <View testID="new-branch-child" onLayout={(e) => setRow(i, { height: e.nativeEvent.layout.height })}>
+        {list.map(({ key, row, actions }) => (
+          <View key={key} testID="new-branch-child-item" onLayout={(e) => setItem(key, { y: e.nativeEvent.layout.y })}>
+            <View testID="new-branch-child" onLayout={(e) => setRow(key, { height: e.nativeEvent.layout.height })}>
               {row}
             </View>
             {actions ? <View testID="new-branch-child-actions" style={layout.childActions}>{actions}</View> : null}
@@ -197,8 +215,8 @@ function Children({ list }) {
           {lastCentre != null ? (
             <View testID="new-branch-upright" {...HIDDEN} style={{ ...line, width: sizes.line, top: 0, height: lastCentre }} />
           ) : null}
-          {list.map(({ key }, i) => {
-            const centre = centreOf(i);
+          {list.map(({ key }) => {
+            const centre = centreOf(key);
             return (
               <View
                 key={key}
@@ -271,10 +289,11 @@ function HouseholdHeader({ household, open, onToggle, onLayout }) {
         <Text testID="new-household-name" style={[sizes.name, { color: text }]}>{household.name}</Text>
         <Text testID="new-household-count" style={[sizes.count, { color: secondary }]}>{count}</Text>
       </View>
-      {/* The target reaches into the header's end padding, so the chevron itself sits at the 12 inset. */}
+      {/* The target reaches into the header's end padding, so the chevron itself sits at the 12 inset
+          on both platforms (the whole header is the touch area, so the target is only placement). */}
       <View
         testID="new-household-chevron"
-        style={[layout.chevron, { width: sizes.target, height: sizes.target, marginEnd: -Math.min(BRANCH_FRAME.inset, (sizes.target - sizes.chevron) / 2) }]}
+        style={[layout.chevron, { width: sizes.target, height: sizes.target, marginEnd: -(sizes.target - sizes.chevron) / 2 }]}
       >
         <Chevron size={sizes.chevron} color={secondary} />
       </View>
@@ -319,9 +338,18 @@ export default function NewBranch({ model, look = 'cards' }) {
   const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]) && !(branchData?.byWord || []).length;
 
   // A header's centre within its household row (the frame starts at the row's top), once measured.
-  const centreIn = (i) => (headers[i] ? headers[i].y + headers[i].height / 2 : null);
+  // Measures are kept per household (its key), not per position: after the list shifts, a header
+  // that did not change size reports nothing new, and must not inherit another household's measure.
+  const keyOf = (i) => households[i].key ?? i;
+  const centreIn = (i) => {
+    const h = headers[keyOf(i)];
+    return h ? h.y + h.height / 2 : null;
+  };
   // The same, in the list: the household row's measured top plus that.
-  const centreAt = (i) => (rowTops[i] && centreIn(i) != null ? rowTops[i].y + centreIn(i) : null);
+  const centreAt = (i) => {
+    const top = rowTops[keyOf(i)];
+    return top && centreIn(i) != null ? top.y + centreIn(i) : null;
+  };
   const lines = [];
   for (let i = 0; i < households.length - 1; i += 1) {
     const from = centreAt(i);
@@ -348,8 +376,8 @@ export default function NewBranch({ model, look = 'cards' }) {
           <View
             key={household.key ?? i}
             testID="new-household"
-            onLayout={(e) => setRowTop(i, { y: e.nativeEvent.layout.y })}
-            style={[layout.household, i < households.length - 1 ? { marginBottom: BRANCH_FRAME.cardGap } : null]}
+            onLayout={(e) => setRowTop(keyOf(i), { y: e.nativeEvent.layout.y })}
+            style={[layout.household, look !== 'open' && i < households.length - 1 ? { marginBottom: BRANCH_FRAME.cardGap } : null]}
           >
             <View testID="new-branch-gutter" style={layout.gutter} {...HIDDEN}>
               <View
@@ -364,12 +392,12 @@ export default function NewBranch({ model, look = 'cards' }) {
                 ]}
               />
             </View>
-            <HouseholdFrame look={look}>
+            <HouseholdFrame look={look} separator={i < households.length - 1}>
               <HouseholdHeader
                 household={household}
                 open={isOpen(household.key)}
                 onToggle={toggle}
-                onLayout={(e) => setHeader(i, { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height })}
+                onLayout={(e) => setHeader(keyOf(i), { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height })}
               />
               {isOpen(household.key) ? <HouseholdBody household={household} model={model} rowProps={rowProps} /> : null}
             </HouseholdFrame>
