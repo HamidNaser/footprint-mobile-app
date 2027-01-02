@@ -16,7 +16,7 @@
  * The add button itself is the navigator's: `homeSlot.navigator.test.js` checks it.
  */
 import React from 'react';
-import { Text } from 'react-native';
+import { Alert, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 jest.mock('react-native-safe-area-context', () => {
@@ -52,9 +52,7 @@ jest.mock('@react-navigation/native', () => ({
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: 'white', palette: require('../../../theme/palettes').palettes.white }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../../components/Avatar', () => {
   const Avatar = () => null;
   Avatar.displayName = 'AvatarProbe';
@@ -135,7 +133,33 @@ jest.mock('../../../components/suggestions/SuggestionsView', () => {
   return { __esModule: true, default: SuggestionsView };
 });
 
+/**
+ * 110 T005: the "Who can see it?" flow as a probe (its own tests cover the sheet), and the phone's
+ * rows, which the chip's memory (carrying the server's id) is looked up in before the flow opens.
+ */
+jest.mock('../../../components/journal/ChangeAudienceFlow', () => {
+  const Flow = () => null;
+  Flow.displayName = 'ChangeAudienceFlowProbe';
+  return { __esModule: true, default: Flow, ChangeAudienceFlow: Flow };
+});
+const mockGetEntryByLocalId = jest.fn();
+const mockGetEntryByServerId = jest.fn();
+jest.mock('../../../services/DatabaseService', () => ({
+  DatabaseService: {
+    getEntryByLocalId: (...a) => mockGetEntryByLocalId(...a),
+    getEntryByServerId: (...a) => mockGetEntryByServerId(...a),
+  },
+}));
+const mockOpenMemoryToWrite = jest.fn();
+jest.mock('../../../services/openMemoryToWrite', () => ({
+  __esModule: true,
+  openMemoryToWrite: (...a) => mockOpenMemoryToWrite(...a),
+  default: (...a) => mockOpenMemoryToWrite(...a),
+}));
+
 const NewHomeScreen = require('../NewHomeScreen').default;
+const ChangeAudienceFlow = require('../../../components/journal/ChangeAudienceFlow').default;
+const { FilterSheet } = require('../FilterSheet');
 const { ForYouList } = require('../ForYouList');
 const MemoryAnsweredNote = require('../../../components/requests/MemoryAnsweredNote').default;
 const { ToWriteList } = require('../../shared/toWrite/ToWriteList');
@@ -273,6 +297,26 @@ describe('the frame: page, header, tabs (FR-001, FR-002, FR-037, US1-1)', () => 
     const all = texts();
     ['Home', 'Following', 'All', '★ Favorites', 'Nothing here yet today.'].forEach((t) => expect(all).not.toContain(t));
     ['home-faces', 'home-capped-note', 'journal-date-bar', 'story-card'].forEach((id) => expect(byTestID(id)).toHaveLength(0));
+  });
+});
+
+// 110 T013 (FR-018, US4-3): what Home has always lacked or kept stays so after the premium card.
+// Tabs, the To write list (104's ToWriteList), the Filter icon and "no date bar" are also held by the
+// cases above; these add "no ⋯ menu" and "no round + button", on every tab.
+describe('110: no ⋯ menu and no round + button on Home (FR-018)', () => {
+  const roundButtons = () => byTestID('round-icon-button');
+  const labels = () => tree.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && typeof n.type === 'string')
+    .map((n) => n.props.accessibilityLabel);
+
+  it.each([['foryou'], ['suggestions'], ['towrite']])('on %s: the only round button is Filter; no ⋯, + or More', async (tab) => {
+    await mount();
+    if (tab !== 'foryou') await press(`underline-tab-${tab}`);
+    const all = texts();
+    ['⋯', '...', '…', '+', '＋'].forEach((t) => expect(all).not.toContain(t));
+    expect(labels().filter((l) => /^(more|menu|add|new|add memory|write)$/i.test(l))).toEqual([]);
+    const rounds = roundButtons().map((n) => n.props.accessibilityLabel);
+    expect(rounds).toEqual(tab === 'foryou' ? ['Filter'] : []);
+    ['home-add', 'home-plus', 'home-fab', 'home-more', 'home-menu', 'journal-date-bar'].forEach((id) => expect(byTestID(id)).toHaveLength(0));
   });
 });
 
@@ -1001,5 +1045,191 @@ describe('the Suggestions tab (T022: FR-023; US4-1)', () => {
     await press('underline-tab-suggestions');
     expect(view()).toHaveLength(1);
     expect(mockSuggestionsMounts).toHaveLength(2);
+  });
+});
+
+describe('the sharing chip opens "Who can see it?" (110 T005: FR-004, FR-018; US1-3; research R4)', () => {
+  /** An own memory as Home's feed adapts it: `localId` and `serverId` are both the server's id. */
+  const homeMemory = { serverId: 's-1', localId: 's-1', userId: 'me', visibility: 'family', sharedWith: null };
+  /** The phone's own row for it: its own local id, the server's id in its own column. */
+  const row = { localId: 'local-1', serverId: 's-1', userId: 'me', visibility: 'family', sharedWith: null };
+  const update = jest.fn();
+  const refresh = jest.fn();
+  let alertSpy;
+
+  beforeEach(() => {
+    update.mockReset();
+    refresh.mockReset();
+    mockUseHomeTimeline.mockReset().mockReturnValue({ ...timeline, entries: [homeMemory], update, refresh });
+    mockGetEntryByLocalId.mockReset().mockResolvedValue(null);
+    mockGetEntryByServerId.mockReset().mockResolvedValue(row);
+    mockOpenMemoryToWrite.mockReset().mockRejectedValue(new Error('not expected'));
+    alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => alertSpy.mockRestore());
+
+  const flow = () => tree.root.findAllByType(ChangeAudienceFlow);
+  const tapChip = async (entry = homeMemory) => {
+    await act(async () => { list()[0].props.onChangeAudience(entry); });
+  };
+
+  it('mounts the flow once, closed, and hands onChangeAudience to the list', async () => {
+    await mount();
+    expect(flow()).toHaveLength(1);
+    expect(flow()[0].props.visible).toBe(false);
+    expect(typeof list()[0].props.onChangeAudience).toBe('function');
+  });
+
+  it('a chip tap opens the flow with that memory, as the phone holds it (its own local id)', async () => {
+    await mount();
+    await tapChip();
+    expect(mockGetEntryByServerId).toHaveBeenCalledWith('s-1');
+    expect(flow()[0].props.visible).toBe(true);
+    expect(flow()[0].props.entry).toBe(row);
+  });
+
+  it('done: the Journal\'s confirmation, and the memory\'s chip changes in the Home list', async () => {
+    await mount();
+    await tapChip();
+    const changed = { ...row, visibility: 'custom', sharedWith: ['a', 'b', 'c', 'd', 'e'], pendingAudienceKind: null };
+    await act(async () => { await flow()[0].props.onDone({ entry: changed, peopleCount: 5, countUnknown: false }); });
+    expect(flow()[0].props.visible).toBe(false);
+    expect(alertSpy).toHaveBeenCalledWith('Who can see it is changed', 'Who can see this memory is changed.');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith('s-1', {
+      visibility: 'custom', sharedWith: ['a', 'b', 'c', 'd', 'e'], pendingAudienceKind: null,
+    });
+  });
+
+  it('done with the count not yet known: the Journal\'s other confirmation line', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { await flow()[0].props.onDone({ entry: { ...row, visibility: 'friends' }, peopleCount: null, countUnknown: true }); });
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Who can see it is changed', 'It was changed. Who can see it will show once it is confirmed.',
+    );
+    expect(update).toHaveBeenCalledWith('s-1', expect.objectContaining({ visibility: 'friends' }));
+  });
+
+  it('cancel closes the flow and changes nothing', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { flow()[0].props.onClose(); });
+    expect(flow()[0].props.visible).toBe(false);
+    expect(update).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('a failed change says nothing changed, as the Journal does, and changes nothing', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { flow()[0].props.onError('offline'); });
+    expect(flow()[0].props.visible).toBe(false);
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Couldn't change who can see it",
+      'Changing who can see a memory needs a connection. Nothing was changed.',
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('done with the count not yet known also re-reads the list, so the chip does not stay on the old word', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { await flow()[0].props.onDone({ entry: { ...row, visibility: 'custom', sharedWith: [] }, peopleCount: null, countUnknown: true }); });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('done with a known count does not re-read the list', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { await flow()[0].props.onDone({ entry: { ...row, visibility: 'friends' }, peopleCount: 3, countUnknown: false }); });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('done with no memory in the answer re-reads the list instead of patching it', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { await flow()[0].props.onDone({ peopleCount: null, countUnknown: false }); });
+    expect(update).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(alertSpy).toHaveBeenCalledWith('Who can see it is changed', 'Who can see this memory is changed.');
+  });
+
+  it('a memory the phone holds no row for is fetched and stored from its server id, then the flow opens with it', async () => {
+    mockGetEntryByServerId.mockResolvedValue(null);
+    const stored = { ...row, localId: 'local-new' };
+    mockOpenMemoryToWrite.mockReset().mockResolvedValue(stored);
+    await mount();
+    await tapChip();
+    expect(mockOpenMemoryToWrite).toHaveBeenCalledWith('s-1');
+    expect(flow()[0].props.visible).toBe(true);
+    expect(flow()[0].props.entry).toBe(stored);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('a memory that cannot be fetched either: the flow stays closed with the "hasn\'t finished syncing" line', async () => {
+    mockGetEntryByServerId.mockResolvedValue(null);
+    mockOpenMemoryToWrite.mockReset().mockRejectedValue(new Error('offline'));
+    await mount();
+    await tapChip();
+    expect(flow()[0].props.visible).toBe(false);
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Couldn't change who can see it",
+      "This memory hasn't finished syncing to this phone yet, so who can see it can't be changed here. " +
+        'Please try again once it has.',
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a look-up that fails outright: the flow stays closed with the general "nothing was changed" line', async () => {
+    mockGetEntryByServerId.mockRejectedValue(new Error('db closed'));
+    await mount();
+    await tapChip();
+    expect(flow()[0].props.visible).toBe(false);
+    expect(mockOpenMemoryToWrite).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Couldn't change who can see it", 'Could not change who can see this memory. Nothing was changed.',
+    );
+  });
+
+  it('only the latest tap opens the flow: a slower fetch for an earlier tap is dropped', async () => {
+    let finishFirst;
+    mockGetEntryByServerId.mockImplementation((id) => (id === 's-old'
+      ? new Promise((resolve) => { finishFirst = resolve; })
+      : Promise.resolve(row)));
+    await mount();
+    act(() => { list()[0].props.onChangeAudience({ serverId: 's-old', localId: 's-old', userId: 'me' }); });
+    await tapChip();
+    expect(flow()[0].props.entry).toBe(row);
+    await act(async () => { finishFirst({ ...row, localId: 'local-old', serverId: 's-old' }); });
+    expect(flow()[0].props.entry).toBe(row);
+  });
+
+  it('no pop-up other than the agreed sheet: the Filter panel stays closed and nothing else opens (FR-018)', async () => {
+    await mount();
+    await tapChip();
+    expect(tree.root.findByType(FilterSheet).props.visible).toBe(false);
+    expect(flow()).toHaveLength(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+});
+
+// 110 final review fix 2: zIndex orders siblings only, so the Filter button's long-press name
+// (hung below the tabs) was drawn under the memory list on iOS/Android. The tabs' container
+// stacks above the body, and stays below the header (zIndex 10) whose names drop over the tabs.
+describe('the tabs stack above the body so the Filter name is not hidden (110 final review fix 2)', () => {
+  const flatStyle = (style) => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
+  it('the tabs container carries a zIndex above the body and below the header', async () => {
+    await mount();
+    const wrap = byTestID('new-home-tabs')[0];
+    expect(wrap).toBeTruthy();
+    expect(wrap.findAll((n) => n.props.testID === 'underline-tabs' && typeof n.type === 'string')).toHaveLength(1);
+    const z = flatStyle(wrap.props.style).zIndex;
+    expect(z).toBeGreaterThan(0);
+    expect(z).toBeLessThan(10);
   });
 });

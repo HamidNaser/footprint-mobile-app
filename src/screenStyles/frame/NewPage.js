@@ -1,31 +1,19 @@
 /**
  * 084 T011: the tinted page every New screen sits on (contract section 4).
  *
- * Live: the page colour, the top safe area, and the cover colour refreshed whenever the screen
- * gains focus (the signed-in account's own colour). `preview`: the same tint with no safe area and
- * no requests, no focus hook and no refresh (it reads only the local colour cache), so the picker can draw it scaled and inert.
+ * Live: the page colour and the top safe area. `preview`: the same page with no safe area, so the
+ * picker can draw it scaled and inert. The colour is fixed per look (103), with no cover to load.
  */
-import React, { useCallback } from 'react';
+import React from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
 
-import { useAuth } from '../../context/AuthContext';
-import { CoverColourService } from '../../services/CoverColourService';
 import { useFrameColours } from './useFrameColours';
 
 const fill = { flex: 1 };
 
 function LivePage({ children, testID }) {
   const colours = useFrameColours();
-  const { user } = useAuth();
-  const ownerUserId = user?.id ?? null;
-
-  useFocusEffect(
-    useCallback(() => {
-      if (ownerUserId) CoverColourService.refresh(ownerUserId);
-    }, [ownerUserId]),
-  );
 
   return (
     <SafeAreaView style={[fill, { backgroundColor: colours.page }]} edges={['top']} testID={testID}>

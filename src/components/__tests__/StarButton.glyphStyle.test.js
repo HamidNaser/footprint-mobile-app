@@ -39,6 +39,30 @@ describe('StarButton glyphStyle', () => {
   });
 });
 
+describe('StarButton glyphByState (111 T005)', () => {
+  const render = (props) => {
+    let tree;
+    act(() => { tree = renderer.create(<StarButton onPress={() => {}} {...props} />); });
+    return tree;
+  };
+  const byState = { off: { fontSize: 20, color: '#111111' }, on: { fontSize: 20, color: '#222222' } };
+
+  it('uses off when not starred and on when starred', () => {
+    expect(glyphStyleOf(render({ starred: false, glyphByState: byState }))).toMatchObject(byState.off);
+    expect(glyphStyleOf(render({ starred: true, glyphByState: byState }))).toMatchObject(byState.on);
+  });
+
+  it('glyphByState wins over a host glyphStyle', () => {
+    const host = { fontSize: 17, color: '#333333' };
+    expect(glyphStyleOf(render({ starred: false, glyphByState: byState, glyphStyle: host }))).toMatchObject(byState.off);
+    expect(glyphStyleOf(render({ starred: true, glyphByState: byState, glyphStyle: host }))).toMatchObject(byState.on);
+  });
+
+  it('is unchanged when glyphByState is absent', () => {
+    expect(glyphStyleOf(render({ starred: true })).fontSize).toBe(22);
+  });
+});
+
 describe('useConnectionStars starFor', () => {
   it('passes glyphStyle through as the fourth argument', async () => {
     let starFor;

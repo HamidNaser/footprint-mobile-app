@@ -20,7 +20,8 @@ import { parseExifLocalDateTime } from '../services/LocationService';
  * registration payload, so all three routes share one contract rather than drifting.
  */
 export function buildPhotoMetadata(asset = {}, context = {}) {
-  const exif = asset.exif ?? null;
+  const payload = asset.exif ?? null;
+  const exif = payload && flattened(payload);
 
   const fileDate = parseExifLocalDateTime(exif?.DateTimeOriginal ?? exif?.CreateDate ?? null);
 
@@ -32,12 +33,14 @@ export function buildPhotoMetadata(asset = {}, context = {}) {
   const deviceDate =
     parseExifLocalDateTime(context.capturedAt ?? null) ?? deviceClock(asset.creationTime);
 
-  const fileLat = numberOrNull(exif?.GPSLatitude);
-  const fileLng = numberOrNull(exif?.GPSLongitude);
+  const gps = gpsDictionary(payload?.['{GPS}']);
+  const fileLat = gps.lat ?? numberOrNull(exif?.GPSLatitude);
+  const fileLng = gps.lng ?? numberOrNull(exif?.GPSLongitude);
   const hasFileCoordinates = fileLat !== null && fileLng !== null;
 
-  const deviceLat = numberOrNull(context.location?.lat);
-  const deviceLng = numberOrNull(context.location?.lng);
+  // A library asset also carries the place Photos holds for it, for a file that has none.
+  const deviceLat = numberOrNull(context.location?.lat ?? asset.location?.latitude);
+  const deviceLng = numberOrNull(context.location?.lng ?? asset.location?.longitude);
   const hasDeviceCoordinates = deviceLat !== null && deviceLng !== null;
 
   const takenAtLocal = fileDate ?? deviceDate ?? null;
@@ -59,7 +62,7 @@ export function buildPhotoMetadata(asset = {}, context = {}) {
 
     rawLat: hasFileCoordinates ? fileLat : hasDeviceCoordinates ? deviceLat : null,
     rawLng: hasFileCoordinates ? fileLng : hasDeviceCoordinates ? deviceLng : null,
-    altitude: numberOrNull(exif?.GPSAltitude),
+    altitude: gps.altitude ?? numberOrNull(exif?.GPSAltitude),
     latLngSource: hasFileCoordinates ? 'exif_gps' : hasDeviceCoordinates ? 'device_fix' : 'none',
     latLngPlausible: true,
 
@@ -67,7 +70,7 @@ export function buildPhotoMetadata(asset = {}, context = {}) {
     cameraModel: exif?.Model ?? null,
     lens: exif?.LensModel ?? null,
     orientation: exif?.Orientation ?? null,
-    originalFileName: asset.fileName ?? null,
+    originalFileName: asset.fileName ?? asset.filename ?? null,
 
     /*
      * What the image itself is. Metadata *about* the source, never a substitute for it — the
@@ -96,7 +99,29 @@ export function buildPhotoMetadata(asset = {}, context = {}) {
 
     // The whole payload, not only what this understood. The fields above are one reading of
     // the file; this is what a corrected rule gets re-applied to (FR-015).
-    rawMetadata: exif && Object.keys(exif).length > 0 ? exif : null,
+    rawMetadata: payload && Object.keys(payload).length > 0 ? payload : null,
+  };
+}
+
+/**
+ * The picker gives EXIF tags at the top level. The photo library on an iPhone nests them in
+ * "{Exif}", "{TIFF}" and "{ExifAux}" dictionaries. A top-level tag wins over a nested one.
+ */
+function flattened(payload) {
+  return { ...payload['{TIFF}'], ...payload['{ExifAux}'], ...payload['{Exif}'], ...payload };
+}
+
+/** The iPhone's "{GPS}" dictionary: unsigned values, the hemisphere in a separate "Ref" tag. */
+function gpsDictionary(gps) {
+  const signed = (value, negative) => {
+    const number = numberOrNull(value);
+    return number === null || !negative ? number : -Math.abs(number);
+  };
+
+  return {
+    lat: signed(gps?.Latitude, gps?.LatitudeRef === 'S'),
+    lng: signed(gps?.Longitude, gps?.LongitudeRef === 'W'),
+    altitude: signed(gps?.Altitude, gps?.AltitudeRef === 1),
   };
 }
 

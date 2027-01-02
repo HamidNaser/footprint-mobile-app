@@ -3,7 +3,6 @@ import renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
 
 import { ScreenStylesService } from '../../services/ScreenStylesService';
-import { CoverColourService } from '../../services/CoverColourService';
 import { registerNewScreenForTests, resetNewScreensForTests } from '../registry';
 import { useScreenStyle } from '../useScreenStyle';
 import { withScreenStyle } from '../withScreenStyle';
@@ -244,32 +243,8 @@ describe('withScreenStyle (084 T004)', () => {
   });
 });
 
-describe('useScreenStyle waits for the cover colour cache too (084 T007, research R3)', () => {
-  let coverLoaded;
-  let coverResolvers;
-  beforeEach(() => {
-    coverLoaded = true;
-    coverResolvers = [];
-    Object.values(CoverColourService).forEach((fn) => fn.mockClear?.());
-    CoverColourService.isLoaded.mockImplementation(() => coverLoaded);
-    CoverColourService.loadCached.mockImplementation(() => new Promise((resolve) => {
-      coverResolvers.push(() => { coverLoaded = true; resolve(); });
-      if (coverLoaded) coverResolvers.pop()();
-    }));
-    CoverColourService.addListener.mockImplementation(() => () => {});
-  });
-
-  it('is null until BOTH caches are read, even when the choice cache is loaded', async () => {
-    undo = registerNewScreenForTests('home', newEntry);
-    coverLoaded = false;
-    const sink = {};
-    await mount(<Probe id="home" sink={sink} />);
-    expect(sink.value).toBeNull();
-    await act(async () => { coverResolvers.forEach((r) => r()); });
-    expect(sink.value).toBe('new');
-  });
-
-  it('is null while the choice cache is unread even when the colour cache is read', async () => {
+describe('useScreenStyle waits only on the screen-style cache (103 T004, FR-005)', () => {
+  it('is null until the screen-style cache is read, then the style', async () => {
     undo = registerNewScreenForTests('home', newEntry);
     loaded = false;
     const sink = {};
@@ -279,34 +254,70 @@ describe('useScreenStyle waits for the cover colour cache too (084 T007, researc
     expect(sink.value).toBe('new');
   });
 
-  it('draws nothing in the wrapper until both are read, then the New screen', async () => {
+  it('shows the style the moment the choice is loaded, with no cover to wait for', async () => {
     undo = registerNewScreenForTests('home', newEntry);
-    coverLoaded = false;
-    const Wrapped = withScreenStyle('home', Classic);
-    const tree = await mount(<Wrapped navigation={{ tag: 'n' }} route={{ params: { x: 1 } }} />);
-    expect(tree.toJSON()).toBeNull();
-    await act(async () => { coverResolvers.forEach((r) => r()); });
-    expect(has(tree, 'new')).toBe(true);
-    expect(has(tree, 'classic')).toBe(false);
-  });
-
-  it('a failed colour read does not hold the screen back', async () => {
-    undo = registerNewScreenForTests('home', newEntry);
-    coverLoaded = false;
-    CoverColourService.loadCached.mockImplementation(async () => { coverLoaded = true; throw new Error('disk'); });
     const sink = {};
     await mount(<Probe id="home" sink={sink} />);
     await flush();
     expect(sink.value).toBe('new');
   });
 
-  it('touches no colour service when nothing is registered, or for a null id', async () => {
+  it('draws nothing in the wrapper until the choice is read, then the New screen', async () => {
+    undo = registerNewScreenForTests('home', newEntry);
+    loaded = false;
+    const Wrapped = withScreenStyle('home', Classic);
+    const tree = await mount(<Wrapped navigation={{ tag: 'n' }} route={{ params: { x: 1 } }} />);
+    expect(tree.toJSON()).toBeNull();
+    await act(async () => { loadResolvers.forEach((r) => r()); });
+    expect(has(tree, 'new')).toBe(true);
+    expect(has(tree, 'classic')).toBe(false);
+  });
+});
+
+// 111 T003: Family always shows the New screen, whatever the account's saved choice (FR-021).
+describe('useScreenStyle for Family (111 T003)', () => {
+  it("Family with the cache 'classic' -> 'new'", async () => {
+    undo = registerNewScreenForTests('family', newEntry);
+    store.screens.family = 'classic';
     const sink = {};
-    await mount(<Probe id="home" sink={sink} />);
-    undo = registerNewScreenForTests('journal', newEntry);
-    await mount(<Probe id={null} sink={{}} />);
-    await flush();
+    await mount(<Probe id="family" sink={sink} />);
+    expect(sink.value).toBe('new');
+  });
+
+  it("Family with no cache -> 'new' (no flash of Classic, no waiting)", async () => {
+    undo = registerNewScreenForTests('family', newEntry);
+    loaded = false;
+    store.owner = null;
+    const sink = {};
+    await mount(<Probe id="family" sink={sink} />);
+    expect(sink.value).toBe('new');
+  });
+
+  it('Home and the other ids still follow the cache', async () => {
+    const undos = ['home', 'journal', 'friends', 'places'].map((id) => registerNewScreenForTests(id, newEntry));
+    store.screens = { family: 'classic', home: 'new', journal: 'classic', friends: 'new', places: 'classic' };
+    const sinks = {};
+    const Many = () => ['home', 'journal', 'friends', 'places'].map((id) => {
+      sinks[id] = {};
+      return <Probe key={id} id={id} sink={sinks[id]} />;
+    });
+    await mount(<Many />);
+    expect(Object.fromEntries(Object.entries(sinks).map(([k, v]) => [k, v.value])))
+      .toEqual({ home: 'new', journal: 'classic', friends: 'new', places: 'classic' });
+    undos.forEach((u) => u());
+  });
+
+  it('a screen with no New registered stays classic for Family too', async () => {
+    const sink = {};
+    await mount(<Probe id="family" sink={sink} />);
     expect(sink.value).toBe('classic');
-    Object.values(CoverColourService).forEach((fn) => fn.mock && expect(fn).not.toHaveBeenCalled());
+  });
+
+  it('sends no save request', async () => {
+    undo = registerNewScreenForTests('family', newEntry);
+    store.screens.family = 'classic';
+    await mount(<Probe id="family" sink={{}} />);
+    await flush();
+    expect(ScreenStylesService.saveScreenStyle).not.toHaveBeenCalled();
   });
 });

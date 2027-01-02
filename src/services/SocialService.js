@@ -10,6 +10,7 @@
  */
 
 import { API_CONFIG } from '../config/api.config';
+import { timeOfDayFromWire } from '../utils/timeOfDay';
 
 const BASE = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}`;
 
@@ -278,6 +279,10 @@ function adaptBlock(block) {
  */
 export function adaptEntry(entry) {
   const author = entry.author || {};
+  // 110 FR-006: Home's premium card header needs the stored time and, for own custom
+  // memories, who it is shared with. Both are added only when usable, so the header
+  // never invents a time and the chip falls back as the Journal does.
+  const time = timeOfDayFromWire(entry.timeOfDay);
 
   return {
     localId: entry.id,
@@ -322,6 +327,8 @@ export function adaptEntry(entry) {
       name: author.name || null,
       avatarUrl: author.avatar || author.avatarUrl || null,
     },
+    ...(time ? { time } : {}),
+    ...(Array.isArray(entry.sharedWith) ? { sharedWith: entry.sharedWith } : {}),
   };
 }
 

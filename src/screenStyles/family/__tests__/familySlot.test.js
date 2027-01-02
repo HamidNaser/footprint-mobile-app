@@ -105,11 +105,12 @@ describe('which screen the Family tab draws', () => {
     ScreenStylesService.isLoaded.mockImplementation(() => true);
   });
 
-  it.each([['classic'], [undefined], [null], ['fancy']])('choice %p: today\'s screen', async (choice) => {
+  // 111 T003 (FR-021): rewritten on purpose -- Family always draws New, whatever the saved choice.
+  it.each([['classic'], [undefined], [null], ['fancy']])('choice %p: the New view', async (choice) => {
     ScreenStylesService.getCachedScreenStyle.mockImplementation(() => choice);
     await mount();
-    expect(has('family-classic')).toBe(true);
-    expect(has('family-new')).toBe(false);
+    expect(has('family-new')).toBe(true);
+    expect(has('family-classic')).toBe(false);
   });
 
   it('New: the New view', async () => {
@@ -119,11 +120,13 @@ describe('which screen the Family tab draws', () => {
     expect(has('family-classic')).toBe(false);
   });
 
-  it('while the saved choice is still being read: nothing, so neither style flashes', async () => {
+  // 111 T003: rewritten -- Family does not wait for the saved choice; it draws New at once.
+  it('while the saved choice is still being read: the New view at once, no Classic flash', async () => {
     ScreenStylesService.isLoaded.mockImplementation(() => false);
-    ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'new');
+    ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'classic');
     await mount();
-    expect(tree.root.findAllByType(Text)).toHaveLength(0);
+    expect(has('family-new')).toBe(true);
+    expect(has('family-classic')).toBe(false);
   });
 });
 
@@ -131,7 +134,6 @@ describe('which screen the Family tab draws', () => {
 describe('the Family Preview', () => {
   const services = [
     '../../../services/FamilyService',
-    '../../../services/CoverColourService',
     '../../../services/ScreenStylesService',
   ];
   const draw = async (element) => { await act(async () => { tree = renderer.create(element); }); return tree; };
@@ -179,17 +181,15 @@ describe('the Family Preview', () => {
 
   it('makes no service call and no request', async () => {
     const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(() => Promise.reject(new Error('no requests')));
-    const { CoverColourService } = require('../../../services/CoverColourService');
     const mocked = [require('../../../services/FamilyService'), require('../../../services/FamilyOfferService')];
     const fns = (mod) => Object.values(mod).flatMap((v) => (typeof v === 'function' ? [v] : v && typeof v === 'object' ? Object.values(v).filter((f) => jest.isMockFunction(f)) : []));
     const all = mocked.flatMap(fns).filter((f) => jest.isMockFunction(f));
     expect(all.length).toBeGreaterThan(0); // the services really are mocked, so a call would be counted
     all.forEach((f) => f.mockClear());
-    [CoverColourService.refresh, ScreenStylesService.saveScreenStyle, ScreenStylesService.loadCached, ScreenStylesService.fetchPlacesStyle]
+    [ScreenStylesService.saveScreenStyle, ScreenStylesService.loadCached, ScreenStylesService.fetchPlacesStyle]
       .forEach((f) => f.mockClear());
     await draw(<family.Preview width={74} height={104} />);
     expect(all.reduce((n, f) => n + f.mock.calls.length, 0)).toBe(0);
-    expect(CoverColourService.refresh).not.toHaveBeenCalled();
     expect(ScreenStylesService.saveScreenStyle).not.toHaveBeenCalled();
     expect(ScreenStylesService.loadCached).not.toHaveBeenCalled();
     expect(ScreenStylesService.fetchPlacesStyle).not.toHaveBeenCalled();

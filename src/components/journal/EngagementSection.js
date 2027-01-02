@@ -297,7 +297,7 @@ export const EngagementSection = memo(({
   // New row drawn with `likeSummary`. Without it that row uses today's palette greys.
   panelColours,
   // 102 T020 (FR-017, FR-021; US4). Optional `{ text, quiet, onOpenGallery? }`, given only by the
-  // New Journal's premium card: today's collapsed row in the cover's colours (`text` for the
+  // New Journal's premium card: today's collapsed row in the look's colours (`text` for the
   // counts, `quiet` for the icons), named buttons that reach 44, and -- with `onOpenGallery` -- an
   // outlined Gallery icon first on the right, kept for read-only memories too. The expanded part
   // is today's. Without it, the row is drawn exactly as before.
@@ -312,6 +312,9 @@ export const EngagementSection = memo(({
   const footIcon = journalFooter ? journalFooter.quiet : palette.textSecondary;
   const footArrow = journalFooter ? journalFooter.quiet : palette.textFaint;
   const footButton = journalFooter ? styles.newActionButton : styles.actionButton;
+  // 110 final review fix 3: the premium footer's own accent (the card's strong colour) fills the
+  // liked heart and the send button; Home's card has no panel, so `primaryColor` would be iOS blue.
+  const footAccent = journalFooter?.accent || primaryColor;
   // 086 final review (FR-039): the New row's text and icon colour.
   const rowText = panelColours?.text || palette.textSecondary;
   // Internal expansion state if not controlled
@@ -444,7 +447,7 @@ export const EngagementSection = memo(({
     <View style={styles.container}>
       {/* 086 final review (FR-039, FR-044): with `likeSummary`, the New Home row -- heart and
           comment icons first, then "N reactions" at 11, named buttons that reach 44. */}
-      {likeSummary ? (
+      {likeSummary && !journalFooter ? (
         <View style={styles.collapsedView}>
           {!readOnly && (
             <>
@@ -583,6 +586,9 @@ export const EngagementSection = memo(({
               <Text style={styles.actionEmoji}>
                 {getReactionByKey(userReaction)?.emoji || '❤️'}
               </Text>
+            ) : likeSummary?.likedByMe ? (
+              // 110 T003: Home's like summary has no emoji, so a liked memory shows the filled heart.
+              <Ionicons name="heart" size={20} color={footAccent} />
             ) : (
               <Ionicons name="heart-outline" size={20} color={footIcon} />
             )}
@@ -678,7 +684,7 @@ export const EngagementSection = memo(({
                 />
                 {responseText.trim().length > 0 && (
                   <TouchableOpacity
-                    style={[styles.sendButton, { backgroundColor: primaryColor }]}
+                    style={[styles.sendButton, { backgroundColor: footAccent }]}
                     onPress={handleSubmitResponse}
                     {...(onSubmitComment ? { accessibilityRole: 'button', accessibilityLabel: SEND_LABEL, hitSlop: SEND_SLOP } : null)}
                   >

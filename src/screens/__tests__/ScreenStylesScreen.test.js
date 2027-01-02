@@ -293,3 +293,71 @@ describe('ScreenStylesScreen: touch targets (FR-019)', () => {
     expect(navigation.goBack).toHaveBeenCalled();
   });
 });
+
+// ---- 111 T012: Family is "Family tree style", A or B, once New Family is registered (FR-019 to FR-021)
+
+describe('111 T012: the Family section is "Family tree style"', () => {
+  const { registerNewScreenForTests } = require('../../screenStyles/registry');
+  const { FamilyTreeStyleService } = require('../../screenStyles/family/familyTreeStyle');
+  const FakePreview = () => <Text style={{ color: 'black' }}>preview</Text>;
+  const entry = { Screen: () => null, Preview: FakePreview };
+  let undo = [];
+  const register = (...ids) => ids.forEach((id) => undo.push(registerNewScreenForTests(id, entry)));
+  const familyRows = (tree) => tree.root
+    .findAll((n) => typeof n.type === 'string' && /^screen-styles-family-option-/.test(n.props.testID ?? ''))
+    .map((n) => n.props.testID);
+
+  beforeEach(() => { FamilyTreeStyleService.resetForTests(); });
+  afterEach(() => { undo.splice(0).reverse().forEach((u) => u()); });
+
+  it('lists exactly two Family rows, "Elegant family cards" and "Open family tree", with their notes', async () => {
+    register('family');
+    const tree = await render();
+    const texts = allText(tree.root);
+    expect(texts).toContain('Family tree style');
+    // 111-Q1: the page says choices follow you; the Family pick says it stays on this phone.
+    expect(texts).toContain('Kept on this phone');
+    expect(familyRows(tree)).toEqual(['screen-styles-family-option-cards', 'screen-styles-family-option-open']);
+    expect(texts).toEqual(expect.arrayContaining([
+      'Elegant family cards', 'Framed family groups', 'Open family tree', 'Unframed groups with separators',
+    ]));
+  });
+
+  it('offers no Classic or New choice for Family, whatever the account saved', async () => {
+    register('family');
+    mockGetAppearance.mockResolvedValue({ placesStyle: null, familyStyle: 'classic' });
+    const tree = await render();
+    expect(byId(tree, 'screen-styles-family-option-classic')).toBeUndefined();
+    expect(byId(tree, 'screen-styles-family-option-new')).toBeUndefined();
+    expect(byId(tree, 'screen-styles-family-preview-classic')).toBeUndefined();
+    const familyTexts = allText(tree.root).filter((t) => t === 'New' || t === "Today's screen");
+    expect(familyTexts).toEqual([]);
+  });
+
+  it('"Use this style" saves open on the phone, moves "In use", announced as selected', async () => {
+    register('family');
+    const save = jest.spyOn(FamilyTreeStyleService, 'save');
+    const tree = await render();
+    expect(hostById(tree, 'screen-styles-family-in-use-cards')).toBeDefined();
+    expect(hostById(tree, 'screen-styles-family-option-cards').props.accessibilityState).toEqual({ selected: true });
+    await press(byId(tree, 'screen-styles-family-option-open'));
+    await press(byId(tree, 'screen-styles-family-use'));
+    expect(save).toHaveBeenCalledWith('u-owner', 'open');
+    expect(hostById(tree, 'screen-styles-family-in-use-open')).toBeDefined();
+    expect(hostById(tree, 'screen-styles-family-in-use-cards')).toBeUndefined();
+    expect(hostById(tree, 'screen-styles-family-option-open').props.accessibilityState).toEqual({ selected: true });
+    expect(hostById(tree, 'screen-styles-family-option-cards').props.accessibilityState).toEqual({ selected: false });
+    // Places is untouched, and nothing went to the server.
+    expect(mockUpdateScreenStyles).not.toHaveBeenCalled();
+    expect(inUseIds(tree)).toEqual(['classic']);
+    save.mockRestore();
+  });
+
+  it('the Family rows and button are at least 44 points', async () => {
+    register('family');
+    const tree = await render();
+    ['screen-styles-family-option-cards', 'screen-styles-family-option-open', 'screen-styles-family-use'].forEach((id) => {
+      expect(styleOf(hostById(tree, id)).minHeight).toBeGreaterThanOrEqual(44);
+    });
+  });
+});

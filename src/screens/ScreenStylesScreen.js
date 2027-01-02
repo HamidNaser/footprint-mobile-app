@@ -27,6 +27,10 @@
  * then sits in its own section and is off while the pick is in use or while saving; rows,
  * previews and buttons take the restyled look (brief "Screen styles picker"). With nothing
  * registered, everything above is exactly as before (SC-001, research R9).
+ *
+ * 111 T012: the Family section is `FamilyTreeSection` ("Family tree style": Elegant family cards
+ * or Open family tree, kept on the phone) instead of its Classic/New `ScreenSection`; every other
+ * screen's section is unchanged.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -47,6 +51,7 @@ import { usePlacesColours } from '../components/places/placesTheme';
 import OptionRow from '../screenStyles/picker/OptionRow';
 import UseButton from '../screenStyles/picker/UseButton';
 import ScreenSection, { pickerBox, pickerText } from '../screenStyles/picker/ScreenSection';
+import FamilyTreeSection from '../screenStyles/picker/FamilyTreeSection';
 import { usePickerLook } from '../screenStyles/picker/usePickerLook';
 import { NewHeader } from '../screenStyles/frame/NewHeader';
 import { NewPage } from '../screenStyles/frame/NewPage';
@@ -229,7 +234,7 @@ export default function ScreenStylesScreen({ navigation }) {
     useCallback(() => {
       if (!ownerUserId) return;
       ScreenStylesService.fetchPlacesStyle(ownerUserId).catch(() => {});
-      // Once a New exists the page is a NewPage, which refreshes the cover colour on focus.
+      // Once a New exists the page is a NewPage, whose colours are fixed per look.
     }, [ownerUserId]),
   );
 
@@ -284,7 +289,8 @@ export default function ScreenStylesScreen({ navigation }) {
 
   const sections = (ids) => ids
     .filter((id) => getNewScreen(id) != null)
-    .map((id) => <ScreenSection key={id} screen={id} />);
+    // 111 T012: Family is always New (FR-021), so it offers its two tree styles, not Classic/New.
+    .map((id) => (id === 'family' ? <FamilyTreeSection key={id} /> : <ScreenSection key={id} screen={id} />));
 
   if (anyNew) {
     return (

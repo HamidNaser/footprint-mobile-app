@@ -11,10 +11,8 @@ import renderer, { act } from 'react-test-renderer';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 
 let mockLook = 'white';
-let mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('@expo/vector-icons', () => {
   const { Text: T } = require('react-native');
   const Ionicons = ({ name, color }) => <T testID={`icon-${name}`} style={{ color }}>{name}</T>;
@@ -66,8 +64,8 @@ const labelOf = (tree, name) => tree.root.findAll((n) => n.props.testID === `new
 const iconOf = (tree, name) => tree.root.findAll((n) => n.props.testID === `new-tab-bar-icon-${name}`)[0];
 
 describe.each(['white', 'dark'])('NewTabBar (102 T021, %s)', (look) => {
-  beforeEach(() => { mockLook = look; mockCover = '#0066ad'; });
-  const tb = () => screenStyleColours(look, mockCover).tabBar;
+  beforeEach(() => { mockLook = look; });
+  const tb = () => screenStyleColours(look).tabBar;
 
   it('shows the six tabs in the navigator order with compact labels and outlined icons', () => {
     const tree = mount(<NewTabBar {...makeProps()} />);
@@ -102,7 +100,6 @@ describe.each(['white', 'dark'])('NewTabBar (102 T021, %s)', (look) => {
   });
 
   it('follows the cover colour', () => {
-    mockCover = '#c2185b';
     const tree = mount(<NewTabBar {...makeProps({ index: 0 })} />);
     expect(flat(labelOf(tree, 'Home').props.style).color).toBe(screenStyleColours(look, '#c2185b').tabBar.activeLabel);
   });
@@ -114,7 +111,7 @@ describe.each(['white', 'dark'])('NewTabBar (102 T021, %s)', (look) => {
 });
 
 describe('NewTabBar: safe areas, size and the navigator', () => {
-  beforeEach(() => { mockLook = 'white'; mockCover = '#0066ad'; });
+  beforeEach(() => { mockLook = 'white'; });
 
   it('stays clear of the safe areas', () => {
     const tree = mount(<NewTabBar {...makeProps({ insets: { top: 47, right: 12, bottom: 34, left: 10 } })} />);
@@ -152,7 +149,7 @@ describe('NewTabBar: safe areas, size and the navigator', () => {
 });
 
 describe('NewTabBar: presses go where they go today', () => {
-  beforeEach(() => { mockLook = 'white'; mockCover = '#0066ad'; });
+  beforeEach(() => { mockLook = 'white'; });
 
   it.each(NAMES.filter((n) => n !== 'Journal'))('pressing %s sends tabPress and navigates to it', (name) => {
     const props = makeProps({ index: 1 });
@@ -198,7 +195,7 @@ describe('NewTabBar: presses go where they go today', () => {
 });
 
 describe('NewTabBar: accessibility as today', () => {
-  beforeEach(() => { mockLook = 'white'; mockCover = '#0066ad'; });
+  beforeEach(() => { mockLook = 'white'; });
 
   it('uses the default bar roles, labels and selected states', () => {
     const tree = mount(<NewTabBar {...makeProps({ index: 2 })} />);

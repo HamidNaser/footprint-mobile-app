@@ -12,12 +12,10 @@ import { screenStyleColours } from '../../../theme/screenStyleColours';
 import StarButton from '../../../components/StarButton';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 const { FriendCardList } = require('../FriendCardList');
 
@@ -45,7 +43,7 @@ const linesOf = (card) => card.findAll((n) => typeof n.type === 'string' && n.pr
 
 describe.each(['white', 'dark'])('FriendCardList (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const panel = () => screenStyleColours(look, mockCover).panel;
+  const panel = () => screenStyleColours(look).panel;
 
   it('one frame card per friend, in the order given', () => {
     const t = mount(<FriendCardList friends={FRIENDS} />);

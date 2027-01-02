@@ -48,7 +48,7 @@ import { useLook } from '../../theme/LookProvider';
 import { placeholderColour } from '../../theme/placeholderColour';
 import { Gradient } from '../../screenStyles/frame/Gradient';
 
-const CARD_RADIUS = 8; // common.md 6: panel cards
+const CARD_RADIUS = 14; // 110 FR-017 (was 8): the New look's cards, lined up with Home's
 const PILL_RADIUS = 16; // FR-041
 
 /**

@@ -1,15 +1,13 @@
 // 088 T022 (FR-024, SC-005): the colours of the New Family pages (Branch, Add a relative, Invite, Requests)
 // for White and Dark, with two different cover colours, are the frame's own colour function's values
-// (`screenStyleColours(look, cover)`), and Dark never shows a light card or field.
+// (`screenStyleColours(look)`), and Dark never shows a light card or field.
 jest.setTimeout(60000);
 
 let mockLook = 'white';
-let mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
@@ -27,7 +25,6 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }), useFocusEffect: () => {} }));
 jest.mock('../../../services/busyRegistry', () => ({ useBusyWhile: jest.fn() }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
@@ -42,7 +39,8 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
-import NewBranch from '../NewBranch';
+import NewBranch, { useBranchColours } from '../NewBranch';
+import { blendOver, branchConnector } from '../../../theme/branchColours';
 import NewAddRelativeScreen from '../NewAddRelativeScreen';
 import NewInviteScreen from '../../../screens/NewInviteScreen';
 import NewRequestsScreen from '../../../screens/NewRequestsScreen';
@@ -107,13 +105,17 @@ const luminance = (hex) => {
     .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
+// WCAG contrast ratio of two hex colours, computed here (not the app's own helper).
+const ratio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
 // A "light" card or field is one a person reads as white or pale. White is 1.0 and the White look's card (white
 // mixed with 10 to 21% of the accent) is above 0.6, while every Dark card, page, line, selected and pill fill
 // stays low and the strong fill, the brightest, reaches about 0.33 for a yellow cover. 0.35 sits just above that
 // and well below a light card.
 const LIGHT = 0.35;
 
-const COVERS = ['#0066ad', '#c0392b', '#ffff00'];
 
 let trees = [];
 const mount = (element) => {
@@ -124,13 +126,12 @@ const mount = (element) => {
 };
 
 describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
-  describe.each(COVERS)('cover %s', (cover) => {
+  describe('fixed colours', () => {
     let colours;
     let palette;
     beforeEach(() => {
       mockLook = look;
-      mockCover = cover;
-      colours = screenStyleColours(look, cover);
+      colours = screenStyleColours(look);
       palette = palettes[look];
       useAuth.mockReturnValue({ accessToken: 'tok', user: { id: 'me', firstName: 'A', lastName: 'B' } });
       useRequestsLists.mockReturnValue(LISTS);
@@ -150,30 +151,68 @@ describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
       expect(hostStyles(s.requests, 'new-requests-screen')[0].backgroundColor).toBe(colours.page);
     });
 
-    it('household cards, rules, connecting lines, edges and pills (Branch) are the frame values', () => {
+    // 111 T006: rewritten from the 088 case "household cards, rules, connecting lines, edges and pills
+    // (Branch) are the frame values" (open card on the strong edge, a gradient, the fixed connector,
+    // a pill): design A is one plain surface card with the neutral edge, open or closed; the dots are
+    // the full accent and the lines the accent blended over the page; there is no pill.
+    it('household cards, hairlines, dots and tree lines (Branch, design A) are the 103 values', () => {
       const root = mount(<NewBranch model={BRANCH_MODEL} />);
-      const cards = hostStyles(root, 'frame-card');
-      expect(cards.length).toBeGreaterThan(1);
-      // The first household is open (strong edge); the second closed (line).
-      expect(cards[0].borderColor).toBe(colours.panel.strongEdge);
-      expect(cards[1].borderColor).toBe(colours.panel.line);
-      // Each card is a gradient of the frame's card colours (open: the open card colours).
-      const stops = root.findAll((n) => n.props.stopColor).map((n) => n.props.stopColor);
-      expect(stops.length).toBeGreaterThan(0);
-      const allowed = [...colours.panel.card, ...colours.panel.openCard];
-      stops.forEach((c) => expect(allowed).toContain(c));
-      // Rules between rows.
+      const cards = hostStyles(root, 'new-household-frame');
+      expect(cards).toHaveLength(2);
+      // Open and closed alike: the surface, the neutral edge, no shadow, no gradient.
+      cards.forEach((c) => {
+        expect(c.backgroundColor).toBe(colours.panel.solid);
+        expect(c.borderColor).toBe(colours.panel.line);
+        expect(c.shadowOpacity).toBeUndefined();
+      });
+      expect(root.findAll((n) => n.props.stopColor)).toHaveLength(0);
+      // Hairlines between rows.
       const rules = hostStyles(root, 'new-branch-rule');
       expect(rules.length).toBeGreaterThan(0);
       rules.forEach((r) => expect(r.backgroundColor).toBe(colours.panel.line));
-      // Connecting lines and dots.
-      ['new-branch-rail-below', 'new-branch-dot', 'new-branch-upright', 'new-branch-branch'].forEach((id) => {
-        hostStyles(root, id).forEach((s) => expect(s.backgroundColor).toBe(colours.panel.connector));
+      // Dots: the full accent. Lines: the computed connector.
+      const dots = hostStyles(root, 'new-branch-dot');
+      expect(dots).toHaveLength(2);
+      dots.forEach((s) => expect(s.backgroundColor).toBe(colours.panel.accent));
+      const connector = branchConnector(look);
+      ['new-branch-line', 'new-branch-upright', 'new-branch-branch'].forEach((id) => {
+        hostStyles(root, id).forEach((s) => expect(s.backgroundColor).toBe(connector));
       });
-      // The closed household's "N people" pill.
-      const pills = hostStyles(root, 'frame-pill');
-      expect(pills.length).toBeGreaterThan(0);
-      pills.forEach((p) => expect(p.backgroundColor).toBe(colours.panel.mutedPill));
+      expect(hostStyles(root, 'new-branch-branch').length).toBeGreaterThan(0);
+      // No "N people" pill.
+      expect(hostStyles(root, 'frame-pill')).toHaveLength(0);
+    });
+
+    // 111 T006 (FR-010, FR-025, R6, SC-004): the connector is computed, never stored.
+    it('the Branch connector is the accent blended over the page, and reaches 3:1 on the page and the card', () => {
+      const expected = look === 'dark' ? '#8f7359' : '#a9846b';
+      expect(branchConnector(look)).toBe(expected);
+      expect(branchConnector(look)).toBe(blendOver(colours.page, colours.panel.accent, look === 'dark' ? 0.65 : 0.7));
+      // Not one of the stored roles: the old fixed connector is untouched and differs.
+      expect(branchConnector(look)).not.toBe(colours.panel.connector);
+      // Contrast, computed here: the line and the dot against the page and the card.
+      [branchConnector(look), colours.panel.accent].forEach((fg) => {
+        [colours.page, colours.panel.solid].forEach((bg) => {
+          expect(ratio(fg, bg)).toBeGreaterThanOrEqual(3);
+        });
+      });
+      // Text on the card: primary and secondary reach 4.5:1.
+      [colours.panel.text, colours.panel.secondary].forEach((fg) => expect(ratio(fg, colours.panel.solid)).toBeGreaterThanOrEqual(4.5));
+    });
+
+    it('useBranchColours gives the dot, the connector, the hairline, the surface and the text roles', () => {
+      let got;
+      function Probe() { got = useBranchColours(); return null; }
+      mount(<Probe />);
+      expect(got).toEqual({
+        dot: colours.panel.accent,
+        connector: branchConnector(look),
+        hairline: colours.panel.line,
+        surface: colours.panel.solid,
+        border: colours.panel.line,
+        text: colours.panel.text,
+        secondary: colours.panel.secondary,
+      });
     });
 
     it('a selected person row (Branch) is the frame selected fill with the strong edge', () => {
@@ -213,8 +252,10 @@ describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
         const branch = mount(<NewBranch model={BRANCH_MODEL} />);
         const fills = [s.relative, s.invite, s.requests, branch].flatMap(fillsOf)
           .filter((c) => /^#[0-9a-f]{6}$/i.test(c))
-          // Connecting lines and dots are `c` 55% mixed with WHITE on Dark too (common.md 13): thin lines, not a card or field.
-          .filter((c) => c !== colours.panel.connector);
+          // Connecting lines and dots are the fixed connector colour on Dark: thin lines, not a card or field.
+          .filter((c) => c !== colours.panel.connector)
+          // 103 T002: Dark's accent is a light fill by design (the strong buttons), not a card or field.
+          .filter((c) => c.toLowerCase() !== colours.panel.strong.toLowerCase());
         expect(fills.length).toBeGreaterThan(5);
         fills.forEach((c) => expect({ c, light: luminance(c) > LIGHT }).toEqual({ c, light: false }));
         expect(luminance(palette.surface)).toBeLessThanOrEqual(LIGHT);

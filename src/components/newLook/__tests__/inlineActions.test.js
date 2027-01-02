@@ -7,12 +7,10 @@ import { palettes } from '../../../theme/palettes';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 
 let mockLook = 'white';
-const mockCover = '#0066ad';
 
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ accessToken: 'tok' }) }));
 jest.mock('../../../services/busyRegistry', () => ({ useBusyWhile: jest.fn() }));
 jest.mock('../../../services/RequestsService', () => ({
@@ -54,7 +52,7 @@ describe.each(['white', 'dark'])('inline actions (%s)', (look) => {
     withdrawProposal.mockResolvedValue(undefined);
   });
   afterEach(() => { act(() => tree.unmount()); });
-  const panel = () => screenStyleColours(look, mockCover).panel;
+  const panel = () => screenStyleColours(look).panel;
 
   describe('NewInlineRemove', () => {
     it('shows both reasons with today\'s texts, no sheet', async () => {

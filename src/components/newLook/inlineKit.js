@@ -1,9 +1,10 @@
 /**
- * 088 T008: the small drawn pieces the three inline actions share, in the New look (no sheet, no dim):
- * a rule above the area, text, a secondary and a primary button (radius 19, padding 8x18, 12.5px semibold),
- * and an error line. Colours come from the frame and the theme only.
+ * 088 T008: the small drawn pieces the three inline actions share, in the New look: a rule above the area,
+ * text, a secondary and a primary button (radius 19, padding 8x18, 12.5px semibold), and an error line. Under
+ * a row they draw with no sheet and no dim; inside Everyone's bottom sheet (`InlineSheetContext`, 126 T004)
+ * they take the sheet's look. Colours come from the frame and the theme only.
  */
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
@@ -21,6 +22,15 @@ const layout = {
 };
 export const inlineLayout = layout;
 
+// 126 T004: inside the Everyone bottom sheet the follow-up steps take the sheet's look (FR-016).
+// `NewPersonActions sheet` provides it; outside it every piece draws as before.
+export const InlineSheetContext = createContext(false);
+const sheetLayout = {
+  choice: { borderRadius: 12, paddingVertical: 13 },
+  title: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  text: { fontSize: 13, lineHeight: 17 },
+};
+
 /**
  * The inline area. It nests no KeyboardAvoidingView: every host (the Family and Requests scroll
  * views) sets `automaticallyAdjustKeyboardInsets`, which keeps a focused field above the keyboard.
@@ -32,12 +42,15 @@ export function InlineArea({ testID, children }) {
 
 export function InlineTitle({ children, testID }) {
   const { panel } = useFrameColours();
-  return <Text testID={testID} style={[layout.title, { color: panel.text }]}>{children}</Text>;
+  const sheet = useContext(InlineSheetContext);
+  return <Text testID={testID} style={[layout.title, sheet && sheetLayout.title, { color: panel.text }]}>{children}</Text>;
 }
 
 export function InlineText({ children, testID }) {
   const { panel } = useFrameColours();
-  return <Text testID={testID} style={[layout.text, { color: panel.text }]}>{children}</Text>;
+  const { palette } = useLook();
+  const sheet = useContext(InlineSheetContext);
+  return <Text testID={testID} style={[layout.text, sheet && sheetLayout.text, { color: sheet ? palette.textSecondary : panel.text }]}>{children}</Text>;
 }
 
 export function InlineFailed({ children, testID }) {
@@ -67,6 +80,7 @@ export function InlineButton({ label, onPress, primary = false, disabled = false
 
 export function InlineChoice({ testID, onPress, disabled, selected, children, label }) {
   const { panel } = useFrameColours();
+  const sheet = useContext(InlineSheetContext);
   return (
     <Pressable
       testID={testID}
@@ -75,9 +89,23 @@ export function InlineChoice({ testID, onPress, disabled, selected, children, la
       accessibilityState={{ disabled: !!disabled, selected: !!selected }}
       disabled={disabled}
       onPress={onPress}
-      style={[layout.choice, { borderColor: selected ? panel.strongEdge : panel.line, backgroundColor: selected ? panel.selected : panel.card[0] }]}
+      style={[layout.choice, sheet && sheetLayout.choice, { borderColor: selected ? panel.strongEdge : panel.line, backgroundColor: selected ? panel.selected : panel.card[0] }]}
     >
       {children}
     </Pressable>
   );
+}
+
+/** A choice's title and its detail line (the same two lines in every step that draws choices). */
+export function ChoiceTitle({ children }) {
+  const { panel } = useFrameColours();
+  const sheet = useContext(InlineSheetContext);
+  return <Text style={[layout.title, sheet && sheetLayout.title, { color: panel.text }]}>{children}</Text>;
+}
+
+export function ChoiceDetail({ children }) {
+  const { panel } = useFrameColours();
+  const { palette } = useLook();
+  const sheet = useContext(InlineSheetContext);
+  return <Text style={[layout.text, sheet && sheetLayout.text, { color: sheet ? palette.textSecondary : panel.text }]}>{children}</Text>;
 }

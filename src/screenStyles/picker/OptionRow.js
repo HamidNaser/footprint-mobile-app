@@ -15,12 +15,17 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
+import { useFrameColours } from '../frame/useFrameColours';
 
 export default function OptionRow({
-  rowTestID, inUseTestID, label, selected, inUse, onPress, preview, framed,
+  rowTestID, inUseTestID, label, selected, inUse, onPress, preview, framed, note,
 }) {
   const { palette } = useLook();
+  const { panel } = useFrameColours();
   const styles = useStyles();
+  // 111 final review: a row's help line is read aloud after the name; without one, as before.
+  const spoken = note ? `${label}, ${note}` : label;
+  const a11yLabel = inUse ? `${spoken}, in use` : spoken;
   if (framed) {
     return (
       <TouchableOpacity
@@ -36,11 +41,18 @@ export default function OptionRow({
         onPress={onPress}
         accessibilityRole="radio"
         accessibilityState={{ selected }}
-        accessibilityLabel={inUse ? `${label}, in use` : label}
+        accessibilityLabel={a11yLabel}
         activeOpacity={0.7}
       >
         {preview}
-        <Text style={[framedLayout.name, { color: framed.text }]}>{label}</Text>
+        {note ? (
+          <View style={framedLayout.labelColumn}>
+            <Text style={[framedLayout.name, { color: framed.text }]}>{label}</Text>
+            <Text style={[framedLayout.note, { color: panel.secondary }]}>{note}</Text>
+          </View>
+        ) : (
+          <Text style={[framedLayout.name, { color: framed.text }]}>{label}</Text>
+        )}
         {inUse ? (
           <View testID={inUseTestID}>
             <Text style={[framedLayout.inUse, { color: framed.text }]}>{'✓ In use'}</Text>
@@ -56,11 +68,18 @@ export default function OptionRow({
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityState={{ selected }}
-      accessibilityLabel={inUse ? `${label}, in use` : label}
+      accessibilityLabel={a11yLabel}
       activeOpacity={0.7}
     >
       {preview}
-      <Text style={styles.optionName}>{label}</Text>
+      {note ? (
+        <View style={framedLayout.labelColumn}>
+          <Text style={[styles.optionName, framedLayout.plainName]}>{label}</Text>
+          <Text style={[framedLayout.note, framedLayout.plainNote, { color: panel.secondary }]}>{note}</Text>
+        </View>
+      ) : (
+        <Text style={styles.optionName}>{label}</Text>
+      )}
       {inUse ? (
         <View testID={inUseTestID} style={styles.inUse}>
           <Ionicons name="checkmark-circle" size={18} color={palette.primaryText} />
@@ -71,7 +90,7 @@ export default function OptionRow({
   );
 }
 
-// The restyled row's sizes; its colours follow the cover, so they are passed inline (R8).
+// The restyled row's sizes; its colours follow the look, so they are passed inline (R8).
 const framedLayout = {
   option: {
     flexDirection: 'row',
@@ -85,6 +104,11 @@ const framedLayout = {
   },
   name: { flex: 1, fontSize: 13.5, fontWeight: '700' },
   inUse: { fontSize: 12.5, fontWeight: '600' },
+  // 111 T004: the help line under a label.
+  labelColumn: { flex: 1 },
+  plainName: { flex: 0, marginLeft: 0, marginStart: 16 },
+  plainNote: { marginStart: 16 },
+  note: { fontSize: 12, lineHeight: 16, marginTop: 2 },
 };
 
 const useStyles = makeStyles((p) => ({

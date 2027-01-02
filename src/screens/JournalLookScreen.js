@@ -106,6 +106,7 @@ const FONT_OPTIONS = [
   { id: 'monospace', name: 'Monospace' },
   { id: 'handwriting', name: 'Handwriting' },
   { id: 'elegant', name: 'Elegant' },
+  { id: 'bookserif', name: 'Book serif' },
 ];
 
 const TEXT_SIZE_OPTIONS = [

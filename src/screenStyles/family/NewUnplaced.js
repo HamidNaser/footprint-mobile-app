@@ -8,30 +8,33 @@
  * ChangeWordSheet on it), and New draws the change-word area inline under the row that was pressed,
  * with Classic's requests; `onWordClose` closes it as Classic's sheet closes. It is one at a time
  * with the person actions, and closes when its row stops being drawn.
+ *
+ * 111 T009 (FR-014, US4-4): below the tree, with no dot or line, in the chosen design's frame
+ * (`look`: 'cards' A, 'open' B) through `BranchGroup`, with its header (the title and its help
+ * line) and `NewPersonRow branch` rows. The words and handlers are today's.
  */
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { Card } from '../frame/Card';
 import { useFrameColours } from '../frame/useFrameColours';
 import { NewPersonRow } from '../../components/newLook/NewPersonRow';
 import { InlineButton } from '../../components/newLook/inlineKit';
 import { NewInlineChangeWord } from '../../components/newLook/NewInlineChangeWord';
 import { displayName } from '../../components/family/households';
 import { InlineActionsContext } from './inlineActions';
+import { BranchGroup } from './NewBranch';
 
 const TITLE = 'Family, connection not known yet';
 const HINT = 'You know they are family. Place them in the tree when you know how.';
 
 const layout = {
-  card: { paddingVertical: 6, paddingHorizontal: 8, marginBottom: 5 },
-  title: { fontSize: 13, fontWeight: '600' },
-  hint: { fontSize: 11, opacity: 0.75, paddingBottom: 4 },
   place: { flexDirection: 'row', justifyContent: 'flex-end', paddingBottom: 4 },
   missing: { fontSize: 11, opacity: 0.75, textAlign: 'center', paddingVertical: 12 },
 };
 
-export default function NewUnplaced({ people, viewerId, onPlace, onPlaceAccount, linkMissing, wordTarget, onWordClose }) {
+export default function NewUnplaced({
+  people, viewerId, onPlace, onPlaceAccount, linkMissing, wordTarget, onWordClose, look = 'cards', above = true,
+}) {
   const { panel } = useFrameColours();
   const actions = useContext(InlineActionsContext);
   // The account row whose "Place in the tree" was pressed: the change-word area goes under it.
@@ -65,39 +68,42 @@ export default function NewUnplaced({ people, viewerId, onPlace, onPlaceAccount,
   return (
     <>
       {people && people.length > 0 ? (
-        <Card style={layout.card}>
-          <View testID="unplaced-card">
-            <Text accessibilityRole="header" style={[layout.title, { color: panel.text }]}>{TITLE}</Text>
-            <Text style={[layout.hint, { color: panel.text }]}>{HINT}</Text>
-            {people.map((p) => {
-              const account = p.hasAccount === true;
-              const mine = p.addedByHand === true && !!viewerId && p.ownerId === viewerId;
-              return (
-                <NewPersonRow
-                  key={p.id}
-                  name={p.name || ''}
-                  displayName={displayName(p.name || '')}
-                  uri={p.avatar ?? null}
-                  lines={[p.addedByHand === true ? 'Added by hand, no account' : null]}
-                >
-                  {account || mine ? (
-                    <View style={layout.place}>
-                      <InlineButton
-                        testID={`unplaced-place-${p.id}`}
-                        label="Place in the tree"
-                        accessibilityLabel={`Place ${p.name} in the tree`}
-                        onPress={() => place(p, account)}
-                      />
-                    </View>
-                  ) : null}
-                  {placing && placing.id === p.id ? (
-                    <NewInlineChangeWord target={wordTarget} pendingWord={wordTarget.pendingWord} onClose={onWordClose} />
-                  ) : null}
-                </NewPersonRow>
-              );
-            })}
-          </View>
-        </Card>
+        <BranchGroup
+          look={look}
+          above={above}
+          testID="unplaced-card"
+          title={TITLE}
+          titleRole="header"
+          hint={HINT}
+          rows={people.map((p) => {
+            const account = p.hasAccount === true;
+            const mine = p.addedByHand === true && !!viewerId && p.ownerId === viewerId;
+            return (
+              <NewPersonRow
+                key={p.id}
+                branch
+                name={p.name || ''}
+                displayName={displayName(p.name || '')}
+                uri={p.avatar ?? null}
+                lines={[p.addedByHand === true ? 'Added by hand, no account' : null]}
+              >
+                {account || mine ? (
+                  <View style={layout.place}>
+                    <InlineButton
+                      testID={`unplaced-place-${p.id}`}
+                      label="Place in the tree"
+                      accessibilityLabel={`Place ${p.name} in the tree`}
+                      onPress={() => place(p, account)}
+                    />
+                  </View>
+                ) : null}
+                {placing && placing.id === p.id ? (
+                  <NewInlineChangeWord target={wordTarget} pendingWord={wordTarget.pendingWord} onClose={onWordClose} />
+                ) : null}
+              </NewPersonRow>
+            );
+          })}
+        />
       ) : null}
       {linkMissing ? (
         <Text testID="unplaced-link-missing" style={[layout.missing, { color: panel.text }]}>

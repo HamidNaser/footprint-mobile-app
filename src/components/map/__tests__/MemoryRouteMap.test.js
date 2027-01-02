@@ -287,6 +287,41 @@ describe('the map it draws on', () => {
     expect(map(tree).props.scrollEnabled).toBe(false);
   });
 
+  describe('103 T013: which side the + and - buttons sit on', () => {
+    const entry = { contentBlocks: [text('a', { location: BUS })] };
+    const { StyleSheet } = require('react-native');
+    const group = (tree) => {
+      const button = tree.root.findAll((n) => n.props.testID === 'memory-route-map-zoom-in' && typeof n.type !== 'string')[0];
+      let node = button;
+      while (node && !(StyleSheet.flatten(node.props.style) || {}).position) node = node.parent;
+      return StyleSheet.flatten(node.props.style);
+    };
+
+    it('sits at the top-right by default, as today', () => {
+      const tree = render({ entry });
+      expect(group(tree)).toMatchObject({ position: 'absolute', top: 8, right: 8 });
+      expect(group(tree)).not.toHaveProperty('left');
+    });
+
+    it("zoomSide 'right' is the same as the default", () => {
+      const tree = render({ entry, zoomSide: 'right' });
+      expect(group(tree)).toMatchObject({ position: 'absolute', top: 8, right: 8 });
+    });
+
+    it("zoomSide 'left' puts them at the top-left, same size, gap and behaviour", () => {
+      const tree = render({ entry, zoomSide: 'left' });
+      expect(group(tree)).toMatchObject({ position: 'absolute', top: 8, left: 8 });
+      expect(group(tree)).not.toHaveProperty('right');
+      const zoomIn = tree.root.findAllByProps({ testID: 'memory-route-map-zoom-in' })[0];
+      const zoomOut = tree.root.findAllByProps({ testID: 'memory-route-map-zoom-out' })[0];
+      expect(StyleSheet.flatten(zoomIn.props.style)).toMatchObject({ width: 36, height: 36 });
+      expect(StyleSheet.flatten(zoomOut.props.style)).toMatchObject({ width: 36, height: 36, marginTop: 8 });
+      const opening = map(tree).props.region;
+      act(() => zoomIn.props.onPress());
+      expect(map(tree).props.region.latitudeDelta).toBeCloseTo(opening.latitudeDelta / 2);
+    });
+  });
+
   describe('the + and - buttons act from the region on screen', () => {
     const entry = { contentBlocks: [text('a', { location: BUS })] };
     const setup = () => {
@@ -725,7 +760,7 @@ describe('its web sibling', () => {
  * colours the card's number markers wear; a dark map style in Dark. The web sibling is unchanged.
  */
 describe('the premium map (102 T019)', () => {
-  // The New look's kind colours, as `screenStyleColours(look, cover).kinds` gives them.
+  // The New look's kind colours, as `screenStyleColours(look).kinds` gives them.
   const { screenStyleColours } = require('../../../theme/screenStyleColours');
   const { NIGHT_MAP_STYLE } = require('../../../theme/nightMapStyle');
   const { memoryRouteMapSlotHeight } = require('../MemoryRouteMap');
@@ -858,5 +893,49 @@ describe('the premium map (102 T019)', () => {
     expect(pinsOf(tree)).toHaveLength(0);
     expect(textAt(tree, 'memory-route-map-title')).toBe('Where this happened');
     expect(labels(tree)).toEqual(['2', '3']);
+  });
+});
+
+// An imported memory made before each photo kept its own place has a place only as a whole.
+describe('a memory placed only as a whole', () => {
+  const HOME = { lat: 38.9822, lng: -94.6708, name: 'Overland Park' };
+  const entry = {
+    location: HOME,
+    contentBlocks: [photos([photo('a'), photo('b')])],
+  };
+
+  it("draws one pin at the memory's own place, named, with no count of pieces", () => {
+    const tree = render({ entry });
+
+    expect(markers(tree).map((m) => m.props.coordinate)).toEqual([
+      { latitude: HOME.lat, longitude: HOME.lng },
+    ]);
+    expect(textAt(tree, 'memory-route-map-subtitle')).toBe('Overland Park');
+    expect(textAt(tree, 'memory-route-map-without-place')).toBeNull();
+    expect(polylines(tree)).toHaveLength(0);
+    expect(map(tree).props.region.latitude).toBeCloseTo(HOME.lat);
+  });
+
+  it('shows the same heading in a browser', async () => {
+    const tree = await mount(MemoryRouteMapWeb, { entry });
+
+    expect(textAt(tree, 'memory-route-map-subtitle')).toBe('Overland Park');
+    expect(textAt(tree, 'memory-route-map-without-place')).toBeNull();
+  });
+
+  it('draws nothing for a memory with a place and no photograph or video', () => {
+    const tree = render({ entry: { location: HOME, contentBlocks: [text('hello')] } });
+
+    expect(maps(tree)).toHaveLength(0);
+  });
+
+  it("leaves the pieces' own places in charge once any piece has one", () => {
+    const tree = render({
+      entry: { location: HOME, contentBlocks: [photos([photo('a', { location: BUS })])] },
+    });
+
+    expect(markers(tree).map((m) => m.props.coordinate)).toEqual([
+      { latitude: BUS.lat, longitude: BUS.lng },
+    ]);
   });
 });

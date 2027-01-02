@@ -149,9 +149,7 @@ jest.mock('../../../hooks/useJournalRealtime', () => ({
 }));
 
 // 090 T005: the frame's own parts, mounted for real by the wrapper cases.
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 // T026's own hook, mocked as a `jest.fn()` so each case controls what "the backlog" reads.
 // 102 T024: the window width, so a case can draw the narrow (320 wide) phone. Everything else
@@ -636,6 +634,56 @@ describe('102 T008: with newLook.quietSync', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 110 T008 (FR-013, FR-015): the photo button in the accent, with its name on a long press
+// ---------------------------------------------------------------------------
+
+describe('110 T008: the photo button', () => {
+  const nameLabels = (node) => node.findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string');
+
+  it.each([[false, 'Photos'], [true, 'Add or share photos']])(
+    'draws its icons in the accent (panel.strong), quietSync=%s',
+    async (quietSync) => {
+      const { tree } = await render(makeLook(quietSync ? { quietSync: true } : {}));
+      const control = byTestId(tree, 'journal-header-photos');
+      const icons = control.findAllByType(Ionicons);
+      expect(icons.length).toBeGreaterThan(0);
+      icons.forEach((icon) => expect(icon.props.color).toBe(COLOURS.panel.strong));
+    },
+  );
+
+  // 110 T008 fix round 1: the TouchableOpacity fades while held, so the name sits outside it.
+  it.each([false, true])('the name is drawn outside the fading button (quietSync=%s)', async (quietSync) => {
+    const { tree } = await render(makeLook(quietSync ? { quietSync: true } : {}));
+    const button = () => tree.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'journal-header-photos')[0];
+    await act(async () => { button().props.onLongPress(); });
+    expect(nameLabels(tree.root)).toHaveLength(1);
+    expect(nameLabels(button())).toHaveLength(0);
+    const cloud = byTestId(tree, 'fake-header-cloud');
+    expect(nameLabels(cloud)).toHaveLength(1);
+    await act(async () => { button().props.onPressOut(); });
+  });
+
+  it.each([[false, 'Photos'], [true, 'Add or share photos']])(
+    'a long press shows its name until released; a tap still opens the sheet (quietSync=%s)',
+    async (quietSync, name) => {
+      const { tree, navigation } = await render(makeLook(quietSync ? { quietSync: true } : {}));
+      expect(nameLabels(tree.root)).toHaveLength(0);
+      await act(async () => { byTestId(tree, 'journal-header-photos').props.onLongPress(); });
+      const shown = nameLabels(tree.root);
+      expect(shown).toHaveLength(1);
+      expect(textsAnywhere(shown[0])).toEqual([name]);
+      await act(async () => { byTestId(tree, 'journal-header-photos').props.onPressOut(); });
+      expect(nameLabels(tree.root)).toHaveLength(0);
+      expect(byTestId(tree, 'journal-header-photos').props.accessibilityLabel).toBe(name);
+      await tap(tree, 'journal-header-photos');
+      expect(byTestId(tree, 'photos-sheet')).toBeDefined();
+      await tap(tree, 'photos-sheet-import');
+      expect(navigation.navigate).toHaveBeenCalledWith('Import');
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
 // 102 T009: quiet banner, no quick bar, no background picture (newLook flags)
 // ---------------------------------------------------------------------------
 
@@ -834,13 +882,13 @@ describe('entry cards', () => {
   });
 });
 
-// 102 T012 (FR-019): on Dark, with two cover colours, the cards get the Dark New colours and
+// 102 T012 (FR-019): on Dark, fixed per look, the cards get the Dark New colours and
 // draw the Dark panel card, with the memory date reading on it.
-describe('102 T012: entry cards on Dark, with two cover colours', () => {
+describe('102 T012: entry cards on Dark', () => {
   const { scan, unreadable, whiteLeft, renderLook, unmountAll } = require('../../../theme/testing/lookKit');
 
-  async function renderDark(cover) {
-    const colours = screenStyleColours('dark', cover);
+  async function renderDark() {
+    const colours = screenStyleColours('dark');
     const navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
     let tree;
     await act(async () => {
@@ -855,9 +903,9 @@ describe('102 T012: entry cards on Dark, with two cover colours', () => {
     return { tree, colours };
   }
 
-  it.each(['#0066ad', '#c2185b'])('cover %s', async (cover) => {
+  it('draws the Dark card', async () => {
     mockDayEntries = [{ ...photoOnly('p-1'), syncStatus: 'synced' }];
-    const { tree, colours } = await renderDark(cover);
+    const { tree, colours } = await renderDark();
     const card = tree.root.findAllByType(JournalEntryCard)[0];
     expect(card.props.journalLook).toEqual({ colours, kindColours: colours.kinds });
     // The card is a stand-in in this file, so the real one is drawn with the props the screen
@@ -883,11 +931,12 @@ const feedList = (tree) =>
   )[0];
 
 describe('entry cards: the side inset', () => {
-  it('is 10 on each side with newLook', async () => {
+  // 103 T006 (FR-012): the feed's side margin is 12 (was 10).
+  it('is 12 on each side with newLook', async () => {
     mockDayEntries = [photoOnly('p-1')];
     const { tree } = await render(makeLook());
     const style = StyleSheet.flatten(feedList(tree).props.contentContainerStyle);
-    expect(style.paddingHorizontal).toBe(10);
+    expect(style.paddingHorizontal).toBe(12);
     expect(style.paddingTop).toBe(8);
   });
 
@@ -1124,6 +1173,13 @@ describe('with newLook: what selects Today (FR-003)', () => {
     expect(look.onTabChange).not.toHaveBeenCalled();
   });
 
+  it('103 T011: Classic feed has no onScroll and no throttle', async () => {
+    const { tree } = await render(undefined);
+    const list = tree.root.findAllByType(require('react-native').FlatList)[0];
+    expect(list.props.onScroll).toBeUndefined();
+    expect(list.props.scrollEventThrottle).toBeUndefined();
+  });
+
   it('Classic is untouched: the banner only refreshes and no tab is told anything', async () => {
     mockRealtime.hasNewEntries = true;
     mockRealtime.newEntryCount = 1;
@@ -1158,6 +1214,60 @@ describe('NewJournalScreen', () => {
     mounted.push(tree);
     return { tree, navigation };
   }
+
+  it('103 T011: newLook.onScroll feeds the + button, newLook.onFocus brings it back', async () => {
+    const fab = require('../fabScroll');
+    fab.resetFab();
+    const { tree } = await renderNew();
+    const look = tree.root.findByType(JournalScreen).props.newLook;
+    expect(typeof look.onScroll).toBe('function');
+    expect(typeof look.onFocus).toBe('function');
+    const ev = (y) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    look.onScroll(ev(300));
+    expect(fab.getFabVisible()).toBe(false);
+    look.onFocus();
+    expect(fab.getFabVisible()).toBe(true);
+    // Back at the offset the list kept (300): scrolling up shows, it does not read as a big move down.
+    look.onScroll(ev(280));
+    expect(fab.getFabVisible()).toBe(true);
+    look.onScroll(ev(400));
+    expect(fab.getFabVisible()).toBe(false);
+  });
+
+  it('103 final review: changing tab shows the + button again, and My Journal keeps its offset', async () => {
+    const fab = require('../fabScroll');
+    fab.resetFab();
+    const { tree } = await renderNew();
+    const look = () => tree.root.findByType(JournalScreen).props.newLook;
+    const ev = (y) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    await act(async () => { look().onScroll(ev(300)); });
+    expect(fab.getFabVisible()).toBe(false);
+    await act(async () => { look().onTabChange('untold'); });
+    expect(look().tab).toBe('untold');
+    expect(fab.getFabVisible()).toBe(true);
+    await act(async () => { look().onTabChange('today'); });
+    expect(look().tab).toBe('today');
+    expect(fab.getFabVisible()).toBe(true);
+    // Measured from the kept 300: a small scroll up stays shown, a big one down hides.
+    await act(async () => { look().onScroll(ev(280)); });
+    expect(fab.getFabVisible()).toBe(true);
+    await act(async () => { look().onScroll(ev(400)); });
+    expect(fab.getFabVisible()).toBe(false);
+  });
+
+  it('103 T011: the feed gets onScroll with a 16 ms throttle, and coming back to the screen resets the + button', async () => {
+    const fab = require('../fabScroll');
+    const { tree } = await renderNew();
+    const list = tree.root.findAllByType(require('react-native').FlatList)[0];
+    expect(typeof list.props.onScroll).toBe('function');
+    expect(list.props.scrollEventThrottle).toBe(16);
+    await act(async () => {
+      list.props.onScroll({ nativeEvent: { contentOffset: { y: 300 }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+    });
+    expect(fab.getFabVisible()).toBe(false);
+    await act(async () => { require('@react-navigation/native').__focus(); });
+    expect(fab.getFabVisible()).toBe(true);
+  });
 
   it('draws JournalScreen with a newLook of the frame parts', async () => {
     const { tree } = await renderNew();

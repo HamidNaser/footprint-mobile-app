@@ -422,3 +422,30 @@ describe('048 T026: adaptEntry carries readOnly', () => {
     expect(adapted.readOnly).toBe(want);
   });
 });
+
+describe('110 T002: adaptEntry keeps sharedWith and time', () => {
+  it('keeps an array sharedWith', () => {
+    expect(entryWith([], { sharedWith: ['u2', 'u3'] }).sharedWith).toEqual(['u2', 'u3']);
+  });
+
+  it.each([['u2'], [{ 0: 'u2' }], [null], [undefined]])('ignores a non-array sharedWith (%p)', (given) => {
+    const adapted = entryWith([], { sharedWith: given });
+    expect('sharedWith' in adapted).toBe(false);
+  });
+
+  it('reads timeOfDay "16:10" as time {hour: 16, minute: 10}', () => {
+    expect(entryWith([], { timeOfDay: '16:10' }).time).toEqual({ hour: 16, minute: 10 });
+  });
+
+  it.each([[undefined], [null], ['4pm'], [1610]])('has no time key for timeOfDay %p', (given) => {
+    const adapted = entryWith([], given === undefined ? {} : { timeOfDay: given });
+    expect('time' in adapted).toBe(false);
+  });
+
+  it('leaves every existing field unchanged', () => {
+    const plain = entryWith([]);
+    const extended = entryWith([], { sharedWith: ['u2'], timeOfDay: '09:05' });
+    const { sharedWith, time, ...rest } = extended;
+    expect(rest).toEqual(plain);
+  });
+});

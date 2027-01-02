@@ -35,9 +35,9 @@
 
 import React, { memo, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Platform, TouchableOpacity } from 'react-native';
-import MapView, { Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import NumberedPin, { pinColour } from './NumberedPin';
-import { toNumberedPieces } from '../../utils/memoryPieces';
+import { toNumberedPieces, wholeMemoryPlace } from '../../utils/memoryPieces';
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
 import { NIGHT_MAP_STYLE } from '../../theme/nightMapStyle';
@@ -153,8 +153,10 @@ const pieceCount = (count) => `${count} ${count === 1 ? 'piece' : 'pieces'}`;
  *   pin and its piece's marker match. A kind it lacks takes today's pin colour.
  * @param {boolean} [props.dark] 102 T019: the app is in Dark -- iOS draws its dark map, Android's
  *   Google map takes the night style.
+ * @param {'right'|'left'} [props.zoomSide] 103 T013 (FR-015): which top corner the + and - buttons
+ *   sit in. `'right'` (default) is today's; New screens pass `'left'`. Size and behaviour never change.
  */
-function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColours, dark }) {
+function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColours, dark, zoomSide = 'right' }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { groups, withoutPlaceCount } = useMemo(
@@ -168,7 +170,9 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
   //
   // The opening region is memoised on its VALUES, not on `groups` (a new array whenever the entry
   // object is refetched): a refetch with the same places must not reset a viewer's zoom.
-  const fitted = groups.length === 0 ? null : regionFor(groups);
+  const whole = useMemo(() => wholeMemoryPlace(entry), [entry]);
+  const places = whole ? [whole] : groups;
+  const fitted = places.length === 0 ? null : regionFor(places);
   const openingKey = fitted
     ? `${fitted.latitude}|${fitted.longitude}|${fitted.latitudeDelta}|${fitted.longitudeDelta}`
     : null;
@@ -205,7 +209,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
     setViewRegion(next);
   };
 
-  if (groups.length === 0) return null;
+  if (places.length === 0) return null;
 
   // 102 T019 (research R9): the dark map. iOS draws its own; Android's Google map is given the
   // night style as data. Only with `dark`; otherwise the map's own style, as today.
@@ -227,7 +231,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
       )}
       {!premium && (
         <Text testID="memory-route-map-subtitle" style={styles.subtitle}>
-          {pieceCount(placedCount)}
+          {whole ? whole.name || 'Place of this memory' : pieceCount(placedCount)}
         </Text>
       )}
 
@@ -258,6 +262,9 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
             />
           )}
 
+          {/* One plain pin: no piece is at this place, so it carries no number. */}
+          {whole && <Marker coordinate={{ latitude: whole.lat, longitude: whole.lng }} />}
+
           {groups.map((group) => (
             <NumberedPin
               key={group.key}
@@ -273,7 +280,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
           ))}
         </MapView>
 
-        <View style={styles.zoomButtons}>
+        <View style={zoomSide === 'left' ? styles.zoomButtonsLeft : styles.zoomButtons}>
           <TouchableOpacity
             testID="memory-route-map-zoom-in"
             accessibilityRole="button"
@@ -297,7 +304,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress, premium, kindColou
         </View>
       </View>
 
-      {withoutPlaceCount > 0 && (
+      {!whole && withoutPlaceCount > 0 && (
         <Text testID="memory-route-map-without-place" style={styles.withoutPlace}>
           {`${pieceCount(withoutPlaceCount)} without a place`}
         </Text>
@@ -339,6 +346,12 @@ const useStyles = makeStyles((p) => ({
     position: 'absolute',
     top: 8,
     right: 8,
+  },
+  // 103 T013: the New screens' side -- the top-left corner instead of the top-right.
+  zoomButtonsLeft: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
   },
   zoomButton: {
     width: 36,

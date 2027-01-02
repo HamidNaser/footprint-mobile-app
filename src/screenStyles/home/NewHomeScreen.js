@@ -74,10 +74,24 @@
  *
  * No date bar, calendar, day swipe, chips, faces row or story card (FR-033). The round add button is the navigator's, hidden on New Home (FR-004).
  *
+ * **Who can see it** (110 T005, FR-004, US1-3; research R4): `ChangeAudienceFlow` is mounted once,
+ * as `JournalScreen` mounts it, and `onChangeAudience` goes through `ForYouList` to every card
+ * (the card shows the chip on the reader's own memories only). Home's memories carry the server's
+ * id as their `localId` (`adaptEntry`), while the flow changes the phone's own row
+ * (`JournalService.changeAudience(entry.localId)`), so the row is looked up first, as
+ * `useOpenMemoryEdit` does: by local id, then by server id. No row: the memory is fetched and
+ * stored as a pull would (`openMemoryToWrite`) and the flow opens with that row; if that fails,
+ * the edit path's "hasn't finished syncing" line. A look-up that throws: the Journal's "nothing
+ * was changed" line (fails closed). Only the latest tap can open the flow. Done: the Journal's
+ * confirmation, and the memory is changed in the Home list through the timeline's `update` (its
+ * visibility, chosen people and pending kind, from the row the server confirmed); with the count
+ * not yet known, or no row in the answer, the list is re-read (`refresh`) too.
+ * Cancel changes nothing; a failure says nothing changed, in the Journal's words.
+ *
  * Colours: `useFrameColours().panel`, inline; every Text sets its colour.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { useAuth } from '../../context/AuthContext';
@@ -87,6 +101,9 @@ import { useWaitingCount } from '../../hooks/useWaitingCount';
 import { useAnsweredMemoryNote } from '../../hooks/useAnsweredMemoryNote';
 import MemoryAnsweredNote from '../../components/requests/MemoryAnsweredNote';
 import SuggestionsView from '../../components/suggestions/SuggestionsView';
+import ChangeAudienceFlow from '../../components/journal/ChangeAudienceFlow';
+import { DatabaseService } from '../../services/DatabaseService';
+import { openMemoryToWrite } from '../../services/openMemoryToWrite';
 import { senderNameOf } from '../../components/requests/invitationShare';
 import { memoryAnswerParams } from '../../utils/memoryAnswerParams';
 import {
@@ -109,6 +126,28 @@ import {
   HOME_FILTER, HOME_NOTHING_FROM_CHOSEN, HOME_PEOPLE_ERROR, HOME_TABS, HOME_TRY_AGAIN,
 } from './wording';
 
+/** `JournalScreen`'s own words for a change that did not happen (071). */
+function audienceErrorBody(code) {
+  if (code === 'offline') return 'Changing who can see a memory needs a connection. Nothing was changed.';
+  if (code === 'sending') return 'This memory is still being sent. Please try again in a moment. Nothing was changed.';
+  return 'Could not change who can see this memory. Nothing was changed.';
+}
+const AUDIENCE_ERROR_TITLE = "Couldn't change who can see it";
+/** The edit path's words (`useOpenMemoryEdit`) for a memory the phone cannot get hold of yet. */
+const AUDIENCE_NOT_SYNCED =
+  "This memory hasn't finished syncing to this phone yet, so who can see it can't be changed here. " +
+  'Please try again once it has.';
+
+/** The phone's own row for a memory Home shows (its `localId` is the server's id), or null. */
+async function localRowOf(entry) {
+  const id = entry?.localId || entry?.serverId;
+  if (!id) return null;
+  const byLocalId = await DatabaseService.getEntryByLocalId(id);
+  if (byLocalId) return byLocalId;
+  const serverId = entry?.serverId || id;
+  return DatabaseService.getEntryByServerId(serverId);
+}
+
 /** Each Filter option as today's chip (FR-016). */
 const OPTION_CHIP = Object.freeze({ everyone: 'all', family: 'family', friends: 'friends', favorites: 'favorites' });
 const NOBODY = Object.freeze([]);
@@ -116,7 +155,9 @@ const NO_NAMES = Object.freeze({});
 const renderFilterIcon = ({ color, size, strokeWidth }) => <FilterIcon color={color} size={size} strokeWidth={strokeWidth} />;
 
 const layout = {
-  tabs: { paddingHorizontal: 10, marginBottom: 4 },
+  // 110 final review fix 2: above the body, so the Filter button's long-press name (hung below the
+  // tabs) is not drawn under the list on native; below the header's 10, whose names drop over it.
+  tabs: { paddingHorizontal: 10, marginBottom: 4, zIndex: 5 },
   body: { flex: 1 },
   hidden: { display: 'none' },
   centred: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60 },
@@ -222,6 +263,75 @@ export default function NewHomeScreen({ navigation }) {
   const { events, status: eventsStatus, retry: retryEvents } = useHomeEvents({ people, chip });
   const timelineIds = authors ?? NOBODY;
   const timeline = useHomeTimeline(timelineIds);
+
+  // -------------------------------------------------------------------------
+  // Who can see it (110 T005, R4): the Journal's flow, mounted once below
+  // -------------------------------------------------------------------------
+
+  const [audience, setAudience] = useState({ visible: false, entry: null, serverId: null });
+  /** The latest chip tap: a slower look-up for an earlier tap never opens the flow. */
+  const audienceTap = useRef(0);
+  const updateTimeline = timeline.update;
+  const refreshTimeline = timeline.refresh;
+
+  const openAudience = useCallback(async (entry) => {
+    audienceTap.current += 1;
+    const tap = audienceTap.current;
+    let row = null;
+    try {
+      row = await localRowOf(entry);
+    } catch (error) {
+      console.warn('[NewHomeScreen] could not find the memory on this phone', error);
+      if (tap === audienceTap.current) Alert.alert(AUDIENCE_ERROR_TITLE, audienceErrorBody('change_failed'));
+      return;
+    }
+    if (!row?.localId && entry?.serverId) {
+      // Not on the phone yet: fetch it and store it as a pull would, then open that row (FR-004).
+      try {
+        row = await openMemoryToWrite(entry.serverId);
+      } catch (error) {
+        console.warn('[NewHomeScreen] could not fetch the memory to change who can see it', error);
+        row = null;
+      }
+    }
+    if (tap !== audienceTap.current) return;
+    if (!row?.localId) {
+      Alert.alert(AUDIENCE_ERROR_TITLE, AUDIENCE_NOT_SYNCED);
+      return;
+    }
+    setAudience({ visible: true, entry: row, serverId: entry?.serverId ?? row.serverId ?? null });
+  }, []);
+
+  const closeAudience = useCallback(() => setAudience((previous) => ({ ...previous, visible: false })), []);
+
+  const audienceDone = useCallback(({ entry: changed, countUnknown } = {}) => {
+    const { serverId } = audience;
+    setAudience((previous) => ({ ...previous, visible: false }));
+    Alert.alert(
+      'Who can see it is changed',
+      countUnknown
+        ? 'It was changed. Who can see it will show once it is confirmed.'
+        : 'Who can see this memory is changed.',
+    );
+    if (changed && serverId) {
+      updateTimeline?.(serverId, {
+        visibility: changed.visibility,
+        sharedWith: changed.sharedWith ?? null,
+        pendingAudienceKind: changed.pendingAudienceKind ?? null,
+      });
+      // The chosen people are not confirmed yet: the patch alone could leave the chip on the old
+      // word, so the list is re-read too and the server's copy settles it.
+      if (countUnknown) refreshTimeline?.();
+    } else {
+      refreshTimeline?.();
+    }
+  }, [audience, updateTimeline, refreshTimeline]);
+
+  const audienceError = useCallback((code) => {
+    setAudience((previous) => ({ ...previous, visible: false }));
+    Alert.alert(AUDIENCE_ERROR_TITLE, audienceErrorBody(code));
+  }, []);
+
   // Whose people the timeline's state belongs to. A new list of ids only turns the timeline to
   // loading in its own effect, after the render that brought them, so on that render it still
   // holds the previous people's answer (ready-empty for nobody, or their list). The key is marked
@@ -309,6 +419,7 @@ export default function NewHomeScreen({ navigation }) {
           relationOf={shown.relationOf}
           navigation={navigation}
           emptyText={anyChosen ? null : homeEmptyLineFor(chip)}
+          onChangeAudience={openAudience}
         />
       </>
     );
@@ -349,7 +460,7 @@ export default function NewHomeScreen({ navigation }) {
   return (
     <NewPage testID="new-home">
       <NewHeader title="Aqrava" />
-      <View style={layout.tabs}>
+      <View testID="new-home-tabs" style={layout.tabs}>
         <UnderlineTabs tabs={tabs} activeId={tab} onChange={selectTab} trailing={trailing} />
       </View>
       <MemoryAnsweredNote item={answeredNote.item} onOpen={openAnsweredMemory} onClose={answeredNote.close} />
@@ -380,6 +491,14 @@ export default function NewHomeScreen({ navigation }) {
         onChoosePeople={openChoosePeople}
         onBack={backToOptions}
         onApplyChosen={applyChosen}
+      />
+      {/* 110 T005: change who can see an own memory, the Journal's sheet */}
+      <ChangeAudienceFlow
+        visible={audience.visible}
+        entry={audience.entry}
+        onClose={closeAudience}
+        onDone={audienceDone}
+        onError={audienceError}
       />
     </NewPage>
   );

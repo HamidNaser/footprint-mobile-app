@@ -255,7 +255,7 @@ export default function SuggestionsView({
 
   if (off) {
     return (
-      <ScrollView contentContainerStyle={styles.content} testID="suggestions-off">
+      <ScrollView contentContainerStyle={[styles.content, nl && styles.contentNew]} testID="suggestions-off">
         {waiting}
         {offContent}
         {invite}
@@ -322,7 +322,7 @@ export default function SuggestionsView({
 
   return (
     <View style={styles.container} testID="suggestions-view">
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, nl && styles.contentNew]} showsVerticalScrollIndicator={false}>
         {waiting}
         {nl && tab === 'main' && <Text style={[styles.intro, styles.introAbove, nl.quiet]}>{SUGGESTIONS_INTRO_TEXT}</Text>}
         <View style={styles.switchRow}>
@@ -395,6 +395,8 @@ const useStyles = makeStyles((p) => ({
   switchLabel: { fontSize: 14, fontWeight: '600', color: p.textLabelSecondary },
   switchLabelSelected: { color: p.onPrimary },
   answerFailed: { fontSize: 13, color: p.dangerStrong, paddingVertical: 4 },
+  // 110 T012 (FR-017): the New look's outer margin is 12.
+  contentNew: { paddingHorizontal: 12 },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, flexGrow: 1 },
   inviteRow: { flexDirection: 'row', gap: 8, marginTop: 20 },
   inviteItem: { flex: 1 },

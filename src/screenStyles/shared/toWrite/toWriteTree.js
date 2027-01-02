@@ -40,12 +40,14 @@
  * Nodes:
  * <pre>
  *   country  { kind: 'country', key, label, countryCode, count, regionCount, countText, newest, children: (region|memory)[] }
- *   region   { kind: 'region', key, label, countryCode, count, countText, seal: picture|null, sealKey, drawing: 'state', newest, children: memory[] }
+ *   region   { kind: 'region', key, label, countryCode, count, countText, flag: picture|null, seal: picture|null, initials, sealKey, drawing: 'state', newest, children: memory[] }
  *   unknown  { kind: 'unknown', key: 'unknown', label: 'Unknown location', count, countText, newest, children: memory[] }
  *   skipped  { kind: 'skipped', key: 'skipped', label: 'Skipped', count, countText, newest, children: memory[] }
  *   memory   { kind: 'memory', key: entryId, entryId, memory, dateText, metaText, thumbnailUrls }
  * </pre>
  */
+
+import { regionInitials } from './regionInitials';
 
 export const UNKNOWN_LOCATION_LABEL = 'Unknown location';
 export const SKIPPED_LABEL = 'Skipped';
@@ -188,19 +190,23 @@ function finishGroup(node, count) {
   return node;
 }
 
-// ---- Seals ----
+// ---- Pictures (seal, flag) ----
 
-/** Seal lookup by `{countryCode}/{region}`, lower-case (S2). */
-function indexSeals(pictures) {
-  const seals = new Map();
+/**
+ * Picture lookup by role, then `{countryCode}/{region}`, lower-case (S2). Only state pictures of
+ * the roles `seal` and `flag` with an image are kept; other roles are ignored. The first picture
+ * for a role and key wins, so a flag and a seal for one key are both kept.
+ */
+function indexPictures(pictures) {
+  const byRole = { seal: new Map(), flag: new Map() };
   for (const pic of Array.isArray(pictures) ? pictures : []) {
-    if (pic && pic.kind === 'state' && pic.role === 'seal' && typeof pic.key === 'string'
-      && (pic.thumbnailUrl || pic.imageUrl)) {
+    if (pic && pic.kind === 'state' && typeof pic.key === 'string' && (pic.thumbnailUrl || pic.imageUrl)) {
+      const roleMap = Object.prototype.hasOwnProperty.call(byRole, pic.role) ? byRole[pic.role] : null;
       const key = pic.key.toLowerCase();
-      if (!seals.has(key)) seals.set(key, pic);
+      if (roleMap && !roleMap.has(key)) roleMap.set(key, pic);
     }
   }
-  return (sealKey) => (sealKey ? seals.get(sealKey) || null : null);
+  return (role, key) => (key ? byRole[role].get(key) || null : null);
 }
 
 // ---- The tree ----
@@ -212,7 +218,7 @@ function indexSeals(pictures) {
  */
 export function buildToWriteTree(backlog, { today } = {}) {
   const data = backlog || {};
-  const sealFor = indexSeals(data.pictures);
+  const pictureFor = indexPictures(data.pictures);
   const memoryNode = (raw) => {
     const memory = normalizeBacklogMemory(raw);
     return {
@@ -267,7 +273,9 @@ export function buildToWriteTree(backlog, { today } = {}) {
           key: `${country.key}/region:${memory.region}`,
           label: memory.region,
           countryCode: country.countryCode,
-          seal: sealFor(sealKey),
+          flag: pictureFor('flag', sealKey),
+          seal: pictureFor('seal', sealKey),
+          initials: regionInitials(country.countryCode, memory.region),
           sealKey,
           drawing: 'state',
           children: [],

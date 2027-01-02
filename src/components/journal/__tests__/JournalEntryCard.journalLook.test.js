@@ -54,6 +54,7 @@ import { SHARE_LINES } from '../shareLabels';
 import { ShareState } from '../../../database/schema';
 import { timeOfDayFromWire } from '../../../utils/timeOfDay';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
+import { contrastRatio } from '../../../theme/journalLook';
 import { LookService } from '../../../services/LookService';
 import { renderLook, unmountAll } from '../../../theme/testing/lookKit';
 
@@ -84,7 +85,7 @@ const entryWith = (overrides = {}) => ({
 });
 
 const lookFor = (look = 'white', cover = COVER) => {
-  const colours = screenStyleColours(look, cover);
+  const colours = screenStyleColours(look);
   return { colours, kindColours: colours.kinds };
 };
 
@@ -297,7 +298,8 @@ describe('102 T023: the card surface (replaces the retired 090 frame cases)', ()
     expect(s.borderColor).toBe(look.colours.panel.line);
     expect(s.borderRadius).toBe(14);
     expect(s).toMatchObject(look.colours.shadow);
-    expect(s.marginBottom).toBe(10);
+    // 103 T006 (FR-012): 12 between New Journal cards (was 10).
+    expect(s.marginBottom).toBe(12);
   });
 
   it('draws a solid surface from colours.panel.card, and no gradient', async () => {
@@ -510,6 +512,14 @@ describe('102 T020: the footer', () => {
     }));
   });
 
+  // 110 final review fix 3: the filled heart and the send button take the card's strong colour
+  // (the fixed palette), not primaryColor's iOS-blue fallback on Home.
+  it.each(['white', 'dark'])('the footer carries the card\'s strong colour as its accent (%s)', async (look) => {
+    const { colours } = lookFor(look);
+    await render({}, look);
+    expect(footerProps().journalFooter.accent).toBe(colours.panel.strong);
+  });
+
   it('reactions, comments, read-only and offline are handed to the footer as today', async () => {
     const reactions = { heart: [{ id: 'u2', name: 'Layla' }] };
     await render({ entry: entryWith({ reactions, responsesCount: 3, readOnly: true }) });
@@ -598,6 +608,578 @@ describe('102 T020 follow-ups: the header chip and the 12/24-hour time', () => {
       jest.spyOn(Intl, 'DateTimeFormat').mockImplementation(() => { throw new Error('no Intl'); });
       const tree = await render();
       expect(byId(tree, 'memory-date').props.children).toBe('Mar 14, 2026 · 7:42 PM');
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 103 T006 (FR-012, FR-003; US4-2): the measured spacing and "Read more" in the accent
+// ---------------------------------------------------------------------------
+
+describe('103 T006: the New Journal card\'s spacing', () => {
+  const { MEMORY_ROUTE_MAP_GAP, MEMORY_ROUTE_MAP_HEIGHT } = require('../../map/MemoryRouteMap');
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  const PHOTO = (id, extra = {}) => ({ id, localId: id, thumbnailUrl: `https://cdn/${id}.jpg`, url: `https://cdn/${id}o.jpg`, ...extra });
+  const LONG = 'Lina fed the ducks at the pond for the first time. '.repeat(10);
+
+  it('the header ends 6 above the first piece, with the 12 padding around it', async () => {
+    const tree = await render();
+    const header = tree.root.findAll((n) => typeof n.type === 'string'
+      && flat(n).paddingTop === 12 && flat(n).paddingHorizontal === 12
+      && n.findAll((m) => m.props.testID === 'memory-date').length > 0)[0];
+    expect(header).toBeDefined();
+    expect(flat(header).paddingBottom).toBe(6);
+  });
+
+  it('pieces sit 10 apart with no margins of their own; the pieces keep 12 padding', async () => {
+    const tree = await render({
+      entry: entryWith({
+        contentBlocks: [
+          { type: 'photos', media: [PHOTO('p1'), PHOTO('p2')] },
+          { type: 'text', content: 'By the lake', location: SPOT },
+        ],
+      }),
+      isVisible: false,
+    });
+    const photos = flat(byId(tree, 'memory-piece-block-0'));
+    expect(photos.marginBottom || 0).toBe(0);
+    expect(photos.marginTop || 0).toBe(0);
+    const note = flat(byId(tree, 'memory-piece-1'));
+    expect(note.marginTop).toBe(10);
+    expect(note.marginBottom || 0).toBe(0);
+    expect(flat(byId(tree, 'memory-pieces')).paddingHorizontal).toBe(12);
+  });
+
+  it('the map sits 12 under the last piece and is 180 high', async () => {
+    const tree = await render({
+      entry: entryWith({ contentBlocks: [{ type: 'text', content: 'By the lake', location: SPOT }] }),
+      isVisible: false,
+    });
+    expect(flat(byId(tree, 'memory-piece-1')).marginBottom || 0).toBe(0);
+    expect(flat(byId(tree, 'memory-pieces')).paddingBottom || 0).toBe(0);
+    const placeholder = byId(tree, 'memory-route-map-placeholder');
+    expect(flat(placeholder).marginTop).toBe(MEMORY_ROUTE_MAP_GAP);
+    expect(MEMORY_ROUTE_MAP_GAP).toBe(12);
+    expect(MEMORY_ROUTE_MAP_HEIGHT).toBe(180);
+    let slot = placeholder.parent;
+    while (slot && (typeof slot.type !== 'string' || slot.props.testID === 'memory-route-map-placeholder')) slot = slot.parent;
+    expect(flat(slot).marginTop || 0).toBe(0);
+    expect(flat(slot).paddingTop || 0).toBe(0);
+  });
+
+  it('with no map, 12 is left under the last piece', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: [{ type: 'text', content: 'By the lake' }] }) });
+    expect(flat(byId(tree, 'memory-pieces')).paddingBottom).toBe(12);
+  });
+
+  it.each(['white', 'dark'])('"Read more" is in the accent (%s)', async (look) => {
+    const { colours } = lookFor(look);
+    const tree = await render({ entry: entryWith({ contentBlocks: [{ type: 'text', content: LONG }] }) }, look);
+    const readMore = tree.root.findAllByType(Text).find((t) => t.props.children === 'Read more');
+    expect(readMore).toBeDefined();
+    expect(flat(readMore).color).toBe(colours.panel.strong);
+  });
+
+  describe('Classic and Home\'s New card keep today\'s spacing and link colour', () => {
+    const blocks = [
+      { type: 'photos', media: [PHOTO('p1')] },
+      { type: 'text', content: LONG, location: SPOT },
+    ];
+    it.each([
+      ['Classic', {}],
+      ['Home\'s New card', { newLook: true }],
+    ])('%s', async (_name, props) => {
+      const look = lookFor('white');
+      const tree = await render({ entry: entryWith({ contentBlocks: blocks }), isVisible: false, ...props }, 'white', null);
+      expect(flat(byId(tree, 'memory-piece-block-0')).marginBottom).toBe(12);
+      const note = flat(byId(tree, 'memory-piece-1'));
+      expect(note.marginTop).toBe(8);
+      expect(note.marginBottom).toBe(12);
+      const readMore = tree.root.findAllByType(Text).find((t) => t.props.children === 'Read more');
+      expect(flat(readMore).color).not.toBe(look.colours.panel.strong);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 103 T007 (FR-008; US2-3, US2-4, US2-5; research R4): one badge style, inline numbers
+// ---------------------------------------------------------------------------
+
+describe('103 T007: one badge style and inline numbers', () => {
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  const NOTE = { type: 'text', content: 'Early kite run by the lake', location: SPOT };
+  const VOICE = {
+    type: 'audio',
+    location: SPOT,
+    duration: 18,
+    media: [{ id: 'a1', localId: 'a1', localPath: 'file:///a1.m4a', location: SPOT }],
+  };
+  const PHOTO = {
+    type: 'photos',
+    media: [{ id: 'p1', localId: 'p1', thumbnailUrl: 'https://cdn/p1.jpg', url: 'https://cdn/p1o.jpg', location: OTHER_SPOT }],
+  };
+  const card = (blocks, look = 'white') => render({ entry: entryWith({ contentBlocks: blocks }), isVisible: false }, look);
+  // The nearest host ancestor of a node (skipping the composite wrappers in between).
+  const hostParent = (node) => {
+    let p = node.parent;
+    while (p && typeof p.type !== 'string') p = p.parent;
+    return p;
+  };
+  const hostChildren = (node) => node.children.filter((c) => typeof c !== 'string')
+    .flatMap((c) => (typeof c.type === 'string' ? [c] : hostChildren(c)));
+
+  it.each(['white', 'dark'])('every badge is 22 round, in the content colour, 12 bold, 2 edge (%s)', async (look) => {
+    const { colours } = lookFor(look);
+    const tree = await card([NOTE, PHOTO], look);
+    [['1', colours.kinds.text], ['2', colours.kinds.photo]].forEach(([n, colour]) => {
+      const s = flat(byId(tree, `piece-badge-${n}`));
+      expect(s).toMatchObject({ width: 22, height: 22, borderRadius: 11, borderWidth: 2, backgroundColor: colour });
+      const number = byId(tree, `piece-badge-${n}`).findAllByType(Text)[0];
+      expect(flat(number)).toMatchObject({ fontSize: 12, fontWeight: '700', color: colours.panel.card[0] });
+    });
+  });
+
+  it('final review: the number cannot outgrow the fixed 22 circle at large text sizes', async () => {
+    const tree = await card([NOTE, PHOTO]);
+    ['1', '2'].forEach((n) => {
+      expect(byId(tree, `piece-badge-${n}`).findAllByType(Text)[0].props.maxFontSizeMultiplier).toBe(1.15);
+    });
+  });
+
+  it('a note\'s number is nested first in its text, followed by a non-breaking space', async () => {
+    const tree = await card([NOTE]);
+    const inline = byId(tree, 'memory-inline-badge-1');
+    expect(inline).toBeDefined();
+    expect(inline.findAll((n) => n.props.testID === 'piece-badge-1' && typeof n.type === 'string')).toHaveLength(1);
+    const words = tree.root.findAllByType(Text).find((t) => [].concat(t.props.children).includes(NOTE.content));
+    const children = [].concat(words.props.children).filter((c) => c !== null && c !== false && c !== undefined);
+    // The first child is the inline holder: what it renders is `memory-inline-badge-1`.
+    const firstHost = words.children[0];
+    expect(firstHost.findAll((n) => n.props.testID === 'memory-inline-badge-1' && typeof n.type === 'string')).toHaveLength(1);
+    expect(children[0].props.badge).toEqual(expect.objectContaining({ number: 1 }));
+    expect(typeof children[1]).toBe('string');
+    expect(children[1].startsWith('\u00A0')).toBe(true);
+    expect(children[2]).toBe(NOTE.content);
+    // A fixed size, so the words wrap after it and later lines start at the content edge.
+    expect(flat(byId(tree, 'piece-badge-1'))).toMatchObject({ width: 22, height: 22 });
+  });
+
+  it.each([['a note', NOTE], ['a voice clip', VOICE]])('%s: the inline number is hidden from screen readers, so no digit is read glued to the words', async (_n, block) => {
+    const tree = await card([block]);
+    const holder = byId(tree, 'memory-inline-badge-1');
+    expect(holder.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(holder.props.accessibilityElementsHidden).toBe(true);
+  });
+
+  it('a note\'s number is nudged down on the phone to sit centred on the first line', async () => {
+    const tree = await card([NOTE]);
+    const transform = flat(byId(tree, 'memory-inline-badge-1')).transform || [];
+    const nudge = transform.find((t) => t.translateY !== undefined);
+    expect(nudge.translateY).toBeGreaterThan(0);
+    expect(nudge.translateY).toBeLessThanOrEqual(6);
+  });
+
+  it('a voice clip\'s number is the first thing in its player row, 8 before the microphone', async () => {
+    const tree = await card([VOICE]);
+    const inline = byId(tree, 'memory-inline-badge-1');
+    expect(inline).toBeDefined();
+    const row = hostParent(inline);
+    const kids = hostChildren(row);
+    expect(kids[0]).toBe(inline);
+    expect(flat(inline).marginRight).toBe(8);
+    expect(flat(row).flexDirection).toBe('row');
+    // The microphone, then the player: today's sizes, and the player takes the rest.
+    expect(flat(kids[1])).toMatchObject({ width: 32, height: 32, marginRight: 10 });
+    expect(kids[1].findAll((n) => n.type === 'Icon' && n.props.name === 'mic')).toHaveLength(1);
+    const FreshVoicePlayer = require('../FreshVoicePlayer').default;
+    const player = tree.root.findByType(FreshVoicePlayer);
+    expect(player.props.testID).toBe('memory-voice-player-0-0');
+    expect(StyleSheet.flatten(player.props.style).flex).toBe(1);
+  });
+
+  it('photo numbers stay on the pictures, as today', async () => {
+    const tree = await card([NOTE, PHOTO]);
+    const badge = byId(tree, 'piece-badge-2');
+    expect(flat(badge)).toMatchObject({ position: 'absolute', top: 8, left: 8 });
+    expect(byId(tree, 'memory-inline-badge-2')).toBeUndefined();
+  });
+
+  it('there is no separate number row above a note or a voice clip', async () => {
+    const tree = await card([NOTE, VOICE, PHOTO]);
+    const pieceBadges = tree.root.findAll((n) => /^piece-badge-\d+$/.test(String(n.props.testID)) && typeof n.type === 'string');
+    expect(pieceBadges).toHaveLength(3);
+    // Each note / voice number is inside its inline holder; nothing else draws one.
+    ['1', '2'].forEach((n) => {
+      const slot = byId(tree, `memory-piece-${n}`);
+      expect(hostChildren(slot)[0].props.testID).not.toBe(`piece-badge-${n}`);
+      expect(byId(tree, `memory-inline-badge-${n}`).findAll((m) => m.props.testID === `piece-badge-${n}`).length).toBeGreaterThan(0);
+    });
+  });
+
+  it('Classic keeps the number row above a note and draws no inline number', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: [NOTE] }), isVisible: false }, 'white', null);
+    expect(byId(tree, 'memory-inline-badge-1')).toBeUndefined();
+    const slot = byId(tree, 'memory-piece-1');
+    expect(hostChildren(slot)[0].props.testID).toBe('piece-badge-1');
+  });
+
+  it('Home\'s New card keeps the number row above a note', async () => {
+    const tree = await render({ entry: entryWith({ contentBlocks: [NOTE] }), isVisible: false, newLook: true }, 'white', null);
+    expect(byId(tree, 'memory-inline-badge-1')).toBeUndefined();
+    expect(hostChildren(byId(tree, 'memory-piece-1'))[0].props.testID).toBe('piece-badge-1');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 103 T008 (FR-007, FR-009, FR-010; US2-1, US2-2, US2-6, SC-002; research R3): the connecting line
+// ---------------------------------------------------------------------------
+
+describe('103 T008: the connecting line', () => {
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  const at = (lat) => ({ lat, lng: -0.1401 });
+  const NOTE = (location = at(51.5001)) => ({ type: 'text', content: 'Early kite run by the lake', location });
+  const VOICE = (location = at(51.5003)) => ({
+    type: 'audio', location, duration: 18, media: [{ id: 'a1', localId: 'a1', localPath: 'file:///a1.m4a', location }],
+  });
+  const PHOTOS = (ids, location = at(51.5005)) => ({
+    type: 'photos',
+    media: ids.map((id) => ({ id, localId: id, thumbnailUrl: `https://cdn/${id}.jpg`, url: `https://cdn/${id}o.jpg`, location })),
+  });
+  const VIDEOS = (ids) => ({ type: 'video', media: ids.map((id) => ({ id, localId: id, url: `https://cdn/${id}.mp4` })) });
+  const UNPLACED_NOTE = { type: 'text', content: 'No place for this one' };
+  const card = (blocks, extra = {}, look = 'white', journalLook = lookFor(look)) => render(
+    { entry: entryWith({ contentBlocks: blocks }), isVisible: false, ...extra }, look, journalLook,
+  );
+  const line = (tree) => byId(tree, 'memory-line');
+  const hostsMatching = (tree, re) => tree.root.findAll((n) => re.test(String(n.props.testID)) && typeof n.type === 'string');
+  const layout = async (node, y, height = 0) => {
+    await act(async () => { node.props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 300, height } } }); });
+  };
+  const hostParent = (node) => {
+    let p = node.parent;
+    while (p && typeof p.type !== 'string') p = p.parent;
+    return p;
+  };
+
+  describe('when it is drawn', () => {
+    it('two or more pieces draw it; one piece does not', async () => {
+      expect(line(await card([NOTE(), PHOTOS(['p1'])]))).toBeDefined();
+      expect(line(await card([NOTE()]))).toBeUndefined();
+      expect(line(await card([PHOTOS(['p1'])]))).toBeUndefined();
+      expect(line(await card([VOICE()]))).toBeUndefined();
+    });
+
+    it('two photos in one row are two pieces, so the line is drawn', async () => {
+      const tree = await card([PHOTOS(['p1', 'p2'])]);
+      expect(line(tree)).toBeDefined();
+      expect(byId(tree, 'memory-line-node-0')).toBeDefined();
+    });
+
+    it('final review: blocks of an unknown type are counted as pieces but draw no rows, so no line and no crash', async () => {
+      const tree = await card([{ type: 'sticker', content: 'a' }, { type: 'sticker', content: 'b' }]);
+      expect(line(tree)).toBeUndefined();
+      expect(hostsMatching(tree, /^memory-line/)).toHaveLength(0);
+    });
+
+    it('pieces without a place still count', async () => {
+      expect(line(await card([UNPLACED_NOTE, PHOTOS(['p1'], null)]))).toBeDefined();
+    });
+
+    it.each([
+      ['Classic', {}],
+      ['Home\'s New card', { newLook: true }],
+    ])('%s never draws it', async (_name, extra) => {
+      const tree = await card([NOTE(), PHOTOS(['p1']), VOICE()], extra, 'white', null);
+      expect(line(tree)).toBeUndefined();
+      expect(hostsMatching(tree, /^memory-line/)).toHaveLength(0);
+    });
+  });
+
+  describe('its marks', () => {
+    it('a hollow mark per photo/video row and at the map; a dot in the content colour per note/voice number', async () => {
+      const look = lookFor('white');
+      const tree = await card([PHOTOS(['p1', 'p2']), VOICE(), NOTE(), VIDEOS(['v1', 'v2'])]);
+      // Rows: 0 photos, 1 voice, 2 note, 3 video.
+      ['memory-line-node-0', 'memory-line-node-3', 'memory-line-node-map'].forEach((id) => {
+        const s = flat(byId(tree, id));
+        expect(s).toMatchObject({ width: 7, height: 7, borderRadius: 3.5, borderWidth: 1.5, borderColor: look.colours.panel.connector, backgroundColor: look.colours.panel.card[0] });
+      });
+      expect(byId(tree, 'memory-line-node-1')).toBeUndefined();
+      expect(byId(tree, 'memory-line-node-2')).toBeUndefined();
+      const dots = hostsMatching(tree, /^memory-line-dot-\d+$/);
+      expect(dots).toHaveLength(2);
+      dots.forEach((dot) => {
+        const n = String(dot.props.testID).replace('memory-line-dot-', '');
+        const s = flat(dot);
+        expect(s).toMatchObject({ width: 8, height: 8, borderRadius: 4 });
+        // The same colour as the number it sits level with.
+        expect(s.backgroundColor).toBe(flat(byId(tree, `piece-badge-${n}`)).backgroundColor);
+        expect(byId(tree, `memory-inline-badge-${n}`)).toBeDefined();
+      });
+      expect(dots.map((d) => flat(d).backgroundColor).sort()).toEqual([look.kindColours.audio, look.kindColours.text].sort());
+    });
+
+    it('a note without a number gets a hollow mark (there is no number to sit level with)', async () => {
+      const tree = await card([UNPLACED_NOTE, PHOTOS(['p1'], null)]);
+      expect(byId(tree, 'memory-line-node-0')).toBeDefined();
+      expect(byId(tree, 'memory-line-node-1')).toBeDefined();
+      expect(byId(tree, 'memory-line-node-map')).toBeUndefined();
+      expect(hostsMatching(tree, /^memory-line-dot-/)).toHaveLength(0);
+    });
+
+    it('the line is 1.5 wide in the connecting-line colour, centred 6 in, inside the 12 padding (Dark too)', async () => {
+      const look = lookFor('dark');
+      const tree = await card([NOTE(), PHOTOS(['p1'])], {}, 'dark', look);
+      const overlay = flat(line(tree));
+      expect(overlay).toMatchObject({ position: 'absolute', left: 0, width: 12 });
+      await layout(line(tree), 0);
+      await layout(byId(tree, 'memory-pieces'), 40);
+      await layout(byId(tree, 'memory-piece-1'), 0, 44);
+      await layout(byId(tree, 'memory-piece-block-1'), 54, 200);
+      await layout(byId(tree, 'memory-map-slot'), 300, 192);
+      const stroke = flat(byId(tree, 'memory-line-stroke'));
+      expect(stroke).toMatchObject({ width: 1.5, left: 5.25, backgroundColor: look.colours.panel.connector });
+      expect(line(tree).props.pointerEvents).toBe('none');
+    });
+  });
+
+  describe('content keeps its place and width', () => {
+    it.each([
+      ['with the line', () => [NOTE(), PHOTOS(['p1'])]],
+      ['without it', () => [NOTE()]],
+    ])('the pieces keep the 12 padding %s', async (_name, blocks) => {
+      const tree = await card(blocks());
+      const s = flat(byId(tree, 'memory-pieces'));
+      expect(s.paddingHorizontal).toBe(12);
+      expect(s.paddingLeft).toBeUndefined();
+      expect(s.marginLeft).toBeUndefined();
+    });
+  });
+
+  describe('where it runs, from the pieces\' layout', () => {
+    const top = (tree, id) => flat(byId(tree, id)).top;
+
+    it('from the first piece\'s mark to the map\'s mark', async () => {
+      // Rows: 0 photos (pieces 1), 1 note (piece 2); the map under them.
+      const tree = await card([PHOTOS(['p1']), NOTE()]);
+      await layout(line(tree), 0);
+      await layout(byId(tree, 'memory-pieces'), 50);
+      await layout(byId(tree, 'memory-piece-block-0'), 0, 200);
+      await layout(byId(tree, 'memory-piece-2'), 210, 44);
+      await layout(byId(tree, 'memory-map-slot'), 270, 192);
+      // Photo row: the mark's top level with the row's top.
+      expect(top(tree, 'memory-line-node-0')).toBe(50);
+      // Note: level with the number, on the middle of the first 22 line.
+      expect(top(tree, 'memory-line-dot-2')).toBe(50 + 210 + 11 - 4);
+      // Map: 10 below the map's top (the slot's own 12 above the map).
+      expect(top(tree, 'memory-line-node-map')).toBe(270 + 12 + 10 - 3.5);
+      const stroke = flat(byId(tree, 'memory-line-stroke'));
+      expect(stroke.top).toBe(53.5);
+      expect(stroke.top + stroke.height).toBe(292);
+    });
+
+    it('measures against its own position in the card', async () => {
+      const tree = await card([PHOTOS(['p1']), NOTE()]);
+      await layout(line(tree), 1);
+      await layout(byId(tree, 'memory-pieces'), 50);
+      await layout(byId(tree, 'memory-piece-block-0'), 0, 200);
+      await layout(byId(tree, 'memory-piece-2'), 210, 44);
+      await layout(byId(tree, 'memory-map-slot'), 270, 192);
+      expect(top(tree, 'memory-line-node-0')).toBe(49);
+    });
+
+    it('with no map, to the last piece\'s bottom', async () => {
+      const tree = await card([PHOTOS(['p1'], null), UNPLACED_NOTE]);
+      await layout(line(tree), 0);
+      await layout(byId(tree, 'memory-pieces'), 50);
+      await layout(byId(tree, 'memory-piece-block-0'), 0, 200);
+      const note = hostParent(tree.root.findAllByType(Text).find((t) => [].concat(t.props.children).includes(UNPLACED_NOTE.content)));
+      await layout(note, 210, 66);
+      const stroke = flat(byId(tree, 'memory-line-stroke'));
+      expect(stroke.top).toBe(53.5);
+      expect(stroke.top + stroke.height).toBe(50 + 210 + 66);
+    });
+
+    it('a memory that starts with a note starts level with the note\'s number', async () => {
+      const tree = await card([NOTE(), PHOTOS(['p1'])]);
+      await layout(line(tree), 0);
+      await layout(byId(tree, 'memory-pieces'), 40);
+      await layout(byId(tree, 'memory-piece-1'), 0, 44);
+      await layout(byId(tree, 'memory-piece-block-1'), 54, 200);
+      await layout(byId(tree, 'memory-map-slot'), 300, 192);
+      expect(flat(byId(tree, 'memory-line-stroke')).top).toBe(40 + 11);
+    });
+
+    it('a voice clip\'s dot sits level with its number, in the middle of the player row', async () => {
+      const tree = await card([VOICE(), PHOTOS(['p1'])]);
+      await layout(line(tree), 0);
+      await layout(byId(tree, 'memory-pieces'), 40);
+      await layout(byId(tree, 'memory-piece-1'), 0, 60);
+      await layout(hostParent(byId(tree, 'memory-inline-badge-1')), 0, 48);
+      expect(top(tree, 'memory-line-dot-1')).toBe(40 + 24 - 4);
+    });
+
+    it('marks not measured yet are not shown', async () => {
+      const tree = await card([PHOTOS(['p1']), NOTE()]);
+      expect(flat(byId(tree, 'memory-line-node-0')).display).toBe('none');
+      expect(byId(tree, 'memory-line-stroke')).toBeUndefined();
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 103 T009 (FR-011; US2-7): right-to-left notes
+// ---------------------------------------------------------------------------
+
+describe('103 T009: right-to-left notes', () => {
+  const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+  // Invented words.
+  const ARABIC = 'ذهبنا إلى البحيرة في الصباح الباكر وأطعمنا البط';
+  const HEBREW = 'הלכנו לאגם בבוקר והאכלנו את הברווזים';
+  const ENGLISH = 'We went to the lake early and fed the ducks';
+  const note = (content, location = SPOT) => ({ type: 'text', content, location });
+  const card = (blocks, look = 'white', journalLook = lookFor(look), extra = {}) => render(
+    { entry: entryWith({ contentBlocks: blocks }), isVisible: false, ...extra }, look, journalLook,
+  );
+  const wordsOf = (tree, content) => tree.root.findAllByType(Text)
+    .find((t) => [].concat(t.props.children).some((c) => typeof c === 'string' && c.startsWith(content.slice(0, 20))));
+  const readMoreControl = (tree) => tree.root.findAll((n) => typeof n.props.onPress === 'function'
+    && n.findAllByType(Text).some((t) => t.props.children === 'Read more'))[0];
+
+  it.each([['Arabic', ARABIC], ['Hebrew', HEBREW]])('a %s note reads right to left and is right-aligned', async (_name, words) => {
+    const tree = await card([note(words)]);
+    const s = flat(wordsOf(tree, words));
+    expect(s.writingDirection).toBe('rtl');
+    expect(s.textAlign).toBe('right');
+  });
+
+  it('its number is first in logical order, so it sits at the start on the right', async () => {
+    const tree = await card([note(ARABIC)]);
+    const text = wordsOf(tree, ARABIC);
+    const children = [].concat(text.props.children).filter((c) => c !== null && c !== false && c !== undefined);
+    expect(children[0].props.badge).toEqual(expect.objectContaining({ number: 1 }));
+    expect(children[1].startsWith('\u00A0')).toBe(true);
+    expect(children[2]).toBe(ARABIC);
+  });
+
+  it('"Read more" is on the right and in the accent', async () => {
+    const look = lookFor('white');
+    const tree = await card([note(`${ARABIC} `.repeat(12))], 'white', look);
+    const control = readMoreControl(tree);
+    expect(control).toBeDefined();
+    expect(flat(control).alignSelf).toBe('flex-end');
+    const label = control.findAllByType(Text).find((t) => t.props.children === 'Read more');
+    expect(flat(label).color).toBe(look.colours.panel.strong);
+  });
+
+  it('keeps the person\'s own font, size and text colour', async () => {
+    const tree = await card([note(ARABIC), note(ENGLISH, OTHER_SPOT)]);
+    const rtl = flat(wordsOf(tree, ARABIC));
+    const ltr = flat(wordsOf(tree, ENGLISH));
+    ['fontFamily', 'fontSize', 'lineHeight', 'color'].forEach((k) => expect(rtl[k]).toBe(ltr[k]));
+  });
+
+  it('a left-to-right note is unchanged', async () => {
+    const tree = await card([note(`${ENGLISH} `.repeat(12))]);
+    const s = flat(wordsOf(tree, ENGLISH));
+    expect(s.writingDirection).toBeUndefined();
+    expect(s.textAlign).toBeUndefined();
+    expect(flat(readMoreControl(tree)).alignSelf).toBeUndefined();
+  });
+
+  it.each([
+    ['Classic', {}],
+    ['Home\'s New card', { newLook: true }],
+  ])('%s does not change an Arabic note', async (_name, extra) => {
+    const tree = await card([note(`${ARABIC} `.repeat(12))], 'white', null, extra);
+    const s = flat(wordsOf(tree, ARABIC));
+    expect(s.writingDirection).toBeUndefined();
+    expect(s.textAlign).toBeUndefined();
+    expect(flat(readMoreControl(tree)).alignSelf).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 103 T015 (US5-2, FR-017): the person's own memory text colour is not overridden
+// ---------------------------------------------------------------------------
+
+describe('103 T015: the person\'s own memory text colour on the New Journal card', () => {
+  const NOTE_WORDS = 'Walk to the harbour';
+  const wordsStyle = (tree) => {
+    const t = tree.root.findAllByType(Text).find((n) => [].concat(n.props.children).includes(NOTE_WORDS));
+    return StyleSheet.flatten(t.props.style);
+  };
+  const withColour = (textColour) => LookService.getCachedLookSync.mockReturnValue({ ...NEVER_CHOSEN, textColour });
+  const draw = (look) => render({ entry: entryWith({ contentBlocks: [{ type: 'text', content: NOTE_WORDS }] }), isVisible: false }, look);
+
+  it('Light: exactly the colour the person chose', async () => {
+    withColour('#2255aa');
+    expect(wordsStyle(await draw('white')).color).toBe('#2255aa');
+  });
+
+  it('Dark: a chosen colour that already reads is exactly as chosen', async () => {
+    withColour('#ffcc00');
+    expect(wordsStyle(await draw('dark')).color).toBe('#ffcc00');
+  });
+
+  it('Dark: a chosen colour that does not read is lightened to 4.5:1 on the card, as today -- never replaced by the default', async () => {
+    withColour('#1a237e');
+    const { colours } = lookFor('dark');
+    const colour = wordsStyle(await draw('dark')).color;
+    expect(colour).not.toBe('#1a237e');
+    expect(colour).not.toBe(colours.panel.text);
+    expect(contrastRatio(colour, colours.panel.card[0])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each([[null, 'dark'], ['#333333', 'white']])('with %s chosen (the automatic colour) on %s the card\'s own text colour is used', async (chosen, look) => {
+    withColour(chosen);
+    expect(wordsStyle(await draw(look)).color).toBe(lookFor(look).colours.panel.text);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 103 T015 fix round 1 (FR-017, SC-005): the status lines read 4.5:1 on the New Journal card
+// ---------------------------------------------------------------------------
+
+describe('103 T015 fix: status-line text and icons on the New Journal card', () => {
+  const { palettes } = require('../../../theme/palettes');
+  const LINES = [
+    ['waiting', { shareState: ShareState.WAITING }, SHARE_LINES[ShareState.WAITING]],
+    ['refused', { shareState: ShareState.REFUSED }, SHARE_LINES[ShareState.REFUSED]],
+  ];
+  const lineText = (tree, words) => StyleSheet.flatten(
+    tree.root.findAllByType(Text).find((t) => [].concat(t.props.children).includes(words)).props.style,
+  ).color;
+  const lineIcon = (tree, name) => tree.root.findAll((n) => n.type === 'Icon' && n.props.name === name)[0].props.color;
+
+  describe.each(['white', 'dark'])('%s', (look) => {
+    it.each(LINES)('%s: the text reads 4.5:1 and the icon 3:1 on the card', async (_n, fields, words) => {
+      const card = lookFor(look).colours.panel.card[0];
+      const tree = await render({ entry: entryWith(fields), onReshare: jest.fn() }, look);
+      expect(contrastRatio(lineText(tree, words), card)).toBeGreaterThanOrEqual(4.5);
+      const icon = fields.shareState === ShareState.REFUSED ? 'eye-off-outline' : 'time-outline';
+      expect(contrastRatio(lineIcon(tree, icon), card)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('the unfinished-edit line reads 4.5:1 on the card', async () => {
+      const card = lookFor(look).colours.panel.card[0];
+      const tree = await render({ hasUnfinishedEdit: true, onContinueEdit: jest.fn() }, look);
+      expect(contrastRatio(lineText(tree, 'Unfinished edit — continue'), card)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    // Home's New card (newLook) is a New screen too: FR-017 holds there as well.
+    it.each(LINES)('Home\'s New card: the %s text reads 4.5:1 and the icon 3:1 on its card', async (_n, fields, words) => {
+      const card = screenStyleColours(look).panel.card[0];
+      const tree = await render({ entry: entryWith(fields), onReshare: jest.fn(), newLook: true }, look, null);
+      expect(contrastRatio(lineText(tree, words), card)).toBeGreaterThanOrEqual(4.5);
+      const icon = fields.shareState === ShareState.REFUSED ? 'eye-off-outline' : 'time-outline';
+      expect(contrastRatio(lineIcon(tree, icon), card)).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(LINES)('Classic keeps today\'s colour for the %s line', async (name, fields, words) => {
+      const tree = await render({ entry: entryWith(fields), onReshare: jest.fn() }, look, null);
+      const expected = name === 'waiting' ? palettes[look].textMuted : palettes[look].textAmber;
+      expect(lineText(tree, words)).toBe(expected);
     });
   });
 });

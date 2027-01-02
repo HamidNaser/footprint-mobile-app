@@ -308,3 +308,28 @@ describe('with colours: "Suggestions N" / "Maybe later N" and the intro above th
     expect(tabText(root, 'main')).toBe(`${SUGGESTIONS_TAB_TEXT} 1`);
   });
 });
+
+// 110 T012 (FR-017, research R7): the New look's spacing lines up with Home's cards.
+describe('110 spacing: outer margin 12, corners 14, gap 12 (New look only)', () => {
+  const sideOf = (root) => flat(root.findByType(require('react-native').ScrollView).props.contentContainerStyle
+    ? { props: { style: root.findByType(require('react-native').ScrollView).props.contentContainerStyle } } : root);
+
+  it('New look: the list sits 12 from each side; the cards have 14 corners and 12 below', async () => {
+    const root = await mount({ colours: PANEL });
+    expect(sideOf(root).paddingHorizontal).toBe(12);
+    const card = byId(root, 'suggestion-card-u-yusuf');
+    expect(flat(card).borderRadius).toBe(14);
+    expect(flat(card).marginBottom).toBe(12);
+    expect(gradientsIn(card)[0].props.radius).toBe(13);
+    expect(flat(byId(root, 'request-card-r1')).borderRadius).toBe(14);
+    expect(flat(byId(root, 'memory-question-card-q1')).borderRadius).toBe(14);
+  });
+
+  it('Classic (no colours): side 16, corners 16, unchanged', async () => {
+    const root = await mount();
+    expect(sideOf(root).paddingHorizontal).toBe(16);
+    const card = byId(root, 'suggestion-card-u-yusuf');
+    expect(flat(card).borderRadius).toBe(16);
+    expect(flat(card).marginBottom).toBe(12);
+  });
+});

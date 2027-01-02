@@ -141,9 +141,7 @@ jest.mock('../../../hooks/useJournalRealtime', () => ({
   useJournalRealtime: () => ({ hasNewEntries: false, newEntryCount: 0, clearNewEntries: () => {} }),
 }));
 
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => '#0066ad' }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 
 jest.mock('../../../hooks/useStoryBacklogCount', () => {
   const useStoryBacklogCount = jest.fn(() => null);

@@ -217,6 +217,25 @@ describe('it opens showing the saved choices, ticked, with a preview (US3 scenar
     expect(ids).toContain('journal-look-type-classic');
   });
 
+  it('108: lists six fonts in order, Book serif last and labelled "Book serif"', async () => {
+    const tree = await render();
+    const fontIds = [...new Set(allIds(tree).filter((id) => id.startsWith('journal-look-font-')))];
+    expect(fontIds).toEqual(
+      ['default', 'serif', 'monospace', 'handwriting', 'elegant', 'bookserif']
+        .map((font) => `journal-look-font-${font}`),
+    );
+    expect(allText(byId(tree, 'journal-look-font-bookserif'))).toContain('Book serif');
+  });
+
+  it('108: choosing Book serif saves font: bookserif', async () => {
+    const tree = await render();
+    await press(tree, 'journal-look-font-bookserif');
+    await press(tree, 'journal-look-save');
+    expect(LookService.saveLook).toHaveBeenCalledWith(
+      expect.objectContaining({ font: 'bookserif' }),
+    );
+  });
+
   it('draws the preview in the saved choices, exactly as an entry would be drawn', async () => {
     const tree = await render();
 

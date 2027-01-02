@@ -1,11 +1,11 @@
 /**
- * 088 T008: Change my word, drawn inline under the person (no sheet, no dim). ChangeWordSheet's word list,
+ * 088 T008: Change my word, drawn inline under the person on Branch, and inside Everyone's ⋮ sheet (126, sheet look from InlineSheetContext). ChangeWordSheet's word list,
  * "Something else..." with an own word (max 50), "Ask X", the waiting proposal with "Withdraw" and the failure,
  * and the same requests. While a typed word is unsent the automatic refresh is held (the hook does it); the host
  * scroll view (`automaticallyAdjustKeyboardInsets`) keeps the field above the keyboard.
  */
 import React from 'react';
-import { TextInput, Text, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 
 import { useAuth } from '../../context/AuthContext';
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
@@ -17,7 +17,7 @@ import {
 } from '../requests/requestsWording';
 import { ELSE, useChangeWord } from '../requests/useChangeWord';
 import {
-  InlineArea, InlineButton, InlineChoice, InlineFailed, InlineText, InlineTitle, inlineLayout,
+  InlineArea, InlineButton, ChoiceTitle, InlineChoice, InlineFailed, InlineText, InlineTitle, inlineLayout,
 } from './inlineKit';
 
 export function NewInlineChangeWord({ target, pendingWord, onProposed, onClose }) {
@@ -33,7 +33,7 @@ export function NewInlineChangeWord({ target, pendingWord, onProposed, onClose }
 
   const option = (id, label) => (
     <InlineChoice key={id} testID={`inline-word-option-${id}`} label={label} selected={choice === id} onPress={() => setChoice(id)}>
-      <Text style={[inlineLayout.title, { color: panel.text }]}>{label}</Text>
+      <ChoiceTitle>{label}</ChoiceTitle>
     </InlineChoice>
   );
 

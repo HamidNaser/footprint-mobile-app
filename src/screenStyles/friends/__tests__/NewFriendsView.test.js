@@ -6,7 +6,6 @@
 jest.setTimeout(30000);
 
 let mockLook = 'white';
-let mockCover = '#0066ad';
 let mockNav;
 const mockWaiting = { count: null };
 
@@ -33,9 +32,7 @@ jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, use
 jest.mock('../../../theme/LookProvider', () => ({
   useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
 }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
-jest.mock('../../../services/CoverColourService', () => ({ CoverColourService: { refresh: jest.fn() } }));
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../../services/SocialService', () => ({ getFriends: jest.fn() }));
@@ -126,8 +123,25 @@ function setUp(look) {
 }
 
 describe.each(['white', 'dark'])('New Friends view (%s)', (look) => {
-  beforeEach(() => { mockCover = '#0066ad'; setUp(look); });
+  beforeEach(() => { setUp(look); });
   afterEach(() => { act(() => tree?.unmount()); tree = undefined; jest.restoreAllMocks(); });
+
+  // 110 final review fix round 2: zIndex orders siblings only. The heading row sits inside the
+  // content container whose next sibling is the list, so that container stacks above the list,
+  // or a heading-row icon's long-press name is drawn under the list on native.
+  describe('the heading row\'s container stacks above the list (110 final review fix round 2)', () => {
+    it('the content container around the tabs and heading row carries a zIndex', async () => {
+      await mount();
+      const row = tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'heading-row')[0];
+      expect(row).toBeTruthy();
+      let box = row.parent;
+      // The content container: the nearest view holding both the tabs and the heading row.
+      while (box && (typeof box.type !== 'string' || !box.findAll((n) => n.props.testID === 'underline-tabs').length)) box = box.parent;
+      const style = Object.assign({}, ...[].concat(box.props.style).flat(Infinity).filter(Boolean));
+      expect(style.zIndex).toBeGreaterThan(0);
+      expect(style.zIndex).toBeLessThan(10);
+    });
+  });
 
   describe('header', () => {
     it('says "Friends" in the script, and its calendar, bell and picture behave as the frame', async () => {
@@ -379,9 +393,9 @@ const fillsOf = (root) => {
 };
 
 describe.each(['white', 'dark'])('New Friends colours (%s)', (look) => {
-  describe.each(['#0066ad', '#c0392b'])('cover %s', (cover) => {
+  describe('fixed colours', () => {
     let colours;
-    beforeEach(() => { setUp(look); mockCover = cover; colours = screenStyleColours(look, cover); });
+    beforeEach(() => { setUp(look); colours = screenStyleColours(look); });
     afterEach(() => { act(() => tree?.unmount()); tree = undefined; jest.restoreAllMocks(); });
 
     it('page, cards, lines and texts are the frame\'s values on both tabs', async () => {
@@ -415,6 +429,8 @@ describe.each(['white', 'dark'])('New Friends colours (%s)', (look) => {
         await mount();
         const check = () => fillsOf(tree.root)
           .filter((c) => /^#[0-9a-f]{6}$/i.test(c))
+          // 103 T002: Dark's accent is a light fill by design (buttons, the chosen mark), not a card.
+          .filter((c) => c.toLowerCase() !== colours.panel.strong.toLowerCase())
           .forEach((c) => expect(luminance(c)).toBeLessThan(LIGHT));
         check();
         await chooseTab(tree, 'tree');
@@ -436,7 +452,6 @@ describe.each(['white', 'dark'])('New Friends inline person actions (%s)', (look
   const { clearFamilyTreeCache } = require('../../../hooks/useFamilyTree');
 
   beforeEach(() => {
-    mockCover = '#0066ad';
     setUp(look);
     findFriendLinkId.mockResolvedValue('fl-priya');
     removeFriend.mockResolvedValue({ stillConnected: null });

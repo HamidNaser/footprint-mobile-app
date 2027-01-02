@@ -1,10 +1,10 @@
 /**
- * 084 T008: signing out, and switching account, leave no screen-style choice and no cover colour
- * behind (spec FR-001; US1 acceptance 4: "no choice or colour carries over").
+ * 084 T008: signing out, and switching account, leave no screen-style choice behind
+ * (spec FR-001; US1 acceptance 4: "no choice carries over"). 103 T004: the cover colour cache is gone.
  *
- * Both caches are real here (`ScreenStylesService`, `CoverColourService`) over an in-memory
+ * The cache is real here (`ScreenStylesService`) over an in-memory
  * AsyncStorage, so the test asserts the property -- memory and disk are empty and a read cannot
- * bring either back -- not that `clear()` was called. Everything around the wipe is stubbed, as
+ * bring it back -- not that `clear()` was called. Everything around the wipe is stubbed, as
  * in `lookCacheWipe.test.js`.
  */
 
@@ -19,9 +19,8 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-// jest.setup.js stubs both services globally; this test needs the real ones.
+// jest.setup.js stubs the service globally; this test needs the real one.
 jest.unmock('../../services/ScreenStylesService');
-jest.unmock('../../services/CoverColourService');
 
 jest.mock('../../services/DatabaseService', () => ({
   DatabaseService: { initialize: jest.fn(async () => {}), clearLocalData: jest.fn(async () => {}) },
@@ -56,10 +55,10 @@ jest.mock('../SyncEngine', () => ({
 jest.mock('../NetworkMonitor', () => ({ NetworkMonitor: { initialize: jest.fn(async () => {}) } }));
 
 const STYLES_KEY = '@footprint/screen_styles';
-const COLOUR_KEY = '@footprint/cover_colour';
+// 103 final review: the key an older version stored the cover colour under.
+const OLD_COVER_KEY = '@footprint/cover_colour';
 
 let ScreenStylesService;
-let CoverColourService;
 let bootstrap;
 
 beforeEach(() => {
@@ -69,75 +68,78 @@ beforeEach(() => {
   jest.resetModules();
   /* eslint-disable global-require */
   ({ ScreenStylesService } = require('../../services/ScreenStylesService'));
-  ({ CoverColourService } = require('../../services/CoverColourService'));
   bootstrap = require('../SyncBootstrap');
   /* eslint-enable global-require */
 });
 
-/** Person A has a New Home choice and a brown cover cached, both read into memory. */
-async function personAHasBothCached() {
+/** Person A has a New Home choice cached, read into memory. */
+async function personAHasChoiceCached() {
   mockStore[STYLES_KEY] = JSON.stringify({
     ownerUserId: 'user-a',
     style: 'classic',
     screens: { home: 'new', journal: 'classic', family: 'classic', friends: 'classic', timeline: 'classic', events: 'classic' },
   });
-  mockStore[COLOUR_KEY] = JSON.stringify({ ownerUserId: 'user-a', colour: '#0066ad' });
   await ScreenStylesService.loadCached();
-  await CoverColourService.loadCached();
   expect(ScreenStylesService.getCachedScreenStyle('user-a', 'home')).toBe('new');
-  expect(CoverColourService.getCachedColour('user-a')).toBe('#0066ad');
 }
 
-/** Neither the choice nor the colour is reachable: not in memory, not on disk, not by a re-read. */
+/** The choice is not reachable: not in memory, not on disk, not by a re-read. */
 async function expectNothingSurvives() {
   expect(ScreenStylesService.getCachedScreenStyle('user-a', 'home')).not.toBe('new');
   expect(ScreenStylesService.getCachedScreenStyle('user-b', 'home')).not.toBe('new');
-  expect(CoverColourService.getCachedColour('user-a')).toBeNull();
-  expect(CoverColourService.getCachedColour('user-b')).toBeNull();
   expect(mockStore[STYLES_KEY]).toBeUndefined();
-  expect(mockStore[COLOUR_KEY]).toBeUndefined();
   await ScreenStylesService.loadCached();
-  await CoverColourService.loadCached();
   expect(ScreenStylesService.getCachedScreenStyle('user-a', 'home')).not.toBe('new');
-  expect(CoverColourService.getCachedColour('user-a')).toBeNull();
 }
 
-describe('signing out leaves no screen choice and no cover colour', () => {
-  it('empties both caches, in memory and on disk', async () => {
-    await personAHasBothCached();
+describe('signing out leaves no screen choice', () => {
+  it('empties the cache, in memory and on disk', async () => {
+    await personAHasChoiceCached();
     await bootstrap.teardownLocalData();
     await expectNothingSurvives();
   });
 
-  it('tells a mounted screen the colour is gone', async () => {
-    await personAHasBothCached();
-    const listener = jest.fn();
-    CoverColourService.addListener(listener);
-    await bootstrap.teardownLocalData();
-    expect(listener).toHaveBeenCalledWith(null);
-  });
-
-  it('a phone that cached neither is not an error', async () => {
+  it('a phone that cached nothing is not an error', async () => {
     await expect(bootstrap.teardownLocalData()).resolves.toBeUndefined();
     await expectNothingSurvives();
   });
 });
 
-describe('switching account leaves no screen choice and no cover colour', () => {
-  it('a different user signing in clears both', async () => {
+describe('switching account leaves no screen choice', () => {
+  it('a different user signing in clears it', async () => {
     settings.userId = 'user-a';
-    await personAHasBothCached();
+    await personAHasChoiceCached();
     await bootstrap.startSync('user-b');
     await expectNothingSurvives();
   });
 
-  it('the same user signing in again keeps both: this is not a wipe', async () => {
+  it('the same user signing in again keeps it: this is not a wipe', async () => {
     settings.userId = 'user-a';
-    await personAHasBothCached();
+    await personAHasChoiceCached();
     await bootstrap.startSync('user-a');
     expect(ScreenStylesService.getCachedScreenStyle('user-a', 'home')).toBe('new');
-    expect(CoverColourService.getCachedColour('user-a')).toBe('#0066ad');
     expect(mockStore[STYLES_KEY]).toBeDefined();
-    expect(mockStore[COLOUR_KEY]).toBeDefined();
+  });
+});
+
+describe('103 final review: the retired cover colour key is removed', () => {
+  it('signing out removes what an older version left under the cover colour key', async () => {
+    mockStore[OLD_COVER_KEY] = JSON.stringify({ ownerUserId: 'user-a', colour: 'blue' });
+    await bootstrap.teardownLocalData();
+    expect(mockStore[OLD_COVER_KEY]).toBeUndefined();
+  });
+
+  it('a different user signing in removes it too', async () => {
+    settings.userId = 'user-a';
+    mockStore[OLD_COVER_KEY] = 'old';
+    await bootstrap.startSync('user-b');
+    expect(mockStore[OLD_COVER_KEY]).toBeUndefined();
+  });
+
+  it('the same user signing in again is not a wipe', async () => {
+    settings.userId = 'user-a';
+    mockStore[OLD_COVER_KEY] = 'old';
+    await bootstrap.startSync('user-a');
+    expect(mockStore[OLD_COVER_KEY]).toBe('old');
   });
 });

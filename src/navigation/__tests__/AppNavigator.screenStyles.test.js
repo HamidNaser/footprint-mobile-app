@@ -151,9 +151,25 @@ describe('084: navigators hold New screens and their pages', () => {
       expect(tabBar().props.state.routes.map((r) => r.name)).toEqual(['Home', 'Journal', 'Family', 'Friends', 'Places', 'Timeline']);
     });
 
+    // 111 FR-021: Family always shows New, so its first page is the New Family stand-in, never Classic.
+    it('re-tapping the family tab returns to its first page (New, whatever the saved choice)', async () => {
+      const Page = standIn(React, 'Page-family');
+      register('family', { Screen: standIn(React, 'New-family'), Preview: () => null, routes: [{ name: 'NewPageFamily', component: Page }] });
+      await mount();
+      await pressTab('Family');
+      const first = tree.root.findAll(byName('New-family'))[0];
+      await act(async () => { first.props.navigation.navigate('NewPageFamily'); });
+      expect(tree.root.findAllByType(Page)).toHaveLength(1);
+
+      await pressTab('Family');
+      expect(tree.root.findAllByType(Page)).toHaveLength(0);
+      expect(focusedTab()).toBe('Family');
+      expect(tree.root.findAll(byName('New-family')).length).toBeGreaterThan(0);
+      expect(classicShown('FamilyScreen')).toBe(false);
+    });
+
     it.each([
       ['home', 'Home', 'HomeScreen'],
-      ['family', 'Family', 'FamilyScreen'],
       ['friends', 'Friends', 'FriendsScreen'],
     ])('re-tapping the %s tab returns to its first page', async (id, tab, classicName) => {
       const Page = standIn(React, `Page-${id}`);
@@ -235,7 +251,6 @@ describe('084: navigators hold New screens and their pages', () => {
     });
   });
   describe('T015: the add button follows the chosen style', () => {
-    const COVER = '#5a3a26';
     let listeners;
     const SimpleFABType = () => require('../../components/journal/FloatingActionButton').SimpleFAB;
     const wrapperFor = (inner) => tree.root.find(byName(`withCaptureFab(${inner})`));
@@ -246,8 +261,6 @@ describe('084: navigators hold New screens and their pages', () => {
     beforeEach(() => {
       listeners = new Set();
       ScreenStylesService.addListener.mockImplementation((cb) => { listeners.add(cb); return () => listeners.delete(cb); });
-      const { CoverColourService } = require('../../services/CoverColourService');
-      CoverColourService.getCachedColour.mockImplementation((owner) => (owner === 'u-1' ? COVER : null));
       ['home', 'journal', 'family', 'friends', 'timeline'].forEach((id) => register(id, {
         Screen: standIn(React, `New-${id}`), Preview: () => null,
         ...(['home', 'family', 'friends'].includes(id) ? { routes: [{ name: `Page-${id}`, component: standIn(React, `Page-${id}`) }] } : {}),
@@ -267,8 +280,83 @@ describe('084: navigators hold New screens and their pages', () => {
       }
       expect(counts).toEqual([['Home', 0], ['Journal', 1], ['Family', 0], ['Friends', 0], ['Places', 0], ['Timeline', 0]]);
       const { screenStyleColours } = require('../../theme/screenStyleColours');
-      const strong = screenStyleColours('white', COVER).panel.strong;
+      const strong = screenStyleColours('white').panel.strong;
       expect(fabColour('JournalScreen')).toBe(strong);
+    });
+
+    describe('103 T012: New Journal + slides away while the list is scrolled down', () => {
+      const slide = () => wrapperFor('JournalScreen').findAll((n) => n.props.testID === 'capture-fab-slide' && typeof n.type !== 'string')[0];
+      const slideHost = () => wrapperFor('JournalScreen').findAll((n) => n.props.testID === 'capture-fab-slide' && typeof n.type === 'string')[0];
+      const flat = (n) => require('react-native').StyleSheet.flatten(n.props.style);
+      const fabScroll = () => require('../../screenStyles/journal/fabScroll');
+      const ev = (y) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 5000 }, layoutMeasurement: { height: 800 } } });
+
+      beforeEach(() => { choose({ journal: 'new' }); });
+
+      it('is visible at the start: opacity 1, no shift, touches reach it', async () => {
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        expect(slide()).toBeDefined();
+        expect(slideHost().props.pointerEvents).not.toBe('none');
+        expect(flat(slideHost()).opacity).toBe(1);
+        expect(flat(slideHost()).transform).toEqual([{ translateY: 0 }]);
+      });
+
+      it('hides on a scroll down: pointerEvents none, then on a scroll up shows again', async () => {
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        await act(async () => { fabScroll().onJournalScroll(ev(300)); });
+        expect(slideHost().props.pointerEvents).toBe('none');
+        await act(async () => { fabScroll().onJournalScroll(ev(200)); });
+        expect(slideHost().props.pointerEvents).not.toBe('none');
+      });
+
+      it('final review: while hidden it is hidden from screen readers too, and back when shown', async () => {
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        expect(slideHost().props.accessibilityElementsHidden).toBeFalsy();
+        expect(slideHost().props.importantForAccessibility).not.toBe('no-hide-descendants');
+        await act(async () => { fabScroll().onJournalScroll(ev(300)); });
+        expect(slideHost().props.accessibilityElementsHidden).toBe(true);
+        expect(slideHost().props.importantForAccessibility).toBe('no-hide-descendants');
+        await act(async () => { fabScroll().onJournalScroll(ev(200)); });
+        expect(slideHost().props.accessibilityElementsHidden).toBeFalsy();
+        expect(slideHost().props.importantForAccessibility).not.toBe('no-hide-descendants');
+      });
+
+      it('animates for 180 ms to opacity 0 and translateY 96, native driver off on web only', async () => {
+        const rn = require('react-native');
+        const timing = jest.spyOn(rn.Animated, 'timing');
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        timing.mockClear();
+        await act(async () => { fabScroll().onJournalScroll(ev(300)); });
+        expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          toValue: 0, duration: 180, useNativeDriver: rn.Platform.OS !== 'web',
+        }));
+        timing.mockRestore();
+      });
+
+      it('tapping + still opens capture as today', async () => {
+        await mount();
+        await goToTab('Journal');
+        fabScroll().resetFab();
+        const [fab] = fabsIn(wrapperFor('JournalScreen'));
+        const CaptureScreen = require('../../screens/capture/CaptureScreen').default;
+        await act(async () => { fab.props.onPress(); });
+        expect(tree.root.findByType(CaptureScreen).props.route.params).toEqual({ mode: 'new' });
+      });
+
+      it('Classic + has no slide wrapper', async () => {
+        choose({});
+        await mount();
+        await goToTab('Journal');
+        expect(wrapperFor('JournalScreen').findAll((n) => n.props.testID === 'capture-fab-slide')).toHaveLength(0);
+      });
     });
 
     it('one focus of a tab with a New screen asks the server for the choice once, not once more for its add button', async () => {
@@ -309,14 +397,16 @@ describe('084: navigators hold New screens and their pages', () => {
       expect(fabColour('HomeStack')).toBeUndefined();
     });
 
-    it('Classic keeps today\'s add button on every tab but Places', async () => {
+    // 111 FR-021: Family always shows New (which has no add button), so it joins Places as the exception.
+    it('Classic keeps today\'s add button on every tab but Places and Family', async () => {
       await mount();
       const counts = [];
       for (const [tab, inner] of TABS) {
         await goToTab(tab);
-        counts.push([tab, fabCount(inner), inner === 'PlacesScreen' ? undefined : fabColour(inner)]);
+        const noButton = inner === 'PlacesScreen' || inner === 'FamilyStack';
+        counts.push([tab, fabCount(inner), noButton ? undefined : fabColour(inner)]);
       }
-      expect(counts).toEqual([['Home', 1, undefined], ['Journal', 1, undefined], ['Family', 1, undefined],
+      expect(counts).toEqual([['Home', 1, undefined], ['Journal', 1, undefined], ['Family', 0, undefined],
         ['Friends', 1, undefined], ['Places', 0, undefined], ['Timeline', 1, undefined]]);
     });
   });

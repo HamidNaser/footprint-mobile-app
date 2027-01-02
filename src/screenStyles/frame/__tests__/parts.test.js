@@ -7,10 +7,8 @@ import renderer, { act } from 'react-test-renderer';
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 
 let mockLook = 'white';
-const mockCover = '#5a3a26';
 
 jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
-jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
 
 const { Card } = require('../Card');
 const { Row } = require('../Row');
@@ -42,7 +40,7 @@ const lum = (hex) => {
 
 describe.each(['white', 'dark'])('Card (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('panel: 1px line border, 8px corners, the panel shadow, gradient from the card colours', () => {
     const { panel, shadow } = all();
@@ -110,7 +108,7 @@ describe.each(['white', 'dark'])('Card (%s)', (look) => {
 
 describe.each(['white', 'dark'])('Row (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('draws padding 6x8, gap 9, a 13px semibold title and an 11px subtitle at 75%', () => {
     const { panel } = all();
@@ -150,7 +148,7 @@ describe.each(['white', 'dark'])('Row (%s)', (look) => {
 
 describe.each(['white', 'dark'])('InitialsCircle (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('is 32px with a 1.5px line border by default, 26px when small', () => {
     const { panel } = all();
@@ -176,7 +174,7 @@ describe.each(['white', 'dark'])('InitialsCircle (%s)', (look) => {
 
 describe.each(['white', 'dark'])('Pill (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
-  const all = () => screenStyleColours(look, mockCover);
+  const all = () => screenStyleColours(look);
 
   it('panel variants: muted, filled (white on strong) and empty', () => {
     const { panel, te, transparent } = all();
@@ -214,5 +212,98 @@ describe.each(['white', 'dark'])('Pill (%s)', (look) => {
     expect(t.h).toBeGreaterThanOrEqual(44);
     act(() => { node.props.onPress(); });
     expect(onPress).toHaveBeenCalled();
+  });
+});
+
+// 110 T009 (FR-015): a long press on a heading-row icon shows its name while held.
+describe('RoundIconButton long-press name (110 T009)', () => {
+  const { RoundIconButton } = require('../RoundIconButton');
+  const button = (tree) => tree.root.findByProps({ testID: 'round-icon-button' });
+  const names = (tree) => tree.root.findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string');
+  beforeEach(() => { mockLook = 'white'; });
+
+  it('long press shows the name, release hides it', () => {
+    const tree = mount(<RoundIconButton label="Add event" renderIcon={() => null} onPress={() => {}} />);
+    expect(names(tree)).toHaveLength(0);
+    act(() => { button(tree).props.onLongPress(); });
+    expect(names(tree)).toHaveLength(1);
+    expect(names(tree)[0].findByType(Text).props.children).toBe('Add event');
+    act(() => { button(tree).props.onPressOut(); });
+    expect(names(tree)).toHaveLength(0);
+  });
+
+  it('a tap calls onPress once and shows no name', () => {
+    const onPress = jest.fn();
+    const tree = mount(<RoundIconButton label="Add event" renderIcon={() => null} onPress={onPress} />);
+    act(() => { button(tree).props.onPress(); });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(names(tree)).toHaveLength(0);
+  });
+
+  it('keeps the accessibility label', () => {
+    const tree = mount(<RoundIconButton label="Requests, 2 waiting" renderIcon={() => null} onPress={() => {}} />);
+    expect(button(tree).props.accessibilityLabel).toBe('Requests, 2 waiting');
+  });
+
+  it('the name is not inside the touchable (it would fade with it)', () => {
+    const tree = mount(<RoundIconButton label="Add event" renderIcon={() => null} onPress={() => {}} />);
+    act(() => { button(tree).props.onLongPress(); });
+    expect(button(tree).findAll((n) => n.props.testID === 'frame-icon-name')).toHaveLength(0);
+    expect(names(tree)).toHaveLength(1);
+  });
+
+  it("also runs the caller's own onLongPress", () => {
+    const onLongPress = jest.fn();
+    const tree = mount(<RoundIconButton label="Add" renderIcon={() => null} onPress={() => {}} onLongPress={onLongPress} />);
+    act(() => { button(tree).props.onLongPress(); });
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+    expect(names(tree)).toHaveLength(1);
+  });
+
+  it('align="end" holds the name to the right edge', () => {
+    const tree = mount(<RoundIconButton label="Filter" renderIcon={() => null} onPress={() => {}} nameAlign="end" />);
+    act(() => { button(tree).props.onLongPress(); });
+    expect(flat(names(tree)[0].props.style).right).toBe(0);
+  });
+});
+
+// 111 T004: InitialsCircle `solid`.
+describe.each(['white', 'dark'])('111 T004 InitialsCircle solid (%s)', (look) => {
+  beforeEach(() => { mockLook = look; });
+  const all = () => screenStyleColours(look);
+  const texts = (tree) => tree.root.findAllByType(Text);
+
+  it('draws the first and last initials, bold, in the on-accent colour on a solid accent circle', () => {
+    const tree = mount(<InitialsCircle solid name="Anna Maria Lopez" size={38} />);
+    expect(styleOf(tree, 'initials-circle')).toMatchObject({
+      width: 38, height: 38, borderRadius: 19, backgroundColor: all().te.filledPill,
+    });
+    const t = texts(tree);
+    expect(t).toHaveLength(1);
+    expect(t[0].props.children).toBe('AL');
+    expect(flat(t[0].props.style)).toMatchObject({ fontWeight: '700', color: all().te.onFilledPill });
+    expect(all().te.onFilledPill).toBe(look === 'dark' ? '#111820' : '#ffffff');
+  });
+
+  it('one word gives one initial; a photo still wins', () => {
+    expect(texts(mount(<InitialsCircle solid name="Reem" />))[0].props.children).toBe('R');
+    const pic = mount(<InitialsCircle solid name="Reem Naser" uri="https://img.example/r.png" />);
+    expect(pic.root.findAllByType(Image).length).toBeGreaterThan(0);
+    expect(texts(pic)).toHaveLength(0);
+  });
+
+  it('without the prop draws as before (no solid fill)', () => {
+    expect(styleOf(mount(<InitialsCircle name="Reem Naser" />), 'initials-circle').backgroundColor).toBeUndefined();
+  });
+
+  // 111 final review: the approved pictures draw the letters at Math.round(size * 0.38).
+  it('draws the letters 14 at 38 and 13 at 34 (the approved pictures)', () => {
+    expect(flat(texts(mount(<InitialsCircle solid name="Anna Lopez" size={38} />))[0].props.style).fontSize).toBe(14);
+    expect(flat(texts(mount(<InitialsCircle solid name="Anna Lopez" size={34} />))[0].props.style).fontSize).toBe(13);
+  });
+
+  // 111 final review: the letters must stay inside the circle at the largest system text size.
+  it('does not grow the letters with the system text size', () => {
+    expect(texts(mount(<InitialsCircle solid name="Anna Lopez" size={38} />))[0].props.allowFontScaling).toBe(false);
   });
 });

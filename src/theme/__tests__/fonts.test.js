@@ -15,6 +15,7 @@
 
 const HANDWRITING_FAMILY = 'Caveat';
 const ELEGANT_FAMILY = 'PlayfairDisplay';
+const BOOKSERIF_FAMILY = 'SourceSerif4';
 const DEFAULT_FAMILY = undefined; // journalLook.js's `default`: no fontFamily override.
 
 // `fonts.js` warns to the console (in __DEV__, which jest runs under) on a deliberately simulated
@@ -111,6 +112,84 @@ describe('fontFamilyFor', () => {
     expect(() => fontFamilyFor(42)).not.toThrow();
     expect(() => fontFamilyFor({})).not.toThrow();
     expect(fontFamilyFor(null)).toBe(DEFAULT_FAMILY);
+  });
+});
+
+describe('108: bookserif (Source Serif 4)', () => {
+  it('registers SourceSerif4_400Regular under the family name SourceSerif4', async () => {
+    const loadAsync = jest.fn(async () => undefined);
+    const { loadJournalFonts } = freshFonts({ loadAsync });
+    await loadJournalFonts();
+    const call = loadAsync.mock.calls.map((c) => c[0]).find((m) => Object.keys(m).includes(BOOKSERIF_FAMILY));
+    expect(call).toBeDefined();
+    expect(call[BOOKSERIF_FAMILY]).toBeTruthy();
+    const keys = loadAsync.mock.calls.map((c) => Object.keys(c[0])).flat();
+    expect(keys).not.toContain('SourceSerif4_400Regular');
+  });
+
+  it('is unavailable until loaded, then available and drawn in SourceSerif4', async () => {
+    const { loadJournalFonts, isFontAvailable, fontFamilyFor } = freshFonts();
+    expect(isFontAvailable('bookserif')).toBe(false);
+    expect(fontFamilyFor('bookserif')).toBe(DEFAULT_FAMILY);
+    await loadJournalFonts();
+    expect(isFontAvailable('bookserif')).toBe(true);
+    expect(fontFamilyFor('bookserif')).toBe(BOOKSERIF_FAMILY);
+  });
+
+  it('stays unavailable after a load failure, with the existing warning', async () => {
+    const loadAsync = jest.fn(async () => {
+      throw new Error('simulated font load failure');
+    });
+    const { loadJournalFonts, isFontAvailable } = freshFonts({ loadAsync });
+    await loadJournalFonts();
+    expect(isFontAvailable('bookserif')).toBe(false);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('bookserif could not be loaded'), expect.any(Error),
+    );
+  });
+
+  it('bumps the fonts version when it lands, so useFontsReady re-renders', async () => {
+    const loadAsync = jest.fn(async () => undefined);
+    const { loadJournalFonts, addFontsLoadedListener } = freshFonts({ loadAsync });
+    const seen = [];
+    addFontsLoadedListener((v) => seen.push(v));
+    await loadJournalFonts();
+    // One announcement per loadable font, derived from how many files were registered so adding
+    // a font never breaks this. Book serif is one of them, so at least three.
+    expect(loadAsync.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(seen.length).toBe(loadAsync.mock.calls.length);
+  });
+
+  it('useFontsReady re-renders a component when bookserif finishes loading', async () => {
+    const loadAsync = jest.fn(async () => undefined);
+    const { loadJournalFonts, useFontsReady, isFontAvailable } = freshFonts({ loadAsync });
+    // eslint-disable-next-line global-require
+    const TestRenderer = require('react-test-renderer');
+    // eslint-disable-next-line global-require
+    const ReactLib = require('react');
+    const { act } = TestRenderer;
+    const renders = [];
+    function Probe() {
+      const token = useFontsReady();
+      renders.push({ token, bookserif: isFontAvailable('bookserif') });
+      return null;
+    }
+
+    let tree;
+    await act(async () => {
+      tree = TestRenderer.create(ReactLib.createElement(Probe));
+    });
+    expect(renders[renders.length - 1].bookserif).toBe(false);
+    const before = renders[renders.length - 1].token;
+
+    await act(async () => {
+      await loadJournalFonts();
+    });
+
+    const last = renders[renders.length - 1];
+    expect(last.bookserif).toBe(true);
+    expect(last.token).not.toBe(before);
+    tree.unmount();
   });
 });
 
@@ -244,5 +323,15 @@ describe('addFontsLoadedListener (I2)', () => {
     await expect(loadJournalFonts()).resolves.toBeUndefined();
 
     expect(good).toHaveBeenCalled();
+  });
+});
+
+describe('fonts.js import path', () => {
+  it('imports Source Serif 4 from its single-weight entry, not the package root (which bundles all 16 weights)', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'fonts.js'), 'utf8');
+    expect(src).toMatch(/from '@expo-google-fonts\/source-serif-4\/400Regular'/);
+    expect(src).not.toMatch(/from '@expo-google-fonts\/source-serif-4'/);
   });
 });

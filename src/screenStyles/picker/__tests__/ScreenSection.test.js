@@ -156,3 +156,34 @@ describe('ScreenSection', () => {
     expect(has(tree, 'screen-styles-timeline-use')).toBe(true);
   });
 });
+
+// 111 T004: OptionRow `note`.
+describe('OptionRow note (111 T004)', () => {
+  const OptionRow = require('../OptionRow').default;
+  const { screenStyleColours } = require('../../../theme/screenStyleColours');
+  const mountRow = (props) => {
+    let tree;
+    act(() => {
+      tree = renderer.create(
+        <LookProvider initialLook="white"><OptionRow rowTestID="r" label="Elegant family cards" onPress={() => {}} {...props} /></LookProvider>,
+      );
+    });
+    mounted.push(tree);
+    return tree;
+  };
+
+  it('draws a secondary-colour help line under the label, framed or not', () => {
+    const framed = { row: '#fff', rowLine: '#ccc', c: '#d3a477', text: '#222' };
+    [undefined, framed].forEach((f) => {
+      const tree = mountRow({ note: 'Framed family groups', framed: f });
+      expect(allText(tree.root)).toEqual(['Elegant family cards', 'Framed family groups']);
+      const note = tree.root.findAllByType(Text).find((n) => textOf(n) === 'Framed family groups');
+      expect(flat(note).color).toBe(screenStyleColours('white').panel.secondary);
+    });
+  });
+
+  it('without a note draws only the label', () => {
+    expect(allText(mountRow({ framed: undefined }).root)).toEqual(['Elegant family cards']);
+    expect(allText(mountRow({ framed: { row: '#fff', rowLine: '#ccc', c: '#d3a477', text: '#222' } }).root)).toEqual(['Elegant family cards']);
+  });
+});

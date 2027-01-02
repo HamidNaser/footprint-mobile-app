@@ -7,7 +7,9 @@ import React, { memo, useCallback } from 'react';
 import { Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { makeStyles } from '../theme/makeStyles';
 
-const StarButton = memo(({ starred = false, onPress, name, style, glyphStyle }) => {
+// 111 T005: `glyphByState` ({ off, on } style objects) styles the glyph by state (an outline in one
+// colour, a filled star in another) and wins over a host's `glyphStyle`. Absent, the look is today's.
+const StarButton = memo(({ starred = false, onPress, name, style, glyphStyle, glyphByState }) => {
   const styles = useStyles();
   const handlePress = useCallback((event) => {
     event?.stopPropagation?.();
@@ -25,7 +27,7 @@ const StarButton = memo(({ starred = false, onPress, name, style, glyphStyle }) 
       accessibilityState={{ selected: starred }}
       testID="star-button"
     >
-      <Text style={[styles.glyph, starred && styles.glyphStarred, glyphStyle]}>{starred ? '★' : '☆'}</Text>
+      <Text style={[styles.glyph, starred && styles.glyphStarred, glyphStyle, glyphByState && (starred ? glyphByState.on : glyphByState.off)]}>{starred ? '★' : '☆'}</Text>
     </TouchableOpacity>
   );
 });
