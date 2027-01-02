@@ -39,7 +39,8 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
-import NewBranch from '../NewBranch';
+import NewBranch, { useBranchColours } from '../NewBranch';
+import { blendOver, branchConnector } from '../../../theme/branchColours';
 import NewAddRelativeScreen from '../NewAddRelativeScreen';
 import NewInviteScreen from '../../../screens/NewInviteScreen';
 import NewRequestsScreen from '../../../screens/NewRequestsScreen';
@@ -104,6 +105,11 @@ const luminance = (hex) => {
     .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
+// WCAG contrast ratio of two hex colours, computed here (not the app's own helper).
+const ratio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
 // A "light" card or field is one a person reads as white or pale. White is 1.0 and the White look's card (white
 // mixed with 10 to 21% of the accent) is above 0.6, while every Dark card, page, line, selected and pill fill
 // stays low and the strong fill, the brightest, reaches about 0.33 for a yellow cover. 0.35 sits just above that
@@ -145,30 +151,68 @@ describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
       expect(hostStyles(s.requests, 'new-requests-screen')[0].backgroundColor).toBe(colours.page);
     });
 
-    it('household cards, rules, connecting lines, edges and pills (Branch) are the frame values', () => {
+    // 111 T006: rewritten from the 088 case "household cards, rules, connecting lines, edges and pills
+    // (Branch) are the frame values" (open card on the strong edge, a gradient, the fixed connector,
+    // a pill): design A is one plain surface card with the neutral edge, open or closed; the dots are
+    // the full accent and the lines the accent blended over the page; there is no pill.
+    it('household cards, hairlines, dots and tree lines (Branch, design A) are the 103 values', () => {
       const root = mount(<NewBranch model={BRANCH_MODEL} />);
-      const cards = hostStyles(root, 'frame-card');
-      expect(cards.length).toBeGreaterThan(1);
-      // The first household is open (strong edge); the second closed (line).
-      expect(cards[0].borderColor).toBe(colours.panel.strongEdge);
-      expect(cards[1].borderColor).toBe(colours.panel.line);
-      // Each card is a gradient of the frame's card colours (open: the open card colours).
-      const stops = root.findAll((n) => n.props.stopColor).map((n) => n.props.stopColor);
-      expect(stops.length).toBeGreaterThan(0);
-      const allowed = [...colours.panel.card, ...colours.panel.openCard];
-      stops.forEach((c) => expect(allowed).toContain(c));
-      // Rules between rows.
+      const cards = hostStyles(root, 'new-household-frame');
+      expect(cards).toHaveLength(2);
+      // Open and closed alike: the surface, the neutral edge, no shadow, no gradient.
+      cards.forEach((c) => {
+        expect(c.backgroundColor).toBe(colours.panel.solid);
+        expect(c.borderColor).toBe(colours.panel.line);
+        expect(c.shadowOpacity).toBeUndefined();
+      });
+      expect(root.findAll((n) => n.props.stopColor)).toHaveLength(0);
+      // Hairlines between rows.
       const rules = hostStyles(root, 'new-branch-rule');
       expect(rules.length).toBeGreaterThan(0);
       rules.forEach((r) => expect(r.backgroundColor).toBe(colours.panel.line));
-      // Connecting lines and dots.
-      ['new-branch-rail-below', 'new-branch-dot', 'new-branch-upright', 'new-branch-branch'].forEach((id) => {
-        hostStyles(root, id).forEach((s) => expect(s.backgroundColor).toBe(colours.panel.connector));
+      // Dots: the full accent. Lines: the computed connector.
+      const dots = hostStyles(root, 'new-branch-dot');
+      expect(dots).toHaveLength(2);
+      dots.forEach((s) => expect(s.backgroundColor).toBe(colours.panel.accent));
+      const connector = branchConnector(look);
+      ['new-branch-line', 'new-branch-upright', 'new-branch-branch'].forEach((id) => {
+        hostStyles(root, id).forEach((s) => expect(s.backgroundColor).toBe(connector));
       });
-      // The closed household's "N people" pill.
-      const pills = hostStyles(root, 'frame-pill');
-      expect(pills.length).toBeGreaterThan(0);
-      pills.forEach((p) => expect(p.backgroundColor).toBe(colours.panel.mutedPill));
+      expect(hostStyles(root, 'new-branch-branch').length).toBeGreaterThan(0);
+      // No "N people" pill.
+      expect(hostStyles(root, 'frame-pill')).toHaveLength(0);
+    });
+
+    // 111 T006 (FR-010, FR-025, R6, SC-004): the connector is computed, never stored.
+    it('the Branch connector is the accent blended over the page, and reaches 3:1 on the page and the card', () => {
+      const expected = look === 'dark' ? '#8f7359' : '#a9846b';
+      expect(branchConnector(look)).toBe(expected);
+      expect(branchConnector(look)).toBe(blendOver(colours.page, colours.panel.accent, look === 'dark' ? 0.65 : 0.7));
+      // Not one of the stored roles: the old fixed connector is untouched and differs.
+      expect(branchConnector(look)).not.toBe(colours.panel.connector);
+      // Contrast, computed here: the line and the dot against the page and the card.
+      [branchConnector(look), colours.panel.accent].forEach((fg) => {
+        [colours.page, colours.panel.solid].forEach((bg) => {
+          expect(ratio(fg, bg)).toBeGreaterThanOrEqual(3);
+        });
+      });
+      // Text on the card: primary and secondary reach 4.5:1.
+      [colours.panel.text, colours.panel.secondary].forEach((fg) => expect(ratio(fg, colours.panel.solid)).toBeGreaterThanOrEqual(4.5));
+    });
+
+    it('useBranchColours gives the dot, the connector, the hairline, the surface and the text roles', () => {
+      let got;
+      function Probe() { got = useBranchColours(); return null; }
+      mount(<Probe />);
+      expect(got).toEqual({
+        dot: colours.panel.accent,
+        connector: branchConnector(look),
+        hairline: colours.panel.line,
+        surface: colours.panel.solid,
+        border: colours.panel.line,
+        text: colours.panel.text,
+        secondary: colours.panel.secondary,
+      });
     });
 
     it('a selected person row (Branch) is the frame selected fill with the strong edge', () => {

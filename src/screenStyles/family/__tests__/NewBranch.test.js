@@ -1,3 +1,5 @@
+// 111 T006: the drawing cases are rewritten to design A (see each case's note); the behaviour cases
+// are unchanged.
 // 088 T014: the New Branch tab. One card per household ("N people" below when open, a pill when
 // closed), today's opening rules and accessible name, the rows' second lines, stars and dots, the
 // children's lines (FR-025), the household dots and rail (FR-026), "No family recorded yet.", and
@@ -40,10 +42,11 @@ jest.mock('../../../services/FamilyService', () => ({
 jest.mock('../../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
 
 import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Platform, StyleSheet, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
-import NewBranch from '../NewBranch';
+import NewBranch, { BRANCH_FRAME, useBranchSizes } from '../NewBranch';
+import { branchConnector } from '../../../theme/branchColours';
 import NewFamilyView from '../NewFamilyView';
 import FamilyScreen from '../../../screens/FamilyScreen';
 import StarButton from '../../../components/StarButton';
@@ -89,6 +92,35 @@ const pressOf = (row) => row.findAll((n) => n.props.testID === 'new-person-press
 const dotsOf = (row) => row.findAll((n) => n.props.testID === 'new-person-dots' && typeof n.props.onPress === 'function'
   && typeof n.type !== 'string')[0];
 const linesTextOf = (row) => hosts(row, 'new-person-lines').map(textOf)[0];
+const layoutEvent = (layout) => ({ nativeEvent: { layout: { x: 0, width: 300, ...layout } } });
+const fire = (nodes, layout) => nodes.forEach((n) => { if (typeof n.props.onLayout === 'function') n.props.onLayout(layoutEvent(layout)); });
+const withId = (root, id) => root.findAll((n) => n.props.testID === id && typeof n.props.onLayout === 'function');
+// 111 T006: the measured layout the tree reads (react-test-renderer lays nothing out): household rows
+// 200 apart, each header at 1 (under the card's border) and 60 high; children 64 apart, each row 56 high.
+const ROW_STEP = 200;
+const HEADER = { y: 1, height: 60 };
+const CHILD_STEP = 64;
+const CHILD_ROW = 56;
+const measure = async (root) => {
+  await act(async () => {
+    hosts(root, 'new-household').forEach((h, i) => {
+      fire([h], { y: i * ROW_STEP, height: ROW_STEP - 8 });
+      fire(withId(h, 'new-household-toggle'), HEADER);
+      hosts(h, 'new-branch-children').forEach((list) => {
+        hosts(list, 'new-branch-child-item').forEach((item, j) => {
+          fire([item], { y: j * CHILD_STEP, height: CHILD_STEP });
+          fire(hosts(item, 'new-branch-child'), { y: 0, height: CHILD_ROW });
+        });
+      });
+    });
+  });
+};
+const hiddenFromA11y = (node) => {
+  for (let n = node; n; n = n.parent) {
+    if (n.props?.accessibilityElementsHidden === true && n.props?.importantForAccessibility === 'no-hide-descendants') return true;
+  }
+  return false;
+};
 
 describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
   const colours = () => screenStyleColours(look);
@@ -126,32 +158,96 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
   afterEach(() => { act(() => tree?.unmount()); tree = null; });
 
   describe('household cards', () => {
-    it('one card per household, headed "X\'s Family"; open shows "N people" below, closed a pill', async () => {
+    // 111 T006: rewritten from "one card per household, headed "X's Family"; open shows "N people"
+    // below, closed a pill" (pill when closed, strong edge when open): "N people" is under the name
+    // open or closed, never a pill, and both use the same neutral card.
+    it('one card per household, headed "X\'s Family", "N people" under the name open or closed, never a pill', async () => {
       const root = await draw(makeModel());
       expect(hosts(root, 'new-household')).toHaveLength(2);
       expect(hosts(root, 'new-household-name').map(textOf)).toEqual(["Hamid's Family", "Mahmoud's Family"]);
       const [first, second] = hosts(root, 'new-household');
-      // Open: "4 people" below the name, an up chevron, no pill, the strong edge.
+      // Open: "4 people" under the name, an up chevron.
       expect(hosts(first, 'new-household-count').map(textOf)).toEqual(['4 people']);
-      expect(hosts(first, 'frame-pill')).toHaveLength(0);
       expect(hosts(first, 'icon-chevron-up')).toHaveLength(1);
-      expect(styleOf(hosts(first, 'frame-card')[0]).borderColor).toBe(colours().panel.strongEdge);
-      // Closed: an "N people" pill and a down chevron, nothing of the body.
-      expect(hosts(second, 'new-household-count')).toHaveLength(0);
-      expect(hosts(second, 'frame-pill-label').map(textOf)).toEqual(['3 people']);
+      // Closed: "3 people" the same way, a down chevron, nothing of the body.
+      expect(hosts(second, 'new-household-count').map(textOf)).toEqual(['3 people']);
       expect(hosts(second, 'icon-chevron-down')).toHaveLength(1);
       expect(rowsOf(second)).toHaveLength(0);
-      expect(styleOf(hosts(second, 'frame-card')[0]).borderColor).toBe(colours().panel.line);
+      expect(hosts(root, 'frame-pill')).toHaveLength(0);
+      // Both the same neutral frame: no accent ring when open (FR-016).
+      const frames = hosts(root, 'new-household-frame').map(styleOf);
+      expect(frames.map((f) => f.borderColor)).toEqual([colours().panel.line, colours().panel.line]);
     });
 
+    // 111 T006: rewritten from the same name (the open card's edge differed): both cards are alike.
     it('"1 person" for one; no faces and no colour per household', async () => {
       const lone = { ...ME, spouse: null, children: [], linksDown: false };
       const root = await draw(makeModel({ tree: { branchData: { branches: [lone, OTHERS] } } }));
-      expect(hosts(root, 'new-household-count').map(textOf)).toEqual(['1 person']);
-      const [a, b] = hosts(root, 'frame-card').map(styleOf);
-      // Only the open card's edge differs; both are the frame's own colours.
-      expect([a.borderColor, b.borderColor]).toEqual([colours().panel.strongEdge, colours().panel.line]);
+      expect(hosts(root, 'new-household-count').map(textOf)).toEqual(['1 person', '2 people']);
+      const [a, b] = hosts(root, 'new-household-frame').map(styleOf);
+      expect(a).toEqual(b);
+      expect(a.backgroundColor).toBe(colours().panel.solid);
       expect(hosts(root, 'family-face')).toHaveLength(0);
+    });
+
+    // 111 T006 (FR-006, FR-017, FR-016): the household header and design A's card.
+    it('design A: one surface card per household, radius 12, 1pt neutral border, no shadow, 8 between cards', async () => {
+      const root = await draw(makeModel({ tree: { branchData: { branches: [ME, PARENTS, OTHERS] } } }));
+      const frames = hosts(root, 'new-household-frame');
+      expect(frames).toHaveLength(3);
+      frames.forEach((f) => {
+        const st = styleOf(f);
+        expect(st).toMatchObject({ borderRadius: 12, borderWidth: 1, borderColor: colours().panel.line, backgroundColor: colours().panel.solid });
+        ['shadowOpacity', 'shadowColor', 'elevation'].forEach((k) => expect(st[k]).toBeUndefined());
+        // Header and body share this one surface: no inner card or panel.
+        expect(hosts(f, 'frame-card')).toHaveLength(0);
+        expect(f.findAll((n) => typeof n.type === 'string' && n !== f && styleOf(n)?.backgroundColor === colours().panel.solid)).toHaveLength(0);
+      });
+      const rows = hosts(root, 'new-household').map(styleOf);
+      expect(rows.map((r) => r.marginBottom)).toEqual([8, 8, undefined]);
+      expect(BRANCH_FRAME).toEqual({ gutter: 16, cardGap: 8, inset: 12, radius: 12, border: 1 });
+    });
+
+    it('the header: min 56, padding 12 / 8, name 17/22 semibold, "N people" 12/16 secondary, chevron 20 in a 44/48 target at the end', async () => {
+      const root = await draw(makeModel());
+      const target = Platform.OS === 'android' ? 48 : 44;
+      hosts(root, 'new-household-toggle').forEach((t) => {
+        expect(styleOf(t)).toMatchObject({ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 12, paddingVertical: 8 });
+        ['left', 'right', 'paddingLeft', 'paddingRight', 'marginLeft', 'marginRight'].forEach((k) => expect(styleOf(t)[k]).toBeUndefined());
+        // No accent anywhere in the header: no ring, no fill.
+        expect(styleOf(t).borderColor).toBeUndefined();
+        expect(styleOf(t).backgroundColor).toBeUndefined();
+      });
+      hosts(root, 'new-household-name').forEach((n) => expect(styleOf(n)).toMatchObject({ fontSize: 17, lineHeight: 22, fontWeight: '600', color: colours().panel.text }));
+      hosts(root, 'new-household-count').forEach((n) => expect(styleOf(n)).toMatchObject({ fontSize: 12, lineHeight: 16, color: colours().panel.secondary }));
+      const chevrons = hosts(root, 'new-household-chevron');
+      expect(chevrons).toHaveLength(2);
+      chevrons.forEach((c) => {
+        expect(styleOf(c)).toMatchObject({ width: target, height: target, alignItems: 'center', justifyContent: 'center' });
+        // The chevron is the last thing in the header: at the end side.
+        expect(c.parent.children[c.parent.children.length - 1]).toBe(c);
+      });
+      const icons = [...hosts(root, 'icon-chevron-up'), ...hosts(root, 'icon-chevron-down')];
+      icons.forEach((i) => { expect(i.props.width).toBe(20); expect(i.props.height).toBe(20); });
+    });
+
+    it('useBranchSizes: the handoff sizes, with the 44 (iOS) / 48 (Android) target', async () => {
+      let got;
+      function Probe() { got = useBranchSizes(); return null; }
+      await act(async () => { tree = renderer.create(<Probe />); });
+      expect(got).toEqual({
+        header: { minHeight: 56, paddingHorizontal: 12, paddingVertical: 8 },
+        name: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
+        count: { fontSize: 12, lineHeight: 16 },
+        chevron: 20,
+        target: Platform.OS === 'android' ? 48 : 44,
+        dot: 6,
+        line: 1.25,
+        childrenLabel: { fontSize: 12.5, lineHeight: 17, marginTop: 8, marginBottom: 4 },
+        childGutter: 16,
+        uprightInset: 4,
+        branchGap: 3,
+      });
     });
 
     it('the accessible name is "X\'s Family, N people" with the expanded state', async () => {
@@ -197,19 +293,38 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
   });
 
   describe('the open card', () => {
-    it('head, spouse, "Children · N" and the children, each part below a 1px line rule', async () => {
+    // 111 T006: rewritten from "head, spouse, "Children · N" and the children, each part below a 1px
+    // line rule" (rules 6 above and below, circles 32/26): hairlines inset 12, Branch rows, circles 38/34.
+    it('head, spouse, "Children · N" and the children; a hairline inset 12 under the header, between adults and before "Children"', async () => {
       const root = await draw(makeModel());
       const [first] = hosts(root, 'new-household');
       expect(hosts(first, 'new-person-name').map(textOf)).toEqual(['Hamid Naser', 'Sarah Naser', 'Zain Naser', 'Layla Naser']);
       expect(hosts(first, 'new-branch-children-label').map(textOf)).toEqual(['Children · 2']);
       const rules = hosts(first, 'new-branch-rule');
-      expect(rules).toHaveLength(3); // under the header, under the head, under the spouse
+      expect(rules).toHaveLength(3); // under the header, between the adults, before "Children"
+      // The body is padded 4 and each hairline 8 more at both ends: 12 from the card, as the rows' content.
+      const body = hosts(first, 'new-household-body')[0];
+      expect(styleOf(body)).toMatchObject({ paddingHorizontal: 4 });
       rules.forEach((r) => {
-        expect(styleOf(r)).toMatchObject({ height: 1, marginVertical: 6, backgroundColor: colours().panel.line });
+        expect(styleOf(r)).toEqual({ height: 1, marginStart: 8, marginEnd: 8, backgroundColor: colours().panel.line });
       });
-      // Children are smaller circles.
+      // Order: hairline, head, hairline, spouse, hairline, "Children · N".
+      const parts = ['new-branch-rule', 'new-person-row', 'new-branch-children-label'];
+      const order = body.findAll((n) => typeof n.type === 'string' && parts.includes(n.props.testID)
+        && !(n.props.testID === 'new-person-row' && hosts(root, 'new-branch-children')[0].findAll((m) => m === n).length)).map((n) => n.props.testID);
+      expect(order.slice(0, 6)).toEqual(['new-branch-rule', 'new-person-row', 'new-branch-rule', 'new-person-row', 'new-branch-rule', 'new-branch-children-label']);
+      // Branch rows: circles 38, children 34.
       const circles = hosts(first, 'initials-circle').map((c) => styleOf(c).width);
-      expect(circles).toEqual([32, 32, 26, 26]);
+      expect(circles).toEqual([38, 38, 34, 34]);
+      hosts(first, 'new-person-press').forEach((p) => expect(styleOf(p).minHeight).toBe(56));
+    });
+
+    it('"Children · N" is 12.5/17 secondary, 8 above and 4 below, at the content inset', async () => {
+      const root = await draw(makeModel());
+      const [label] = hosts(root, 'new-branch-children-label');
+      expect(styleOf(label)).toEqual({
+        fontSize: 12.5, lineHeight: 17, marginTop: 8, marginBottom: 4, paddingStart: 8, color: colours().panel.secondary,
+      });
     });
 
     it('every second-line form: years, "(wife) · Born Y", "(husband)", "with X", "Added by hand, no account"', async () => {
@@ -231,7 +346,9 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
       expect(hosts(root, 'new-branch-children-label')).toHaveLength(0);
     });
 
-    it('a star (today\'s words, 17px text colour) on every row but your own, under today\'s conditions', async () => {
+    // 111 T006: rewritten from "a star (today's words, 17px text colour) on every row but your own,
+    // under today's conditions": the star is 20, outline secondary / filled accent, in a 44/48 column.
+    it('a star (today\'s words, 20, secondary outline or accent fill, in a 44/48 target) on every row but your own, under today\'s conditions', async () => {
       const root = await draw(makeModel());
       // starFor is never asked about you; it decides for everyone else (no account: no star).
       expect(fakeStarFor.mock.calls.map((c) => c[0])).not.toContain('u-me');
@@ -240,10 +357,12 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
       expect(stars.map((s) => s.props.accessibilityLabel)).toEqual(['Remove Sarah Naser from Favorites', 'Add Zain Naser to Favorites']);
       expect(hosts(rowNamed(root, 'Sarah Naser'), 'star-button')).toHaveLength(1);
       expect(hosts(rowNamed(root, 'Zain Naser'), 'star-button')).toHaveLength(1);
+      const target = Platform.OS === 'android' ? 48 : 44;
       stars.forEach((s) => {
         const glyph = s.findAllByType(Text)[0];
-        expect(StyleSheet.flatten(glyph.props.style)).toMatchObject({ fontSize: 17, color: colours().panel.text });
-        expect(styleOf(s)).toMatchObject({ minWidth: 44, minHeight: 44 });
+        const on = s.props.accessibilityLabel.startsWith('Remove');
+        expect(StyleSheet.flatten(glyph.props.style)).toMatchObject({ fontSize: 20, color: on ? colours().panel.accent : colours().panel.secondary });
+        expect(styleOf(s)).toMatchObject({ minWidth: target, minHeight: target });
       });
       // One stable glyph style for every star.
       const glyphStyles = fakeStarFor.mock.calls.map((c) => c[3]);
@@ -295,108 +414,144 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
     });
   });
 
-  describe('children lines (FR-025)', () => {
-    it.each([1, 2, 6])('%i children: every child has its branch; the last upright stops at the middle', async (n) => {
+  // 111 T006: the children-lines cases are rewritten from "%i children: every child has its branch;
+  // the last upright stops at the middle" (2px pieces inside each row, at 14, percentage offsets): one
+  // 1.25 upright in the 16 nested gutter, measured with onLayout, and a branch to each circle.
+  describe('children lines (FR-012, FR-013)', () => {
+    it.each([1, 2, 6])('%i children: a branch to each child\'s circle (gap 3); the upright ends at the last child\'s centre', async (n) => {
       const kids = Array.from({ length: n }, (_, i) => kid(`k${i}`, `Kid ${'Long name '.repeat(i)}${i}`));
       const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...ME, children: kids, linksDown: false }] } } }));
-      const rows = hosts(root, 'new-branch-child');
-      expect(rows).toHaveLength(n);
-      const connector = colours().panel.connector;
-      rows.forEach((row, i) => {
-        const last = i === n - 1;
-        expect(styleOf(row)).toMatchObject({ paddingLeft: 24, paddingVertical: 4 });
-        // Every child: one branch at half height, 2px, from 14, 18 long (14 + 18 = the circle at 32).
-        const branches = hosts(row, 'new-branch-branch');
-        expect(branches).toHaveLength(1);
-        expect(styleOf(branches[0])).toEqual({
-          position: 'absolute', left: 14, top: '50%', marginTop: -1, width: 18, height: 2, backgroundColor: connector,
+      await measure(root);
+      const connector = branchConnector(look);
+      const [list] = hosts(root, 'new-branch-children');
+      // The nested gutter: the list is padded 24 (the 8 to the content inset plus the 16 gutter), so
+      // each child's circle starts 32 in (its row pads 8).
+      expect(styleOf(list)).toMatchObject({ paddingStart: 24 });
+      expect(hosts(root, 'new-branch-child')).toHaveLength(n);
+      const branches = hosts(root, 'new-branch-branch');
+      expect(branches).toHaveLength(n);
+      branches.forEach((b, i) => {
+        // From the upright (4 into the gutter: 12) to 3 short of the circle at 32: 17 long, at the child's centre.
+        expect(styleOf(b)).toEqual({
+          position: 'absolute', start: 12, width: 17, height: 1.25, top: i * CHILD_STEP + CHILD_ROW / 2 - 0.625, backgroundColor: connector,
         });
-        // Every child: one upright at 14, 2px, from -1; full height, or the last to the middle plus 2.
-        expect(hosts(row, 'new-branch-upright')).toHaveLength(last ? 0 : 1);
-        expect(hosts(row, 'new-branch-upright-last')).toHaveLength(last ? 1 : 0);
-        const upright = hosts(row, last ? 'new-branch-upright-last' : 'new-branch-upright')[0];
-        expect(styleOf(upright)).toEqual(last
-          ? { position: 'absolute', left: 14, top: -1, bottom: '50%', marginBottom: -2, width: 2, backgroundColor: connector }
-          : { position: 'absolute', left: 14, top: -1, bottom: 0, width: 2, backgroundColor: connector });
-        // The child's row sits inside the line piece's row, drawn first, so the line views come
-        // after it and are drawn above it (a selected row's fill never hides the branch).
-        expect(rowsOf(row)).toHaveLength(1);
-        const order = row.children.map((c) => (typeof c === 'string' ? c : c.props.testID));
-        expect(order[0]).toBeUndefined(); // the NewPersonRow element (a composite, no testID prop)
-        expect(order.slice(1)).toEqual([last ? 'new-branch-upright-last' : 'new-branch-upright', 'new-branch-branch']);
       });
-      // No borders are used for any line.
-      rows.forEach((row) => expect(styleOf(row).borderLeftWidth).toBeUndefined());
+      const uprights = hosts(root, 'new-branch-upright');
+      expect(uprights).toHaveLength(1);
+      expect(styleOf(uprights[0])).toEqual({
+        position: 'absolute', start: 12, width: 1.25, top: 0, height: (n - 1) * CHILD_STEP + CHILD_ROW / 2, backgroundColor: connector,
+      });
+      // The lines are drawn after the rows (above a selected row's fill); no borders are used.
+      const order = list.children.map((c) => (typeof c === 'string' ? c : c.props.testID));
+      expect(order[order.length - 1]).toBe('new-branch-child-lines');
+      hosts(root, 'new-branch-child').forEach((row) => expect(styleOf(row)?.borderLeftWidth).toBeUndefined());
+    });
+
+    it('no upright before the children are measured; the branches wait unseen', async () => {
+      const root = await draw(makeModel());
+      expect(hosts(root, 'new-branch-upright')).toHaveLength(0);
+      hosts(root, 'new-branch-branch').forEach((b) => expect(styleOf(b).opacity).toBe(0));
     });
   });
 
-  it('no line, dot or rail view takes a touch', async () => {
+  // 111 T006: rewritten from "no line, dot or rail view takes a touch" (the rail ids): the new pieces.
+  it('no line, dot or branch view takes a touch, and all are hidden from screen readers', async () => {
     const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...ME, linksDown: true }, PARENTS] } }, people: { selectedId: 'dad' } }));
-    const ids = ['new-branch-upright', 'new-branch-upright-last', 'new-branch-branch', 'new-branch-dot', 'new-branch-rail-above', 'new-branch-rail-below'];
+    await measure(root);
+    const ids = ['new-branch-upright', 'new-branch-branch', 'new-branch-dot', 'new-branch-line'];
     const views = ids.flatMap((id) => hosts(root, id));
     expect(views.length).toBeGreaterThanOrEqual(7);
-    views.forEach((v) => expect(v.props.pointerEvents).toBe('none'));
+    views.forEach((v) => {
+      expect(v.props.pointerEvents).toBe('none');
+      expect(hiddenFromA11y(v)).toBe(true);
+    });
+    // Logical sides only.
+    views.forEach((v) => ['left', 'right'].forEach((k) => expect(styleOf(v)[k]).toBeUndefined()));
   });
 
-  describe('household dots and rail (FR-026)', () => {
-    it('a 10px dot at each household; a rail only where `linksDown`', async () => {
+  // 111 T006: the household-tree cases are rewritten from "household dots and rail (FR-026)" (a 10px
+  // dot at a fixed 17, 2px rail halves through a 5 gap): a 6 accent dot at the measured header
+  // centre, one 1.25 connector line from dot to dot.
+  describe('household dots and line (FR-010)', () => {
+    const centre = (i) => i * ROW_STEP + HEADER.y + HEADER.height / 2;
+
+    it('a 6 dot in the full accent at each header\'s centre; a line only where `linksDown`', async () => {
       const a = { ...ME, linksDown: true };
       const b = { ...PARENTS, linksDown: false };
       const c = { ...OTHERS, linksDown: false };
       const root = await draw(makeModel({ tree: { branchData: { branches: [a, b, c] } } }));
+      await measure(root);
       const households = hosts(root, 'new-household');
-      const connector = colours().panel.connector;
       households.forEach((h) => {
         const [dot] = hosts(h, 'new-branch-dot');
-        expect(styleOf(dot)).toMatchObject({ width: 10, height: 10, borderRadius: 5, backgroundColor: connector });
+        // In the row's 16 gutter, centred; level with the header's measured centre (1 + 60 / 2).
+        expect(styleOf(dot)).toEqual({
+          position: 'absolute', start: 5, width: 6, height: 6, borderRadius: 3, top: HEADER.y + HEADER.height / 2 - 3, backgroundColor: colours().panel.accent,
+        });
+        expect(styleOf(hosts(h, 'new-branch-gutter')[0])).toMatchObject({ width: 16 });
       });
-      const pieces = households.map((h) => [hosts(h, 'new-branch-rail-above').length, hosts(h, 'new-branch-rail-below').length]);
-      expect(pieces).toEqual([[0, 1], [1, 0], [0, 0]]);
-      const below = styleOf(hosts(households[0], 'new-branch-rail-below')[0]);
-      const above = styleOf(hosts(households[1], 'new-branch-rail-above')[0]);
-      // Solid 2px, the same left, meeting at the dot's centre; below runs to the row's bottom, which
-      // includes the gap between cards, and above starts at the next row's top: unbroken.
-      expect(below).toMatchObject({ width: 2, backgroundColor: connector });
-      expect(above).toMatchObject({ width: 2, top: 0, backgroundColor: connector });
-      expect(above.left).toBe(below.left);
-      const dot = styleOf(hosts(households[0], 'new-branch-dot')[0]);
-      expect(below.top).toBe(dot.top + 5);
-      expect(above.height).toBe(dot.top + 5);
-      expect(below.left + 1).toBe(dot.left + 5);
-      expect(styleOf(households[0]).paddingBottom).toBe(5);
-      expect(styleOf(households[2]).paddingBottom).toBeUndefined();
-      // The gutter stretches to the card, not into the row's 5px padding: the rail below reaches
-      // past the gutter by exactly that gap, to the row's outer edge, where the next rail starts.
-      expect(below.bottom).toBe(-styleOf(households[0]).paddingBottom);
+      const lines = hosts(root, 'new-branch-line');
+      expect(lines).toHaveLength(1);
+      expect(styleOf(lines[0])).toEqual({
+        position: 'absolute', start: 7.375, width: 1.25, top: centre(0), height: centre(1) - centre(0), backgroundColor: branchConnector(look),
+      });
+      expect(lines[0].props.testID).toBe('new-branch-line');
     });
 
-    it('a rail below the last household stops at its own edge (no gap follows)', async () => {
+    it('none below the last household, even when it `linksDown`', async () => {
       const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...PARENTS, linksDown: false }, { ...ME, linksDown: true }] } } }));
-      const last = hosts(root, 'new-household')[1];
-      expect(styleOf(hosts(last, 'new-branch-rail-below')[0]).bottom).toBe(0);
+      await measure(root);
+      expect(hosts(root, 'new-branch-line')).toHaveLength(0);
     });
 
-    it('a chain with a missing link has no line across the gap', async () => {
+    it('a chain with a missing link has no line across it', async () => {
       const root = await draw(makeModel({
         tree: { branchData: { branches: [{ ...ME, linksDown: false }, { ...PARENTS, linksDown: true }, OTHERS] } },
       }));
-      const pieces = hosts(root, 'new-household').map((h) => [hosts(h, 'new-branch-rail-above').length, hosts(h, 'new-branch-rail-below').length]);
-      expect(pieces).toEqual([[0, 0], [0, 1], [1, 0]]);
+      await measure(root);
+      const lines = hosts(root, 'new-branch-line').map(styleOf);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ top: centre(1), height: centre(2) - centre(1) });
     });
 
     it('a single household has a dot only', async () => {
-      const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...ME, linksDown: false }] } } }));
+      const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...ME, linksDown: true }] } } }));
+      await measure(root);
       expect(hosts(root, 'new-branch-dot')).toHaveLength(1);
-      expect(hosts(root, 'new-branch-rail-above')).toHaveLength(0);
-      expect(hosts(root, 'new-branch-rail-below')).toHaveLength(0);
+      expect(hosts(root, 'new-branch-line')).toHaveLength(0);
+    });
+
+    it('positions come from the layout: a taller header moves the dot and the line; before it, nothing shows', async () => {
+      const root = await draw(makeModel());
+      expect(hosts(root, 'new-branch-line')).toHaveLength(0);
+      hosts(root, 'new-branch-dot').forEach((d) => expect(styleOf(d).opacity).toBe(0));
+      await measure(root);
+      await act(async () => { fire(withId(hosts(root, 'new-household')[0], 'new-household-toggle'), { y: 1, height: 90 }); });
+      expect(styleOf(hosts(hosts(root, 'new-household')[0], 'new-branch-dot')[0])).toMatchObject({ top: 1 + 45 - 3 });
+      expect(styleOf(hosts(root, 'new-branch-line')[0])).toMatchObject({ top: 46, height: centre(1) - 46 });
+      hosts(root, 'new-branch-dot').forEach((d) => expect(styleOf(d).opacity).toBeUndefined());
     });
   });
 
-  it('every Text is in the frame text colour', async () => {
+  // 111 T006: rewritten from "every Text is in the frame text colour": names in primary text, second
+  // lines, counts and "Children" in secondary, the star in its state's colour, initials on the accent.
+  it('every Text sets a frame colour: primary, secondary, the star\'s accent, or the initials on the accent', async () => {
     const root = await draw(makeModel({ people: { selectedId: 'sis' } }));
     const colors = root.findAllByType(Text).map((t) => StyleSheet.flatten(t.props.style).color);
     expect(colors.length).toBeGreaterThan(10);
-    expect(new Set(colors)).toEqual(new Set([colours().panel.text]));
+    colors.forEach((c) => expect(c).toBeTruthy());
+    const allowed = [colours().panel.text, colours().panel.secondary, colours().panel.accent, colours().te.onFilledPill];
+    colors.forEach((c) => expect(allowed).toContain(c));
+    hosts(root, 'new-person-name').forEach((n) => expect(styleOf(n).color).toBe(colours().panel.text));
+  });
+
+  it('look="cards" is the default, and the same element switches look without losing the open households', async () => {
+    const root = await draw(makeModel());
+    await act(async () => { toggles(root)[1].props.onPress(); });
+    const before = toggles(root).map((t) => t.props.accessibilityState.expanded);
+    await act(async () => { tree.update(<NewBranch model={model} look="cards" />); });
+    expect(toggles(root).map((t) => t.props.accessibilityState.expanded)).toEqual(before);
+    expect(hosts(root, 'new-household-frame').map((f) => styleOf(f).borderRadius)).toEqual([12, 12]);
   });
 });
 
