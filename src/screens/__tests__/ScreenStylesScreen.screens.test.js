@@ -480,3 +480,58 @@ describe('T019: nothing registered keeps today\'s look (SC-001, R9)', () => {
     expect(tree.root.findAll((n) => n.type === Text && textOf(n) === '\u2713 In use')).toEqual([]);
   });
 });
+
+// ---- 111 T012: Family becomes "Family tree style" (A / B); the other screens keep Classic / New
+
+describe('111 T012: Family tree style beside the other screens (FR-019 to FR-021)', () => {
+  const { FamilyTreeStyleService } = require('../../screenStyles/family/familyTreeStyle');
+  const rowsOf = (tree, screen) => hosts(tree, (n) => new RegExp(`^screen-styles-${screen}-option-`).test(n.props.testID ?? ''))
+    .map((n) => n.props.testID);
+
+  beforeEach(() => { FamilyTreeStyleService.resetForTests(); });
+
+  it('Family shows exactly the two tree styles; Home, Journal, Friends, Timeline and Events keep Classic and New', async () => {
+    register(...SCREEN_IDS);
+    const tree = await render();
+    expect(rowsOf(tree, 'family')).toEqual(['screen-styles-family-option-cards', 'screen-styles-family-option-open']);
+    ['home', 'journal', 'friends', 'timeline', 'events'].forEach((screen) => {
+      expect(rowsOf(tree, screen)).toEqual([`screen-styles-${screen}-option-classic`, `screen-styles-${screen}-option-new`]);
+    });
+    // The page's order is kept, with "Family tree style" inside the Family section.
+    const texts = allText(tree.root);
+    expect(texts.filter((t) => HEADING.test(t))).toEqual(ORDER);
+    const at = texts.indexOf('Family tree style');
+    expect(at).toBeGreaterThan(texts.indexOf('FAMILY SCREEN'));
+    expect(at).toBeLessThan(texts.indexOf('FRIENDS SCREEN'));
+  });
+
+  it('no Classic or New choice for Family, even with the account\'s Family saved as New', async () => {
+    register('home', 'family');
+    mockGetAppearance.mockResolvedValue(appearance({ family: 'new' }));
+    const tree = await render();
+    expect(any(tree, 'screen-styles-family-option-classic')).toBeUndefined();
+    expect(any(tree, 'screen-styles-family-option-new')).toBeUndefined();
+    expect(any(tree, 'screen-styles-family-in-use-new')).toBeUndefined();
+    // Only Home's Classic row says "Classic".
+    expect(tree.root.findAll((n) => n.type === Text && textOf(n) === 'Classic')).toHaveLength(2); // Home and Places
+  });
+
+  it('"Use this style" on Family saves open on the phone only and moves "In use"; Home is untouched', async () => {
+    register('home', 'family');
+    const save = jest.spyOn(FamilyTreeStyleService, 'save');
+    const tree = await render();
+    expect(disabled(tree, 'screen-styles-family-use')).toBe(true);
+    await press(any(tree, 'screen-styles-family-option-open'));
+    expect(disabled(tree, 'screen-styles-family-use')).toBe(false);
+    await press(any(tree, 'screen-styles-family-use'));
+    expect(save).toHaveBeenCalledWith('u-owner', 'open');
+    expect(host(tree, 'screen-styles-family-in-use-open')).toBeDefined();
+    expect(host(tree, 'screen-styles-family-in-use-cards')).toBeUndefined();
+    expect(host(tree, 'screen-styles-family-option-open').props.accessibilityState).toEqual({ selected: true });
+    expect(mockUpdateScreenStyle).not.toHaveBeenCalled();
+    expect(mockUpdateScreenStyles).not.toHaveBeenCalled();
+    expect(host(tree, 'screen-styles-home-in-use-classic')).toBeDefined();
+    expect(disabled(tree, 'screen-styles-family-use')).toBe(true);
+    save.mockRestore();
+  });
+});

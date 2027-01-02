@@ -7,6 +7,10 @@
  * Invented people, given as plain data, with initials and no pictures. It makes no request, sets no
  * timer and reads no navigator, account, safe area or network picture, so `NewHeader` (which reads
  * the navigator and the account) is not used: the title is drawn from the same script font.
+ *
+ * 111 T012: optional `look` ('cards' A | 'open' B) draws the Branch in that design, with the Family
+ * screen's plain "Your family" toolbar heading, for Settings' "Family tree style" rows. Without it
+ * the preview is exactly as before.
  */
 import React from 'react';
 import { Text, View } from 'react-native';
@@ -62,7 +66,7 @@ const layout = {
   body: { paddingHorizontal: 12 },
 };
 
-export default function NewFamilyPreview() {
+export default function NewFamilyPreview({ look } = {}) {
   const colours = useFrameColours();
   const scriptFont = useScriptFont();
   return (
@@ -72,8 +76,8 @@ export default function NewFamilyPreview() {
           <Text numberOfLines={1} style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}>Family</Text>
           <UnderlineTabs large tabs={TABS} activeId="me" onChange={noop} />
           <View style={layout.body}>
-            <HeadingRow title="YOUR FAMILY" />
-            <NewBranch model={MODEL} />
+            {look ? <HeadingRow plain title="Your family" /> : <HeadingRow title="YOUR FAMILY" />}
+            {look ? <NewBranch model={MODEL} look={look} /> : <NewBranch model={MODEL} />}
           </View>
         </NewPage>
       </View>
