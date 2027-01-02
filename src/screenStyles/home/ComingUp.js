@@ -22,7 +22,8 @@ import { HOME_ALL_EVENTS, HOME_COMING_UP } from './wording';
 const layout = {
   link: { minHeight: 44, justifyContent: 'center', paddingLeft: 8 },
   linkText: { fontSize: 12, fontWeight: '600' },
-  card: { overflow: 'hidden', paddingVertical: 2 },
+  // 110 T011 (FR-017): corners 14 and 12 below, like the memory cards; the list gives the 12 sides.
+  card: { overflow: 'hidden', paddingVertical: 2, marginBottom: 12 },
 };
 
 export function ComingUp({ events, today }) {
@@ -49,7 +50,7 @@ export function ComingUp({ events, today }) {
           </Text>
         </Pressable>
       </HeadingRow>
-      <Card tone="panel" style={layout.card}>
+      <Card tone="panel" radius={14} style={layout.card}>
         {upcoming.map((event) => (
           <HomeEventLine key={event.id} event={event} />
         ))}

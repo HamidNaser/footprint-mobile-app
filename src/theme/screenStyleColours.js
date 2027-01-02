@@ -54,9 +54,6 @@ const shadow = (colour, opacity) => ({
   shadowRadius: 3,
 });
 
-const CALENDAR = { body: WHITE, edge: '#d9d9de', top: '#ff4d5e', rings: '#5b3b8c', star: '#ffb300' };
-const BELL = { body: '#ffb300', clapper: '#e8890c' };
-
 const FIXED = {
   white: {
     page: '#f8f5ef', card: '#ffffff', accent: '#875333', text: '#302b25', secondary: '#686762',
@@ -163,7 +160,8 @@ export function screenStyleColours(look) {
     kinds: kindsFor(dark, f.card),
     calendar,
     tabBar,
-    header: { title: f.text, calendar: { ...CALENDAR }, bell: { ...BELL } },
+    // 110 T010: the header's calendar and bell are drawn in panel.strong now; their own roles are gone.
+    header: { title: f.text },
   };
 }
 

@@ -308,3 +308,65 @@ describe.each(['white', 'dark'])('HeadingRow (%s)', (look) => {
     expect(byId(mount(<HeadingRow title="X" />), 'round-icon-button')).toHaveLength(0);
   });
 });
+
+// 110 T009 fix round 1: a right-edge icon's name is held to its right edge.
+describe('right-edge icon names (110 T009)', () => {
+  beforeEach(() => { mockLook = 'white'; });
+  const longPress = (tree) => act(() => { tree.root.findAllByType(RoundIconButton).forEach((b) => b.findByProps({ testID: 'round-icon-button' }).props.onLongPress()); });
+  const nameStyle = (tree) => flat(byId(tree, 'frame-icon-name')[0].props.style);
+  const icon = () => null;
+
+  it('UnderlineTabs trailing button passes nameAlign end', () => {
+    const tabs = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} trailing={{ label: 'Filter', renderIcon: icon, onPress: () => {} }} />);
+    expect(tree.root.findByType(RoundIconButton).props.nameAlign).toBe('end');
+    longPress(tree);
+    expect(nameStyle(tree).right).toBe(0);
+  });
+
+  it('HeadingRow: the last action is end-aligned by default, others centred, own setting wins', () => {
+    const tree = mount(<HeadingRow title="T" actions={[{ label: 'One', renderIcon: icon, onPress: () => {} }, { label: 'Two', renderIcon: icon, onPress: () => {} }]} />);
+    const [a, b] = tree.root.findAllByType(RoundIconButton);
+    expect(a.props.nameAlign).toBeUndefined();
+    expect(b.props.nameAlign).toBe('end');
+    const own = mount(<HeadingRow title="T" actions={[{ label: 'One', renderIcon: icon, onPress: () => {}, nameAlign: 'center' }]} />);
+    expect(own.root.findByType(RoundIconButton).props.nameAlign).toBe('center');
+    longPress(tree);
+    expect(byId(tree, 'frame-icon-name').map((n) => flat(n.props.style).right)).toEqual([undefined, 0]);
+  });
+});
+
+// 110 final review fix 2: zIndex orders siblings only, so the heading row's root stacks above the
+// content drawn after it, or an action's long-press name is hidden under that content on native.
+describe('HeadingRow stacks above what follows (110 final review fix 2)', () => {
+  beforeEach(() => { mockLook = 'white'; });
+  it('the root carries a zIndex', () => {
+    const tree = mount(<HeadingRow title="T" actions={[{ label: 'One', renderIcon: () => null, onPress: () => {} }]} />);
+    expect(flat(byId(tree, 'heading-row')[0].props.style).zIndex).toBeGreaterThan(0);
+  });
+});
+
+// 110 final review fix 4 (FR-015): the Filter button while on (the filled circle) also shows its
+// name while held, held to its right edge and drawn outside the touchable.
+describe('the active Filter button\'s long-press name (110 final review fix 4)', () => {
+  beforeEach(() => { mockLook = 'white'; });
+  const tabs = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
+  const names = (node) => node.findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string');
+  const btn = (tree) => tree.root.find((n) => n.props.testID === 'round-icon-button' && typeof n.type !== 'string');
+
+  it('long press shows "Filter" at the right edge until released; a tap still filters', () => {
+    const onPress = jest.fn();
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} trailing={{ label: 'Filter', renderIcon: () => null, onPress, active: true }} />);
+    expect(names(tree.root)).toHaveLength(0);
+    act(() => { btn(tree).props.onLongPress(); });
+    expect(names(tree.root)).toHaveLength(1);
+    expect(names(tree.root)[0].findByType(Text).props.children).toBe('Filter');
+    expect(flat(names(tree.root)[0].props.style).right).toBe(0);
+    expect(names(btn(tree))).toHaveLength(0);
+    act(() => { btn(tree).props.onPressOut(); });
+    expect(names(tree.root)).toHaveLength(0);
+    act(() => { btn(tree).props.onPress(); });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(names(tree.root)).toHaveLength(0);
+  });
+});

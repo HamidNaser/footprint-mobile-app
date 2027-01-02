@@ -634,6 +634,56 @@ describe('102 T008: with newLook.quietSync', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 110 T008 (FR-013, FR-015): the photo button in the accent, with its name on a long press
+// ---------------------------------------------------------------------------
+
+describe('110 T008: the photo button', () => {
+  const nameLabels = (node) => node.findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string');
+
+  it.each([[false, 'Photos'], [true, 'Add or share photos']])(
+    'draws its icons in the accent (panel.strong), quietSync=%s',
+    async (quietSync) => {
+      const { tree } = await render(makeLook(quietSync ? { quietSync: true } : {}));
+      const control = byTestId(tree, 'journal-header-photos');
+      const icons = control.findAllByType(Ionicons);
+      expect(icons.length).toBeGreaterThan(0);
+      icons.forEach((icon) => expect(icon.props.color).toBe(COLOURS.panel.strong));
+    },
+  );
+
+  // 110 T008 fix round 1: the TouchableOpacity fades while held, so the name sits outside it.
+  it.each([false, true])('the name is drawn outside the fading button (quietSync=%s)', async (quietSync) => {
+    const { tree } = await render(makeLook(quietSync ? { quietSync: true } : {}));
+    const button = () => tree.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'journal-header-photos')[0];
+    await act(async () => { button().props.onLongPress(); });
+    expect(nameLabels(tree.root)).toHaveLength(1);
+    expect(nameLabels(button())).toHaveLength(0);
+    const cloud = byTestId(tree, 'fake-header-cloud');
+    expect(nameLabels(cloud)).toHaveLength(1);
+    await act(async () => { button().props.onPressOut(); });
+  });
+
+  it.each([[false, 'Photos'], [true, 'Add or share photos']])(
+    'a long press shows its name until released; a tap still opens the sheet (quietSync=%s)',
+    async (quietSync, name) => {
+      const { tree, navigation } = await render(makeLook(quietSync ? { quietSync: true } : {}));
+      expect(nameLabels(tree.root)).toHaveLength(0);
+      await act(async () => { byTestId(tree, 'journal-header-photos').props.onLongPress(); });
+      const shown = nameLabels(tree.root);
+      expect(shown).toHaveLength(1);
+      expect(textsAnywhere(shown[0])).toEqual([name]);
+      await act(async () => { byTestId(tree, 'journal-header-photos').props.onPressOut(); });
+      expect(nameLabels(tree.root)).toHaveLength(0);
+      expect(byTestId(tree, 'journal-header-photos').props.accessibilityLabel).toBe(name);
+      await tap(tree, 'journal-header-photos');
+      expect(byTestId(tree, 'photos-sheet')).toBeDefined();
+      await tap(tree, 'photos-sheet-import');
+      expect(navigation.navigate).toHaveBeenCalledWith('Import');
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
 // 102 T009: quiet banner, no quick bar, no background picture (newLook flags)
 // ---------------------------------------------------------------------------
 

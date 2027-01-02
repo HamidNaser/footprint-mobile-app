@@ -136,6 +136,7 @@ import { entriesNeedingStory } from '../utils/entryNarrative';
 import { adaptEntry } from '../services/SocialService';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+import { IconName, useIconName } from '../screenStyles/frame/IconName';
 // Not the phone's own White/Dark `useLook()` above -- the ACCOUNT's journal look, read from the
 // server (073 T007). See `LookService.js`'s own header for the distinction.
 import { LookService } from '../services/LookService';
@@ -584,6 +585,9 @@ const newAreaStyles = {
 /** 102 T008: the small plus on the New header's photo button (no colour here: it takes the text colour). */
 const photoPlusStyles = {
   plus: { position: 'absolute', right: -2, bottom: -2 },
+  // 110 T008 fix round 1: holds the button and its long-press name side by side, so the name
+  // is not inside the TouchableOpacity that fades while held.
+  nameWrap: { position: 'relative' },
 };
 
 /** 102 T009: stands in for the background's own full-size container when it is not drawn. */
@@ -784,6 +788,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
   // 102 T008: on New (`quietSync`) the header button has no number, so no count is requested.
   const quietSync = !!newLook?.quietSync;
   const storyBacklogCount = useStoryBacklogCount(navigation, { enabled: !quietSync });
+  // 110 T008 (FR-015): the New photo button shows its name while held.
+  const photosName = useIconName();
   const handleImportPhotos = useCallback(() => {
     closePhotosSheet();
     navigation.navigate('Import');
@@ -2931,34 +2937,46 @@ export default function JournalScreen({ navigation, route, newLook }) {
             cloudButton={quietSync ? (
               /* 102 T008 (FR-004): a photo-with-plus button, no number, still today's Import
                  photos / Share photos sheet. */
-              <TouchableOpacity
-                testID="journal-header-photos"
-                style={styles.headerIcon}
-                onPress={openPhotosSheet}
-                hitSlop={NEW_HEADER_SLOP}
-                accessibilityRole="button"
-                accessibilityLabel="Add or share photos"
-              >
-                <Ionicons name="images-outline" size={24} color={newColours?.panel.text ?? palette.text} />
-                <Ionicons
-                  name="add-circle"
-                  size={12}
-                  color={newColours?.panel.text ?? palette.text}
-                  style={photoPlusStyles.plus}
-                />
-              </TouchableOpacity>
+              <View style={photoPlusStyles.nameWrap}>
+                <TouchableOpacity
+                  testID="journal-header-photos"
+                  style={styles.headerIcon}
+                  onPress={openPhotosSheet}
+                  hitSlop={NEW_HEADER_SLOP}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add or share photos"
+                  {...photosName.handlers}
+                >
+                  {/* 110 T008 (FR-013): in the accent, like the header's calendar and bell. */}
+                  <Ionicons name="images-outline" size={24} color={newColours?.panel.strong ?? palette.text} />
+                  <Ionicons
+                    name="add-circle"
+                    size={12}
+                    color={newColours?.panel.strong ?? palette.text}
+                    style={photoPlusStyles.plus}
+                  />
+                </TouchableOpacity>
+                <IconName visible={photosName.visible} label="Add or share photos" />
+              </View>
             ) : (
-              <TouchableOpacity
-                testID="journal-header-photos"
-                style={styles.headerIcon}
-                onPress={openPhotosSheet}
-                hitSlop={NEW_HEADER_SLOP}
-                accessibilityRole="button"
-                accessibilityLabel={storyBacklogCount > 0 ? `Photos, ${storyBacklogCount}` : 'Photos'}
-              >
-                <Ionicons name="cloud-upload-outline" size={24} color={newColours?.panel.text ?? palette.text} />
-                <NotificationBadge size="small" count={storyBacklogCount ?? 0} />
-              </TouchableOpacity>
+              <View style={photoPlusStyles.nameWrap}>
+                <TouchableOpacity
+                  testID="journal-header-photos"
+                  style={styles.headerIcon}
+                  onPress={openPhotosSheet}
+                  hitSlop={NEW_HEADER_SLOP}
+                  accessibilityRole="button"
+                  accessibilityLabel={storyBacklogCount > 0 ? `Photos, ${storyBacklogCount}` : 'Photos'}
+                  {...photosName.handlers}
+                >
+                  <Ionicons name="cloud-upload-outline" size={24} color={newColours?.panel.strong ?? palette.text} />
+                  <NotificationBadge size="small" count={storyBacklogCount ?? 0} />
+                </TouchableOpacity>
+                <IconName
+                  visible={photosName.visible}
+                  label={storyBacklogCount > 0 ? `Photos, ${storyBacklogCount}` : 'Photos'}
+                />
+              </View>
             )}
             bellDot={unreadNotificationCount > 0}
           />

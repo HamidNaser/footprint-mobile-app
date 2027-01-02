@@ -97,17 +97,57 @@ describe.each(['white', 'dark'])('NewHeader (%s)', (look) => {
     });
   });
 
-  it('draws the calendar and the bell in the colours of the brief', () => {
+  // 110 T008 (FR-013, US3.1): replaces 084's coloured calendar-with-star and gold bell.
+  it('draws the calendar and the bell as outline icons, 24pt, in the accent (no coloured drawing)', () => {
+    const accent = screenStyleColours(look).panel.strong;
+    expect(accent).toBe(look === 'dark' ? '#d3a477' : '#875333');
     const tree = mount(<NewHeader title="Journal" />);
-    const header = screenStyleColours(look).header;
-    expect(header.calendar).toMatchObject({
-      edge: '#d9d9de', top: '#ff4d5e', rings: '#5b3b8c', star: '#ffb300',
+    const icon = (label) => byLabel(tree, label).findAll((n) => typeof n.type !== 'string' && n.props.name)[0];
+    expect(icon('Events').props).toMatchObject({ name: 'calendar-outline', size: 24, color: accent });
+    expect(icon('Notifications').props).toMatchObject({ name: 'notifications-outline', size: 24, color: accent });
+    expect(tree.root.findAll((n) => n.props.fill && typeof n.type === 'string')).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props.testID === 'icon-calendar-star' || n.props.testID === 'icon-gold-bell')).toHaveLength(0);
+  });
+
+  // 110 T008 (US3.2): the unread dot stays, in the accent.
+  it('shows the unread dot on the bell in the accent', () => {
+    const tree = mount(<NewHeader title="Home" bellDot />);
+    const dot = tree.root.findAll((n) => n.props.testID === 'new-header-bell-dot' && typeof n.type === 'string')[0];
+    expect(dot).toBeTruthy();
+    expect(flat(dot.props.style).backgroundColor).toBe(screenStyleColours(look).panel.strong);
+  });
+
+  // 110 T008 (FR-015, US3.3): a long press shows the name while held; release hides it.
+  it.each(['Back', 'Events', 'Notifications', 'My Profile'])('a long press on %s shows its name until released', (name) => {
+    const tree = mount(<NewHeader title="Events" onBack={() => {}} />);
+    const labels = () => tree.root.findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string');
+    expect(labels()).toHaveLength(0);
+    act(() => { byLabel(tree, name).props.onLongPress(); });
+    expect(labels()).toHaveLength(1);
+    expect(byLabel(tree, name).findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string')).toHaveLength(1);
+    const text = labels()[0].findByType(Text);
+    expect(text.props.children).toBe(name);
+    act(() => { byLabel(tree, name).props.onPressOut(); });
+    expect(labels()).toHaveLength(0);
+    expect(byLabel(tree, name).props.accessibilityLabel).toBe(name);
+  });
+
+  // 110 T008: the right-hand items hold their label to their own right edge, so it stays on screen.
+  it('the bell and the picture align their name to their right edge; the calendar centres it', () => {
+    const tree = mount(<NewHeader title="Home" />);
+    const labelStyle = (name) => {
+      act(() => { byLabel(tree, name).props.onLongPress(); });
+      const node = byLabel(tree, name).findAll((n) => n.props.testID === 'frame-icon-name' && typeof n.type === 'string')[0];
+      const s = flat(node.props.style);
+      act(() => { byLabel(tree, name).props.onPressOut(); });
+      return s;
+    };
+    ['Notifications', 'My Profile'].forEach((n) => {
+      const s = labelStyle(n);
+      expect(s.right).toBe(0);
+      expect(s.alignSelf).toBeUndefined();
     });
-    expect(header.bell).toMatchObject({ body: '#ffb300', clapper: '#e8890c' });
-    const fills = tree.root.findAll((n) => n.props.fill).map((n) => n.props.fill);
-    [header.calendar.top, header.calendar.rings, header.calendar.star, header.bell.body, header.bell.clapper]
-      .forEach((c) => expect(fills).toContain(c));
-    expect(tree.root.findAll((n) => n.props.stroke === header.calendar.edge).length).toBeGreaterThan(0);
+    expect(labelStyle('Events').alignSelf).toBe('center');
   });
 });
 
@@ -121,6 +161,16 @@ describe('NewHeader behaviour', () => {
     mockNavigate.mockClear();
     expect(byLabel(tree, 'Notifications').props.onPress).toBeUndefined();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  // 110 T008 (US3.3): the long-press name changes nothing about a short tap.
+  it('a short tap still opens Events and Profile, and draws no name', () => {
+    const tree = mount(<NewHeader title="Journal" />);
+    act(() => { byLabel(tree, 'Events').props.onPress(); });
+    expect(mockNavigate).toHaveBeenLastCalledWith('Events');
+    act(() => { byLabel(tree, 'My Profile').props.onPress(); });
+    expect(mockNavigate).toHaveBeenLastCalledWith('Profile');
+    expect(tree.root.findAll((n) => n.props.testID === 'frame-icon-name')).toHaveLength(0);
   });
 
   it('onBack draws the back arrow and calls it', () => {
@@ -158,6 +208,16 @@ describe('NewHeader behaviour', () => {
     const styles = rows.map((n) => flat(n.props.style));
     expect(styles.some((s) => s.gap === 9)).toBe(true);
     expect(styles.some((s) => s.marginBottom === 8)).toBe(true);
+  });
+
+  // 110 T008 fix round 1: the long-press name hangs below the row, so the header stacks above
+  // whatever the screen draws after it (tabs, Filter, date bar), and nothing in it clips.
+  it('stacks above the content after it and clips nothing', () => {
+    const tree = mount(<NewHeader title="Home" />);
+    const root = tree.root.findAll((n) => n.props.testID === 'new-header' && typeof n.type === 'string')[0];
+    expect(flat(root.props.style).zIndex).toBeGreaterThanOrEqual(10);
+    tree.root.findAll((n) => typeof n.type === 'string' && n.props.style)
+      .forEach((n) => expect(flat(n.props.style).overflow).not.toBe('hidden'));
   });
 
   it('has no date control', () => {

@@ -1016,6 +1016,8 @@ const JournalEntryCardBody = ({
   const journalFooter = useMemo(() => (premium ? {
     text: premium.colours.panel.text,
     quiet: premiumQuiet,
+    // 110 final review fix 3: the liked heart and the send button, in the fixed palette's strong.
+    accent: premium.colours.panel.strong,
     ...(hasMedia ? { onOpenGallery: openGallery } : null),
   } : null), [premium, premiumQuiet, hasMedia, openGallery]);
 

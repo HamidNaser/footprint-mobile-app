@@ -512,6 +512,14 @@ describe('102 T020: the footer', () => {
     }));
   });
 
+  // 110 final review fix 3: the filled heart and the send button take the card's strong colour
+  // (the fixed palette), not primaryColor's iOS-blue fallback on Home.
+  it.each(['white', 'dark'])('the footer carries the card\'s strong colour as its accent (%s)', async (look) => {
+    const { colours } = lookFor(look);
+    await render({}, look);
+    expect(footerProps().journalFooter.accent).toBe(colours.panel.strong);
+  });
+
   it('reactions, comments, read-only and offline are handed to the footer as today', async () => {
     const reactions = { heart: [{ id: 'u2', name: 'Layla' }] };
     await render({ entry: entryWith({ reactions, responsesCount: 3, readOnly: true }) });

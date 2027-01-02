@@ -18,6 +18,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { useFrameColours } from './useFrameColours';
 import { RoundIconButton } from './RoundIconButton';
+import { IconName, useIconName } from './IconName';
 
 const TAB_SLOP = 6; // about 32 high (13px text, padding 7, 2.5 line) + 6 + 6 = 44
 const HIT_SLOP = { top: TAB_SLOP, bottom: TAB_SLOP };
@@ -36,6 +37,8 @@ const layout = {
   badgeText: { fontSize: 10, fontWeight: '700' },
   quietBadgeText: { fontSize: 11, fontWeight: '700' },
   trailing: { paddingHorizontal: 8 },
+  // 110 final review fix 4: the on Filter's name hangs below it, above later siblings.
+  activeWrap: { position: 'relative', zIndex: 20 },
   activeButton: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 };
 const ACTIVE_SLOP = { top: 6, bottom: 6, left: 6, right: 6 }; // 32 + 6 + 6 = 44
@@ -50,6 +53,7 @@ const ACTIVE_SLOP = { top: 6, bottom: 6, left: 6, right: 6 }; // 32 + 6 + 6 = 44
  */
 export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = false, quietBadge = false }) {
   const { panel, te, transparent, tabBar } = useFrameColours();
+  const activeName = useIconName();
   return (
     <View testID="underline-tabs" style={[layout.row, { borderBottomColor: paleLine ? panel.tabLine : panel.line }]}>
       <View style={layout.tabs} accessibilityRole="tablist">
@@ -94,9 +98,12 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = f
       {trailing ? (
         <View testID="underline-tabs-trailing" style={layout.trailing}>
           {trailing.active ? (
+            <View style={layout.activeWrap}>
             <Pressable
               testID="round-icon-button"
               onPress={trailing.onPress}
+              onLongPress={activeName.handlers.onLongPress}
+              onPressOut={activeName.handlers.onPressOut}
               hitSlop={ACTIVE_SLOP}
               accessibilityRole="button"
               accessibilityLabel={trailing.label}
@@ -105,8 +112,11 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = f
             >
               {trailing.renderIcon({ color: te.onFilledPill, size: 18, strokeWidth: 1.8 })}
             </Pressable>
+            {/* 110 final review fix 4 (FR-015): the on Filter shows its name while held too. */}
+            <IconName visible={activeName.visible} label={trailing.label} align="end" />
+            </View>
           ) : (
-            <RoundIconButton label={trailing.label} renderIcon={trailing.renderIcon} onPress={trailing.onPress} />
+            <RoundIconButton label={trailing.label} renderIcon={trailing.renderIcon} onPress={trailing.onPress} nameAlign="end" />
           )}
         </View>
       ) : null}

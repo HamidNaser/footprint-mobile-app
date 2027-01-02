@@ -2,17 +2,23 @@
  * 086 T023: New Home's picker preview (74 x 104; 084 contract section on `Preview`).
  *
  * The For You tab drawn at four times the size and scaled down: the script "Aqrava", the three
- * tabs (For You chosen), the "Coming up" heading and two memory cards, all through the real New
- * parts (`NewPage`, `UnderlineTabs`, `HeadingRow`, `Card`). Invented cards given as plain text,
- * with no pictures. It makes no request, sets no timer and reads no navigator, account, safe area
- * or network picture, so `NewHeader` is not used: the title is drawn from the same script font
+ * tabs (For You chosen), the "Coming up" heading and a memory card, all through the real New
+ * parts (`NewPage`, `UnderlineTabs`, `HeadingRow`), with no pictures. It makes no request, sets
+ * no timer and reads no navigator, account, safe area or network picture, so `NewHeader` is not used: the title is drawn from the same script font
  * (Family's preview, 088 T017, is the precedent). Colours come from `useFrameColours`.
+ *
+ * 110 T014 (FR-019, US5-1, research R8): the title row also draws the header's calendar and bell
+ * (`CalendarStarIcon` / `GoldBellIcon`, T008's brown outline icons) as plain icons, not buttons,
+ * and the two plain text cards are replaced by one real `JournalEntryCard` on the premium
+ * `journalLook` path, built the way `NewJournalPreview` builds its card: an invented text-only
+ * memory, no sync badge, no reactions row and no handlers, so nothing inside it is tappable.
  */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Text, View } from 'react-native';
 
-import { Card } from '../frame/Card';
+import { JournalEntryCard } from '../../components/journal/JournalEntryCard';
 import { HeadingRow } from '../frame/HeadingRow';
+import { CalendarStarIcon, GoldBellIcon } from '../frame/icons';
 import { NewPage } from '../frame/NewPage';
 import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { useFrameColours } from '../frame/useFrameColours';
@@ -25,10 +31,17 @@ const FULL = { width: BOX.width * SCALE, height: BOX.height * SCALE };
 
 const noop = () => {};
 
-// Invented memories (no pictures).
-const CARDS = [
-  { id: 'c-1', who: 'Maya Hart', when: 'Today', text: 'A slow Sunday walk by the river with the kids.' },
-  { id: 'c-2', who: 'Sami Hart', when: 'Yesterday', text: 'First snow of the year, and the garden went quiet.' },
+const USER = { id: 'pv-me', name: 'Maya Hart' };
+const NOW = Date.UTC(2027, 3, 17, 12, 0, 0);
+
+// One invented memory, saved on this phone, text only (no pictures), with its own civil date for
+// the premium card's header.
+const ENTRIES = [
+  {
+    localId: 'pv-home-1', id: 'pv-home-1', userId: USER.id, visibility: 'family', syncStatus: 'synced', createdAt: NOW,
+    date: '2027-04-17', datePrecision: 'day', time: '10:30',
+    contentBlocks: [{ type: 'text', content: 'A slow Sunday walk by the river with the kids.' }],
+  },
 ];
 
 const layout = {
@@ -43,32 +56,39 @@ const layout = {
     transform: [{ scale: 1 / SCALE }],
     overflow: 'hidden',
   },
-  title: { fontSize: 34, lineHeight: 30, paddingHorizontal: 16, paddingTop: 4, marginBottom: 8 },
+  // The header's row (`NewHeader`): title on the left, calendar then bell on the right.
+  titleRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 4, marginBottom: 8 },
+  title: { flex: 1, fontSize: 34, lineHeight: 30 },
+  icon: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: 10 },
-  card: { marginBottom: 5, padding: 12 },
-  who: { fontSize: 13, fontWeight: '700' },
-  when: { fontSize: 11, opacity: 0.75, marginBottom: 6 },
-  text: { fontSize: 13, lineHeight: 18 },
 };
 
 export default function NewHomePreview() {
   const colours = useFrameColours();
   const scriptFont = useScriptFont();
-  const ink = colours.panel.text;
+  const journalLook = useMemo(() => ({ colours, kindColours: colours.kinds }), [colours]);
   return (
     <View style={layout.box} testID="new-home-preview-box" pointerEvents="none">
       <View style={layout.full}>
         <NewPage preview testID="new-home-preview">
-          <Text numberOfLines={1} style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}>Aqrava</Text>
+          <View style={layout.titleRow}>
+            <Text numberOfLines={1} style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}>Aqrava</Text>
+            <View style={layout.icon}><CalendarStarIcon /></View>
+            <View style={layout.icon}><GoldBellIcon /></View>
+          </View>
           <UnderlineTabs tabs={HOME_TABS} activeId="foryou" onChange={noop} />
           <View style={layout.body}>
             <HeadingRow title={HOME_COMING_UP} />
-            {CARDS.map((c) => (
-              <Card key={c.id} style={layout.card}>
-                <Text testID="new-home-preview-card" style={[layout.who, { color: ink }]}>{c.who}</Text>
-                <Text style={[layout.when, { color: ink }]}>{c.when}</Text>
-                <Text style={[layout.text, { color: ink }]}>{c.text}</Text>
-              </Card>
+            {ENTRIES.map((entry) => (
+              <JournalEntryCard
+                key={entry.id}
+                entry={entry}
+                user={USER}
+                currentUserId={USER.id}
+                journalLook={journalLook}
+                showSyncStatus={false}
+                showEngagement={false}
+              />
             ))}
           </View>
         </NewPage>

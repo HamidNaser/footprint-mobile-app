@@ -157,13 +157,17 @@ describe('the rest of the contract', () => {
     expect(screenStyleColours(undefined)).toEqual(screenStyleColours('white'));
   });
 
-  it('the calendar and bell icon colours are unchanged', () => {
+  it('header holds only the title colour: the coloured calendar and bell roles are gone (110 T010)', () => {
     for (const look of ['white', 'dark']) {
       const { header } = screenStyleColours(look);
-      expect(header.calendar).toEqual({
-        body: '#ffffff', edge: '#d9d9de', top: '#ff4d5e', rings: '#5b3b8c', star: '#ffb300',
-      });
-      expect(header.bell).toEqual({ body: '#ffb300', clapper: '#e8890c' });
+      expect(Object.keys(header)).toEqual(['title']);
+    }
+  });
+
+  it('header icons (panel.strong) reach 3:1 against the page behind the header, in both looks', () => {
+    for (const look of ['white', 'dark']) {
+      const g = screenStyleColours(look);
+      expect(contrastRatio(g.panel.strong, g.page)).toBeGreaterThanOrEqual(3);
     }
   });
 

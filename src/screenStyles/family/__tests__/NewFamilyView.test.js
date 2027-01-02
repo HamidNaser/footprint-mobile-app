@@ -108,6 +108,23 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
   });
   afterEach(() => { act(() => tree?.unmount()); jest.restoreAllMocks(); });
 
+  // 110 final review fix round 2: zIndex orders siblings only. The heading row sits inside the
+  // content container whose next sibling is the list, so that container stacks above the list,
+  // or a heading-row icon's long-press name is drawn under the list on native.
+  describe('the heading row\'s container stacks above the list (110 final review fix round 2)', () => {
+    it('the content container around the tabs and heading row carries a zIndex', async () => {
+      await mount();
+      const row = tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'heading-row')[0];
+      expect(row).toBeTruthy();
+      let box = row.parent;
+      // The content container: the nearest view holding both the tabs and the heading row.
+      while (box && (typeof box.type !== 'string' || !box.findAll((n) => n.props.testID === 'underline-tabs').length)) box = box.parent;
+      const style = Object.assign({}, ...[].concat(box.props.style).flat(Infinity).filter(Boolean));
+      expect(style.zIndex).toBeGreaterThan(0);
+      expect(style.zIndex).toBeLessThan(10);
+    });
+  });
+
   describe('header', () => {
     it('says "Family" in the script, and its calendar, bell and picture behave as the frame', async () => {
       await mount();

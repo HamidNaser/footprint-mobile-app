@@ -30,7 +30,9 @@ export { NewFamilyState };
 const TABS = [{ id: 'me', label: 'Branch' }, { id: 'members', label: 'Everyone' }];
 
 const layout = {
-  content: { paddingHorizontal: 10 },
+  // 110 final review fix round 2: above the list after it, so a heading-row icon's long-press name
+  // is not drawn under the list on native (zIndex orders siblings only; the header's is 10).
+  content: { paddingHorizontal: 10, zIndex: 5 },
   tabsGap: { marginBottom: 9 },
   headingGap: { marginBottom: 8 },
   body: { flex: 1 },
