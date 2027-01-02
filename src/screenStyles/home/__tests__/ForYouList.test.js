@@ -4,8 +4,9 @@
  *
  * One `ViewportFlatList` with `useViewableKeys`: "Coming up", memories newest first and past
  * events. Each memory is today's Home card (`onEdit` = `useOpenMemoryEdit`, `relationLabel`,
- * visibility, scroll) with T006's options (`onHeart`, `onComment`, `likeSummary`, `timeText`,
- * `newLook`) inside the frame's `Card`; the unfinished-edit line from the edit draft slot (R5);
+ * visibility, scroll) with T006's options (`onHeart`, `onComment`, `likeSummary`, `timeText`),
+ * drawn since 110 T004 as the Journal's premium card (`journalLook`, no `newLook`, no frame
+ * `Card`); the unfinished-edit line from the edit draft slot (R5);
  * photos, videos and the gallery button open `FullScreenMediaViewer` (R4). Older history on
  * `onEndReached` with a small spinner, "Couldn't load older memories" with Try again; a spinner
  * while first loading; "Couldn't load events" with Try again above the memories; today's
@@ -166,6 +167,7 @@ import { FacesRow } from '../../../components/journal/FacesRow';
 import HomeChips from '../../../components/home/HomeChips';
 import StoryCard from '../../../components/home/StoryCard';
 import { LookProvider } from '../../../theme/LookProvider';
+import { screenStyleColours } from '../../../theme/screenStyleColours';
 import CaptureDraftStore from '../../../services/CaptureDraftStore';
 import { DatabaseService } from '../../../services/DatabaseService';
 import { CommentsApi } from '../../../api/CommentsApi';
@@ -306,7 +308,10 @@ describe('ForYouList: the list', () => {
     expect(lines.map((l) => l.props.event.id)).toEqual(['up', 'past']);
   });
 
-  it('wraps each memory and each past event in the frame Card', async () => {
+  // 110 T004 (FR-002): updated drawing case -- was "wraps each memory and each past event in the
+  // frame Card". The premium card draws its own surface, so a memory sits in no frame Card; a past
+  // event keeps its own.
+  it('draws each memory in no frame Card, and keeps each past event in its own frame Card', async () => {
     await draw({ timeline: timelineWith({ entries: [mem('s1', TODAY)] }), events: [ev('past', '2026-01-01')] });
     /** The nearest frame Card above a node (its host View sits between). */
     const frameCardAbove = (node) => {
@@ -314,14 +319,50 @@ describe('ForYouList: the list', () => {
       while (at && at.type !== Card) at = at.parent;
       return at;
     };
-    const card = frameCardAbove(cardFor('s1'));
-    expect(card).toBeTruthy();
-    expect(card.props.tone).toBe('panel');
-    // The memory's own Card, not one shared with another row.
-    expect(card.findAll((n) => n.type === JournalEntryCard)).toHaveLength(1);
+    expect(frameCardAbove(cardFor('s1'))).toBeNull();
     const past = tree.root.findAll((n) => n.type === HomeEventLine.type && n.props.event?.id === 'past')[0];
     expect(frameCardAbove(past)).toBeTruthy();
+    expect(frameCardAbove(past).props.tone).toBe('panel');
     expect(frameCardAbove(past).findAll((n) => n.type === JournalEntryCard)).toHaveLength(0);
+  });
+
+  // 110 T004 (FR-001, R1): the card gets the Journal's premium look, as NewJournalScreen builds it.
+  it('gives each card journalLook { colours, kindColours } from the frame colours, and no newLook', async () => {
+    await draw({ timeline: timelineWith({ entries: [mem('s1', TODAY), mem('s2', '2026-12-20')] }) });
+    const colours = screenStyleColours('white');
+    const c1 = cardFor('s1');
+    expect(c1.props.journalLook).toEqual({ colours, kindColours: colours.kinds });
+    expect('newLook' in c1.props).toBe(false);
+    // One memoised object for every card.
+    expect(cardFor('s2').props.journalLook).toBe(c1.props.journalLook);
+  });
+
+  // 110 T004 (FR-002): side margin 12 and 12 between the rows.
+  it('lays the list out 12 from each side, with the premium card drawing 12 between cards', async () => {
+    await draw({ timeline: timelineWith({ entries: [mem('s1', TODAY)] }), events: [ev('past', '2026-01-01')] });
+    const flatStyle = (st) => (Array.isArray(st) ? st.reduce((a, x) => ({ ...a, ...flatStyle(x) }), {}) : (st || {}));
+    expect(flatStyle(list().props.contentContainerStyle).paddingHorizontal).toBe(12);
+    const past = tree.root.findAll((n) => n.type === HomeEventLine.type && n.props.event?.id === 'past')[0];
+    let at = past.parent;
+    while (at && at.type !== Card) at = at.parent;
+    expect(flatStyle(at.props.style).marginBottom).toBe(12);
+  });
+
+  // 110 T004 (FR-010): every Home prop still reaches the card.
+  it('hands every Home prop to the card', async () => {
+    const own = mem('s1', TODAY, { userId: 'me', author: undefined });
+    await draw({ timeline: timelineWith({ entries: [own] }) });
+    const c = cardFor('s1');
+    expect(c.props.relationLabel).toBe('Me');
+    expect(c.props.timeText).toBe('1h ago');
+    expect(c.props.likeSummary).toEqual({ likes: 0, likedByMe: false });
+    expect(c.props.hasUnfinishedEdit).toBe(false);
+    expect(c.props.isVisible).toBe(true);
+    [
+      'onContinueEdit', 'onEdit', 'onHeart', 'onComment', 'onCommentDeleted', 'onPhotoPress',
+      'onVideoPress', 'onGalleryPress', 'onRequestScrollTo',
+    ].forEach((name) => expect(typeof c.props[name]).toBe('function'));
+    expect(c.props.onContinueEdit).toBe(c.props.onEdit);
   });
 
   it('gives each card Home\'s props and the T006 options', async () => {
@@ -336,7 +377,9 @@ describe('ForYouList: the list', () => {
     expect(c2.props.user).toEqual({ name: 'Rana Sample', avatarUrl: null });
     expect(c1.props.relationLabel).toBe('Me');
     expect(c2.props.relationLabel).toBe('Family');
-    expect(c1.props.newLook).toBe(true);
+    // 110 T004: updated line -- was `newLook` true; the card now gets the premium journalLook.
+    expect(c1.props.journalLook).toBeTruthy();
+    expect('newLook' in c1.props).toBe(false);
     expect(typeof c1.props.onEdit).toBe('function');
     expect(c2.props.onEdit).toBe(c1.props.onEdit);
     expect(typeof c1.props.onRequestScrollTo).toBe('function');
@@ -572,6 +615,95 @@ describe('ForYouList: loading, older history and errors', () => {
   });
 });
 
+describe('ForYouList: the Journal premium card on Home (110 T004; FR-001 to FR-012)', () => {
+  const colours = screenStyleColours('white');
+  const flatStyle = (st) => (Array.isArray(st) ? st.reduce((a, x) => ({ ...a, ...flatStyle(x) }), {}) : (st || {}));
+  const textNode = (scope, words) => scope.findAll((n) => n.type === Text && textOf(n) === words)[0];
+  const RealDateTimeFormat = Intl.DateTimeFormat;
+
+  beforeEach(() => {
+    mockRealCard = true;
+    // The header reads the phone's 12/24-hour setting; pin it to 12-hour.
+    jest.spyOn(Intl, 'DateTimeFormat').mockImplementation((...args) => {
+      const real = new RealDateTimeFormat(...args);
+      return { ...real, format: real.format.bind(real), resolvedOptions: () => ({ ...real.resolvedOptions(), hourCycle: 'h12' }) };
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('an own memory shows the calendar, "date · time" and the pencil, and no picture, name or "Me" (US1-1)', async () => {
+    const own = mem('s1', '2026-11-24', {
+      userId: 'me', author: undefined, time: { hour: 11, minute: 33 }, visibility: 'custom',
+      sharedWith: ['a', 'b', 'c', 'd', 'e'],
+    });
+    await draw({ timeline: timelineWith({ entries: [own] }) });
+    const card = cardFor('s1');
+    const shown = card.findAllByType(Text).map(textOf);
+    expect(shown).toContain('Nov 24, 2026 · 11:33 AM');
+    expect(shown).toContain('calendar-outline');
+    expect(card.findAll((n) => n.props.testID === 'memory-edit-s1' && typeof n.props.onPress === 'function')).not.toHaveLength(0);
+    expect(shown).not.toContain('Nadia Sample');
+    expect(shown).not.toContain('Me');
+    expect(card.findAll((n) => n.props.testID === 'memory-relation-label')).toHaveLength(0);
+    // The chip appears once T005 gives the card onChangeAudience; no name or picture either way.
+  });
+
+  it('never invents a time: the date by its precision (US1-2)', async () => {
+    await draw({
+      timeline: timelineWith({
+        entries: [
+          mem('d', '2026-11-24', { userId: 'me' }),
+          mem('m', '2026-11-01', { userId: 'me', datePrecision: 'month' }),
+          mem('y', '2026-01-01', { userId: 'me', datePrecision: 'year' }),
+        ],
+      }),
+    });
+    const dateOf = (id) => textOf(cardFor(id).findAll((n) => n.type === Text && n.props.testID === 'memory-date')[0]);
+    expect(dateOf('d')).toBe('Nov 24, 2026');
+    expect(dateOf('m')).toBe('November 2026');
+    expect(dateOf('y')).toBe('2026');
+  });
+
+  it('draws "Read more" in the accent colour (FR-011)', async () => {
+    const long = 'A long day by the sea. '.repeat(20);
+    await draw({ timeline: timelineWith({ entries: [mem('s1', TODAY, { contentBlocks: [{ type: 'text', content: long }] })] }) });
+    const readMore = textNode(cardFor('s1'), 'Read more');
+    expect(flatStyle(readMore.props.style).color).toBe(colours.panel.accent);
+  });
+
+  it('draws the "Not shared" status line in panel.warnText (FR-012)', async () => {
+    await draw({ timeline: timelineWith({ entries: [mem('s1', TODAY, { userId: 'me', shareState: 'refused' })] }) });
+    const line = cardFor('s1').findAll((n) => n.type === Text && /^Not shared/.test(textOf(n)))[0];
+    expect(line).toBeTruthy();
+    expect(flatStyle(line.props.style).color).toBe(colours.panel.warnText);
+  });
+
+  it('keeps the "Waiting to share" and "Unfinished edit" lines (FR-012)', async () => {
+    CaptureDraftStore.load.mockResolvedValueOnce({ entryLocalId: 's1' });
+    await draw({ timeline: timelineWith({ entries: [mem('s1', TODAY, { userId: 'me', shareState: 'waiting' })] }) });
+    const shown = cardFor('s1').findAllByType(Text).map(textOf);
+    expect(shown).toContain('Waiting to share…');
+    expect(shown).toContain('Unfinished edit — continue');
+  });
+
+  it('has the one-row footer with Gallery, fed by Home\'s like summary, and no round gallery button (FR-009)', async () => {
+    const entry = mem('s1', TODAY, {
+      contentBlocks: [{ type: 'photos', media: [photo('p1'), photo('p2')] }],
+      likeSummary: { likes: 12, likedByMe: false },
+    });
+    await draw({ timeline: timelineWith({ entries: [entry] }) });
+    const card = cardFor('s1');
+    const gallery = card.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'memory-open-gallery');
+    expect(gallery).toHaveLength(1);
+    expect(card.findAllByType(Text).map(textOf)).toContain('12');
+    await act(async () => { gallery[0].props.onPress(); });
+    expect(viewer().props).toEqual(expect.objectContaining({ visible: true, mediaType: 'photo', initialIndex: 0 }));
+    expect(viewer().props.media.map((m) => m.id)).toEqual(['p1', 'p2']);
+    // The old round button carried no testID and the 'images-outline' icon; only one Gallery icon now.
+    expect(card.findAllByType(Text).map(textOf).filter((t) => t === 'images-outline')).toHaveLength(1);
+  });
+});
+
 describe('ForYouList: the whole chain (real timeline, real card, useMemoryEngagement)', () => {
   const N = 5;
   const comments = Array.from({ length: N }, (_, i) => ({
@@ -679,7 +811,11 @@ describe('ForYouList: the whole chain (real timeline, real card, useMemoryEngage
     expect(realCard('s3').props.likeSummary).toEqual({ likes: 5, likedByMe: true });
     expect(realCard('s1').props.likeSummary).toEqual({ likes: 1, likedByMe: false });
     expect(realCard('s2').props.likeSummary).toEqual({ likes: 2, likedByMe: false });
-    expect(realCard('s3').findAllByType(Text).map(textOf)).toContain('5 reactions');
-    expect(realCard('s1').findAllByType(Text).map(textOf)).toContain('1 reaction');
+    // 110 T004: updated drawing lines -- were "5 reactions" / "1 reaction", Home's own footer row;
+    // the premium card draws the Journal's one-row footer, which shows the count alone (R2).
+    const s3 = realCard('s3').findAllByType(Text).map(textOf);
+    expect(s3).toContain('5');
+    expect(s3).not.toContain('4');
+    expect(realCard('s1').findAllByType(Text).map(textOf)).toContain('1');
   });
 });

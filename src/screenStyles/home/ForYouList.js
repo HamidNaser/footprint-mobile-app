@@ -9,12 +9,15 @@
  *
  * ## Each memory
  *
- * Today's Home card (`JournalEntryCard`, with `onEdit` = `useOpenMemoryEdit`, `relationLabel`,
- * `isVisible` from `useViewableKeys`, `onRequestScrollTo`) with T006's options -- `newLook`,
- * `onHeart` / `onComment` from `useMemoryEngagement` on the timeline's `update` (acting on the
- * memory's `serverId`, R1), its `likeSummary`, and `timeText` (FR-009) -- inside the frame's
- * `Card`, which draws the surface, line, corners and shadow. Past events are today's
- * `HomeEventLine` in the same `Card`.
+ * 110 T004 (110 FR-001 to FR-012, research R1): the Journal's premium card -- `JournalEntryCard`
+ * with `journalLook = { colours, kindColours: colours.kinds }` from `useFrameColours()`, built
+ * exactly as `NewJournalScreen`/`NewJournalPreview` build it, no `newLook` and no frame `Card`
+ * around it (the premium card draws its own surface, line, 14 corners and 12 below it). The
+ * Home props still reach it: `onEdit` = `useOpenMemoryEdit`, `relationLabel`, `isVisible` from
+ * `useViewableKeys`, `onRequestScrollTo`, `onHeart` / `onComment` / `onCommentDeleted` from
+ * `useMemoryEngagement` on the timeline's `update` (acting on the memory's `serverId`), its
+ * `likeSummary` (which feeds the Journal's one-row footer), and `timeText`. Past events are
+ * today's `HomeEventLine` in the frame's `Card`. The list sits 12 from each side.
  *
  * - **Unfinished edit (R5)**: the edit draft slot is read on every focus, as `JournalScreen`
  *   does. Its `entryLocalId` is the phone's own row id, while Home's memories carry the
@@ -73,9 +76,10 @@ import {
 const NO_ROWS = [];
 
 const layout = {
-  content: { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 20, flexGrow: 1 },
-  card: { marginBottom: 5 },
-  eventCard: { marginBottom: 5, overflow: 'hidden' },
+  // 110 T004 (FR-002): side margin 12; the premium card draws its own 12 below it, and an event
+  // row keeps the same 12.
+  content: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 20, flexGrow: 1 },
+  eventCard: { marginBottom: 12, overflow: 'hidden' },
   note: { fontSize: 12, opacity: 0.75, paddingHorizontal: 14, paddingVertical: 6 },
   line: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14,
@@ -136,7 +140,10 @@ export function ForYouList({
   emptyText,
   today,
 }) {
-  const { panel } = useFrameColours();
+  const colours = useFrameColours();
+  const { panel } = colours;
+  // 110 T004 (R1): the Journal's premium look, one object for every card.
+  const cardLook = useMemo(() => ({ colours, kindColours: colours.kinds }), [colours]);
   const { user } = useAuth();
   const day = today || todayKey();
 
@@ -234,31 +241,29 @@ export function ForYouList({
     }
     const entry = item.memory;
     return (
-      <Card tone="panel" style={layout.card}>
-        <JournalEntryCard
-          entry={entry}
-          user={userForEntry(entry)}
-          currentUserId={user?.id}
-          relationLabel={relationOf?.(entry?.userId)}
-          isVisible={isViewable(item.key)}
-          onRequestScrollTo={(offset) => scrollPieceIntoView(index, offset)}
-          onEdit={openEdit}
-          hasUnfinishedEdit={hasUnfinishedEdit(entry)}
-          onContinueEdit={openEdit}
-          onPhotoPress={openPhotos}
-          onVideoPress={(videos, at) => openVideos(videos, at, entry)}
-          onGalleryPress={openGallery}
-          onHeart={heart}
-          onComment={comment}
-          onCommentDeleted={commentDeleted}
-          likeSummary={entry?.likeSummary}
-          timeText={memoryTimeText(cardDate(entry), entry?.createdAt, day)}
-          newLook
-        />
-      </Card>
+      <JournalEntryCard
+        entry={entry}
+        user={userForEntry(entry)}
+        currentUserId={user?.id}
+        relationLabel={relationOf?.(entry?.userId)}
+        isVisible={isViewable(item.key)}
+        onRequestScrollTo={(offset) => scrollPieceIntoView(index, offset)}
+        onEdit={openEdit}
+        hasUnfinishedEdit={hasUnfinishedEdit(entry)}
+        onContinueEdit={openEdit}
+        onPhotoPress={openPhotos}
+        onVideoPress={(videos, at) => openVideos(videos, at, entry)}
+        onGalleryPress={openGallery}
+        onHeart={heart}
+        onComment={comment}
+        onCommentDeleted={commentDeleted}
+        likeSummary={entry?.likeSummary}
+        timeText={memoryTimeText(cardDate(entry), entry?.createdAt, day)}
+        journalLook={cardLook}
+      />
     );
   }, [
-    day, userForEntry, user?.id, relationOf, isViewable, scrollPieceIntoView, openEdit,
+    cardLook, day, userForEntry, user?.id, relationOf, isViewable, scrollPieceIntoView, openEdit,
     hasUnfinishedEdit, openPhotos, openVideos, openGallery, heart, comment, commentDeleted,
   ]);
 
