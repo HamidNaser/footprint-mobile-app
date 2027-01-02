@@ -745,6 +745,12 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(hosts(omar, 'star-button')).toHaveLength(1);
       expect(hosts(omar, 'new-person-dots')).toHaveLength(1);
       expect(hosts(omar, 'new-person-chevron')).toHaveLength(1);
+      // 126 T010 (FR-012): one surface, a divider between people only, and the ⋮ opens the sheet.
+      expect(hosts(root, 'everyone-group-surface')).toHaveLength(1);
+      expect(hosts(root, 'everyone-divider')).toHaveLength(PEOPLE.people.length - 1);
+      await act(async () => { comp(omar, 'new-person-dots').props.onPress(); });
+      await flush();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(1);
     });
 
     it('opens a person from the tree with the same params as Classic, through their family', async () => {

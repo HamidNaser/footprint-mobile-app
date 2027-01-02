@@ -6,7 +6,7 @@
  * family" and "Other family" (capitals headings), one `Card` per person: circle, name ("you"),
  * "Relationship · N shared with you" (present parts only), today's note, the offer link to
  * `FamilyOffer`, today's star and three dots (only with a tree box), and the chevron. Someone
- * else's family: the same cards with "Born Y · location", no star or dots on yourself.
+ * else's family: the same rows with "Born Y · location" in one surface (126 T010), no star or dots on yourself.
  * Taps are the screen's own handlers, so the books open with Classic's params.
  * 126 T005: your own family's groups are each one `GroupSurface` (card fill, 1pt line border,
  * radius 12, clipped, no shadow) with hairline dividers inset 12 between people only; no card per
@@ -24,7 +24,6 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Card } from '../frame/Card';
 import { useFrameColours } from '../frame/useFrameColours';
 import { NewPersonRow } from '../../components/newLook/NewPersonRow';
 import { displayName, peopleCount } from '../../components/family/households';
@@ -53,7 +52,6 @@ const layout = {
   // FR-005: 12 above (after the toolbar, or after the last surface's 4), 7 down to the surface.
   heading: { fontSize: 15, lineHeight: 20, fontWeight: '600', paddingTop: 12, paddingBottom: 7 },
   // Someone else's family still draws a card per person (T010 moves it into a surface).
-  card: { paddingVertical: 6, paddingHorizontal: 8, marginBottom: 5 },
   surface: { borderWidth: 1, borderRadius: 12, overflow: 'hidden', marginBottom: 4 },
   divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 12 },
   note: { fontSize: 13, lineHeight: 17, marginTop: 2 },
@@ -108,15 +106,13 @@ function GroupSurface({ children }) {
 
 /** The stable star and dots a row takes, as `NewBranch` does. */
 function useRowParts(model) {
-  const { panel } = useFrameColours();
   const { starFor, selectedId } = model.people;
-  const glyphStyle = useMemo(() => ({ fontSize: 17, color: panel.text }), [panel.text]);
   // T021: the dots open the person's actions (one at a time across the screen); 126 T009: in the
   // bottom sheet, not under the row.
   const actions = useInlineActions(model);
   const keyOf = (person) => rowKeyOf(EVERYONE_KEY, person.id);
   const starOf = (person) => (person.isMe || !starFor
-    ? null : starFor(person.linkedUserId, person.name, STAR_TARGET, glyphStyle));
+    ? null : starFor(person.linkedUserId, person.name, STAR_TARGET));
   const dotsOf = (person) => (person.isMe ? undefined : actions.dotsFor(keyOf(person), person));
   const sheetOf = (person) => (person && !person.isMe ? actions.panelFor(keyOf(person), { sheet: true }) : null);
   return { starOf, dotsOf, sheetOf, close: actions.close, selectedId };
@@ -244,29 +240,33 @@ function OwnEveryone({ model, onTotal }) {
 /** Someone else's family: that tree's people only, none of the viewer's own links merged in. */
 function TheirEveryone({ model }) {
   const parts = useRowParts(model);
+  const sizes = useEveryoneSizes();
   const people = model.tree.peopleData?.people || [];
   if (people.length === 0) return <NewFamilyState text="No family recorded yet" />;
   return (
     <View testID="new-everyone">
-      {people.map((person) => {
-        const meta = [person.birthYear ? `Born ${person.birthYear}` : null, person.location];
-        return (
-          <Card key={person.id} style={layout.card}>
-            <NewPersonRow
-              name={person.name || ''}
-              displayName={displayName(person.name || '')}
-              uri={person.avatar ?? null}
-              you={!!person.isMe}
-              lines={meta}
-              star={parts.starOf(person)}
-              onDots={parts.dotsOf(person)}
-              chevron
-              onPress={() => model.people.onMemberPress(person)}
-            />
-            <RowSheet person={person} parts={parts} />
-          </Card>
-        );
-      })}
+      <GroupSurface>
+        {people.map((person) => {
+          const meta = [person.birthYear ? `Born ${person.birthYear}` : null, person.location];
+          return (
+            <React.Fragment key={person.id}>
+              <NewPersonRow
+                name={person.name || ''}
+                displayName={displayName(person.name || '')}
+                uri={person.avatar ?? null}
+                you={!!person.isMe}
+                lines={meta}
+                star={parts.starOf(person)}
+                onDots={parts.dotsOf(person)}
+                chevron
+                onPress={() => model.people.onMemberPress(person)}
+                everyone={sizes}
+              />
+              <RowSheet person={person} parts={parts} />
+            </React.Fragment>
+          );
+        })}
+      </GroupSurface>
     </View>
   );
 }
