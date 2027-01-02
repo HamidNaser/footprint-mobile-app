@@ -773,6 +773,61 @@ describe('ForYouList: the Journal premium card on Home (110 T004; FR-001 to FR-0
   });
 });
 
+describe('ForYouList: others\' memories keep picture, name and relationship (110 T006; FR-005, US2)', () => {
+  const RealDateTimeFormat = Intl.DateTimeFormat;
+  const hostsWithId = (card, id) => card.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
+  const heartButtons = (card) => card.findAll((n) => n.props.accessibilityLabel === 'Add heart' || n.props.accessibilityLabel === 'Remove heart'
+    || (typeof n.props.accessibilityLabel === 'string' && /heart/i.test(n.props.accessibilityLabel)));
+  const omar = (extra = {}) => mem('o1', '2026-11-24', {
+    userId: 'omar', author: { name: 'Omar Sample', avatarUrl: null }, time: { hour: 9, minute: 5 },
+    visibility: 'custom', sharedWith: ['me', 'b'], ...extra,
+  });
+
+  beforeEach(() => {
+    mockRealCard = true;
+    jest.spyOn(Intl, 'DateTimeFormat').mockImplementation((...args) => {
+      const real = new RealDateTimeFormat(...args);
+      return { ...real, format: real.format.bind(real), resolvedOptions: () => ({ ...real.resolvedOptions(), hourCycle: 'h12' }) };
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('shows the name, the relationship line, then the date with its time, and no chip, pencil or calendar (US2-1)', async () => {
+    await draw({ timeline: timelineWith({ entries: [omar()] }), onChangeAudience: jest.fn(), relationOf: () => 'Family' });
+    const card = cardFor('o1');
+    const shown = card.findAllByType(Text).map(textOf);
+    expect(shown).toContain('Omar Sample');
+    const relation = hostsWithId(card, 'memory-relation-label');
+    expect(relation).toHaveLength(1);
+    expect(textOf(relation[0])).toBe('Family');
+    expect(textOf(hostsWithId(card, 'memory-date')[0])).toBe('Nov 24, 2026 · 9:05 AM');
+    expect(shown).not.toContain('calendar-outline');
+    expect(hostsWithId(card, 'memory-audience-o1')).toHaveLength(0);
+    expect(card.findAll((n) => n.props.testID === 'memory-edit-o1')).toHaveLength(0);
+    expect(shown.indexOf('Omar Sample')).toBeLessThan(shown.indexOf('Nov 24, 2026 · 9:05 AM'));
+  });
+
+  it('shows the date by its precision, with no invented time (US2-1)', async () => {
+    await draw({
+      timeline: timelineWith({
+        entries: [omar({ time: undefined, datePrecision: 'month', date: '2026-11-01' })],
+      }),
+    });
+    expect(textOf(hostsWithId(cardFor('o1'), 'memory-date')[0])).toBe('November 2026');
+  });
+
+  it('draws the writer\'s initials when there is no picture (US2-1)', async () => {
+    await draw({ timeline: timelineWith({ entries: [omar()] }) });
+    expect(cardFor('o1').findAllByType(Text).map(textOf)).toContain('OS');
+  });
+
+  it('a read-only memory of someone else offers no heart and no comment (US2-2)', async () => {
+    await draw({ timeline: timelineWith({ entries: [omar({ readOnly: true }), omar({ readOnly: false })].map((e, i) => ({ ...e, serverId: `r${i}`, localId: `r${i}` })) }) });
+    expect(heartButtons(cardFor('r0'))).toHaveLength(0);
+    expect(heartButtons(cardFor('r1')).length).toBeGreaterThan(0);
+  });
+});
+
 describe('ForYouList: the whole chain (real timeline, real card, useMemoryEngagement)', () => {
   const N = 5;
   const comments = Array.from({ length: N }, (_, i) => ({
