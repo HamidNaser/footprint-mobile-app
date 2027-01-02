@@ -111,9 +111,27 @@ describe('102 T022: the bottom bar follows the open screen', () => {
     expect(focusedTab()).toBe('Journal');
   });
 
-  it('Family Classic (a New is registered but not chosen): today\'s bar with today\'s options', async () => {
+  // 111 FR-021: Family always shows New, even when Classic is the saved choice, so its bar is the
+  // New bar 102 defines (six tabs in order, Family focused).
+  it('Family is New even when not chosen (a New is registered, the saved choice is Classic): the New bar', async () => {
     await mount();
     await goToTab('Family');
+    expect(newBars()).toHaveLength(1);
+    expect(defaultBars()).toHaveLength(0);
+    expect(newBars()[0].props.state.routeNames).toEqual(TABS);
+    expect(focusedTab()).toBe('Family');
+  });
+
+  // 111 FR-021: the "registered but not chosen" case, with today's bar and options, moves to
+  // Friends, whose Classic choice FR-021 leaves unchanged.
+  it('Friends Classic (a New is registered but not chosen): today\'s bar with today\'s options', async () => {
+    const { Text } = require('react-native');
+    const NewFriends = () => React.createElement(Text, { style: { color: 'black' } }, 'New-friends');
+    NewFriends.displayName = 'New-friends';
+    undos.push(registry.registerNewScreenForTests('friends', { Screen: NewFriends, Preview: () => null }));
+    await mount();
+    await goToTab('Friends');
+    expect(tree.root.findAll(byName('New-friends'))).toHaveLength(0);
     expect(newBars()).toHaveLength(0);
     expect(defaultBars()).toHaveLength(1);
     const { descriptors, state } = defaultBars()[0].props;
@@ -133,7 +151,8 @@ describe('102 T022: the bottom bar follows the open screen', () => {
     }
   });
 
-  it.each(TABS.filter((t) => t !== 'Journal'))('from New Journal, pressing %s goes to that tab', async (tab) => {
+  // 111 FR-021: Family is always New, so its row is its own case below.
+  it.each(TABS.filter((t) => t !== 'Journal' && t !== 'Family'))('from New Journal, pressing %s goes to that tab', async (tab) => {
     await mount();
     await goToTab('Journal');
     await pressNewTab(tab);
@@ -141,6 +160,16 @@ describe('102 T022: the bottom bar follows the open screen', () => {
     // That screen is Classic: the bar is today's again.
     expect(newBars()).toHaveLength(0);
     expect(defaultBars()).toHaveLength(1);
+  });
+
+  // 111 FR-021: Family is always New, so from New Journal the bar stays New on Family.
+  it('from New Journal, pressing Family goes to that tab, and the bar stays New', async () => {
+    await mount();
+    await goToTab('Journal');
+    await pressNewTab('Family');
+    expect(focusedTab()).toBe('Family');
+    expect(newBars()).toHaveLength(1);
+    expect(defaultBars()).toHaveLength(0);
   });
 
   it('pressing Journal on its own New bar stays on Journal', async () => {
@@ -151,11 +180,12 @@ describe('102 T022: the bottom bar follows the open screen', () => {
     expect(newBars()).toHaveLength(1);
   });
 
-  it('switches with the open screen: Journal New, then Family Classic, then back', async () => {
+  // 111 FR-021: Family can no longer be Classic, so the Classic step is Friends.
+  it('switches with the open screen: Journal New, then Friends Classic, then back', async () => {
     await mount();
     await goToTab('Journal');
     expect(newBars()).toHaveLength(1);
-    await pressNewTab('Family');
+    await pressNewTab('Friends');
     expect(defaultBars()).toHaveLength(1);
     await goToTab('Journal');
     expect(newBars()).toHaveLength(1);

@@ -80,7 +80,9 @@ describe('the Family tab holds the family stack', () => {
     AppNavigator = require('../AppNavigator').default;
   });
 
-  it('mounts FamilyStack (not FamilyScreen) under the Family tab, with its FAB and FamilyHome showing', async () => {
+  // 111 FR-021: Family always shows its New screen (the real New Family stub is registered here),
+  // and New Family has no add button (084 T015) -- so the wrapper now holds no capture FAB.
+  it('mounts FamilyStack (not FamilyScreen) under the Family tab, with FamilyHome showing and no FAB (New Family)', async () => {
     const { BottomTabBar } = require('@react-navigation/bottom-tabs');
     const FamilyScreen = require('../../screens/FamilyScreen').default;
 
@@ -104,11 +106,13 @@ describe('the Family tab holds the family stack', () => {
       ),
     ).toHaveLength(0);
 
-    // Inside it: the stack's first screen, and the capture "+" (FR-001). `{ deep: false }` --
-    // TouchableOpacity forwards `testID` through several of its own layers, so a deep search
-    // reports one logical FAB several times (see AppNavigator.capture.test.js).
+    // Inside it: the stack's first screen (New Family draws `FamilyScreen` with its `newLook`), and,
+    // since 111 FR-021, no capture "+" (New Family has none). `{ deep: false }` -- TouchableOpacity
+    // forwards `testID` through several of its own layers, so a deep search reports one logical FAB
+    // several times (see AppNavigator.capture.test.js).
     expect(wrapper.findAllByType(FamilyScreen)).toHaveLength(1);
-    expect(wrapper.findAllByProps({ testID: 'capture-fab' }, { deep: false })).toHaveLength(1);
+    expect(wrapper.findAllByType(FamilyScreen)[0].props.newLook).toBeTruthy();
+    expect(wrapper.findAllByProps({ testID: 'capture-fab' }, { deep: false })).toHaveLength(0);
 
     await act(async () => {
       tree.unmount();

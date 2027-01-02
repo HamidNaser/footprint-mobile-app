@@ -83,8 +83,11 @@ const TABS = [
 /**
  * 082 T005 (FR-015, FR-018): Places has no add button -- its top is one line with no room for it.
  * Every other tab keeps its own.
+ *
+ * 111 FR-021: Family always shows its New screen, and a New screen other than Journal has no add
+ * button (084 T015), so Family joins Places here. Every other tab still keeps exactly one.
  */
-const TABS_WITHOUT_FAB = ['Places'];
+const TABS_WITHOUT_FAB = ['Places', 'Family'];
 
 /**
  * Every screen AppNavigator imports, replaced with a one-line stand-in.
@@ -170,7 +173,7 @@ describe('MainTabs: the six tabs, and the capture entry point over them', () => 
     });
   });
 
-  it('renders a CaptureFab on every tab except Places, not just the one shown first (FR-001, 082 FR-015)', async () => {
+  it('renders a CaptureFab on every tab except Places and Family, not just the one shown first (FR-001, 082 FR-015, 111 FR-021)', async () => {
     const { BottomTabBar } = require('@react-navigation/bottom-tabs');
 
     let tree;
