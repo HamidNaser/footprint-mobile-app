@@ -46,6 +46,14 @@ describe.each(['white', 'dark'])('IconName (%s)', (look) => {
     expect(contrast(parseColour(text), parseColour(fill))).toBeGreaterThanOrEqual(4.5);
   });
 
+  // 110 T008: a right-hand header item holds its label to its own right edge (stays on screen).
+  it('centres under the icon by default; align="end" holds it to the right edge', () => {
+    expect(flat(host(mount(<IconName visible label="Events" />)).props.style)).toMatchObject({ alignSelf: 'center', top: '100%' });
+    const end = flat(host(mount(<IconName visible label="My Profile" align="end" />)).props.style);
+    expect(end).toMatchObject({ right: 0, top: '100%' });
+    expect(end.alignSelf).toBeUndefined();
+  });
+
   it('useIconName: shown while held, hidden on release', () => {
     let api;
     const Probe = () => { api = useIconName(); return null; };

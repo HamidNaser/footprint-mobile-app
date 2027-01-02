@@ -136,6 +136,7 @@ import { entriesNeedingStory } from '../utils/entryNarrative';
 import { adaptEntry } from '../services/SocialService';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+import { IconName, useIconName } from '../screenStyles/frame/IconName';
 // Not the phone's own White/Dark `useLook()` above -- the ACCOUNT's journal look, read from the
 // server (073 T007). See `LookService.js`'s own header for the distinction.
 import { LookService } from '../services/LookService';
@@ -784,6 +785,8 @@ export default function JournalScreen({ navigation, route, newLook }) {
   // 102 T008: on New (`quietSync`) the header button has no number, so no count is requested.
   const quietSync = !!newLook?.quietSync;
   const storyBacklogCount = useStoryBacklogCount(navigation, { enabled: !quietSync });
+  // 110 T008 (FR-015): the New photo button shows its name while held.
+  const photosName = useIconName();
   const handleImportPhotos = useCallback(() => {
     closePhotosSheet();
     navigation.navigate('Import');
@@ -2938,14 +2941,17 @@ export default function JournalScreen({ navigation, route, newLook }) {
                 hitSlop={NEW_HEADER_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel="Add or share photos"
+                {...photosName.handlers}
               >
-                <Ionicons name="images-outline" size={24} color={newColours?.panel.text ?? palette.text} />
+                {/* 110 T008 (FR-013): in the accent, like the header's calendar and bell. */}
+                <Ionicons name="images-outline" size={24} color={newColours?.panel.strong ?? palette.text} />
                 <Ionicons
                   name="add-circle"
                   size={12}
-                  color={newColours?.panel.text ?? palette.text}
+                  color={newColours?.panel.strong ?? palette.text}
                   style={photoPlusStyles.plus}
                 />
+                <IconName visible={photosName.visible} label="Add or share photos" />
               </TouchableOpacity>
             ) : (
               <TouchableOpacity
@@ -2955,9 +2961,14 @@ export default function JournalScreen({ navigation, route, newLook }) {
                 hitSlop={NEW_HEADER_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel={storyBacklogCount > 0 ? `Photos, ${storyBacklogCount}` : 'Photos'}
+                {...photosName.handlers}
               >
-                <Ionicons name="cloud-upload-outline" size={24} color={newColours?.panel.text ?? palette.text} />
+                <Ionicons name="cloud-upload-outline" size={24} color={newColours?.panel.strong ?? palette.text} />
                 <NotificationBadge size="small" count={storyBacklogCount ?? 0} />
+                <IconName
+                  visible={photosName.visible}
+                  label={storyBacklogCount > 0 ? `Photos, ${storyBacklogCount}` : 'Photos'}
+                />
               </TouchableOpacity>
             )}
             bellDot={unreadNotificationCount > 0}
