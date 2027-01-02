@@ -1,5 +1,5 @@
 /**
- * 088 T008: Change my word, drawn inline under the person (no sheet, no dim). ChangeWordSheet's word list,
+ * 088 T008: Change my word, drawn inline under the person on Branch, and inside Everyone's ⋮ sheet (126, sheet look from InlineSheetContext). ChangeWordSheet's word list,
  * "Something else..." with an own word (max 50), "Ask X", the waiting proposal with "Withdraw" and the failure,
  * and the same requests. While a typed word is unsent the automatic refresh is held (the hook does it); the host
  * scroll view (`automaticallyAdjustKeyboardInsets`) keeps the field above the keyboard.

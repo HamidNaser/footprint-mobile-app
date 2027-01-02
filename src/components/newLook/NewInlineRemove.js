@@ -1,5 +1,5 @@
 /**
- * 088 T008: Remove, drawn inline under the person (no sheet, no dim). The steps, texts and the request are
+ * 088 T008: Remove, drawn inline under the person on Branch, and inside Everyone's ⋮ sheet (126, sheet look from InlineSheetContext). The steps, texts and the request are
  * RemoveSheet's: both reasons, "Are you sure", the done line, the failure. `kind` is accepted for the shared
  * contract; today's Remove does not word itself by kind. `onRemove(reason)` does the removing.
  */

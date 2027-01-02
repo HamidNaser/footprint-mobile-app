@@ -1,5 +1,5 @@
 /**
- * 088 T008: Block, drawn inline under the person (no sheet, no dim). It opens on the confirmation (the person
+ * 088 T008: Block, drawn inline under the person on Branch, and inside Everyone's ⋮ sheet (126, sheet look from InlineSheetContext). It opens on the confirmation (the person
  * menu already chose Block), shows BlockSheet's title, explanation, the Sent by you reminder and the failure,
  * and blocks as BlockPersonSheet does. Block is held until the reminder check has answered.
  */
