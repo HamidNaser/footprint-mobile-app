@@ -958,3 +958,128 @@ describe.each(['white', 'dark'])('126 T006 the Everyone toolbar count (%s)', (lo
     expect(flatStyle(hostsById(tree, 'heading-row-title')[0])).toMatchObject({ fontSize: 15, lineHeight: 20 });
   });
 });
+
+// 126 T011 (FR-001, FR-002, FR-018, FR-024, SC-006): Everyone is drawn the same under family tree
+// style A (`cards`) and B (`open`); switching the style while on Everyone asks for nothing new;
+// Branch after a visit to Everyone is drawn as 111's cases expect.
+describe.each(['white', 'dark'])('126 T011 Everyone is the same under style A and B (%s)', (look) => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  const PEOPLE_ROWS = ['a', 'b', 'c'].map((k) => ({ key: k, name: `Close ${k}`, userId: `u-${k}`, boxId: `b-${k}`, group: 'close', relationship: 'cousin', avatar: null }))
+    .concat(['f', 'g'].map((k) => ({ key: k, name: `Other ${k}`, userId: null, boxId: null, group: 'other', avatar: null })));
+  const ME = {
+    id: 'me', name: 'Hamid Naser', birthYear: 1994, avatar: null, linkedUserId: 'u-me', isMe: true,
+    spouse: { id: 'sp', name: 'Sarah Naser', gender: 'female', avatar: null, linkedUserId: 'u-sarah' },
+    children: [{ id: 'c1', name: 'Zain Naser', avatar: null, linkedUserId: 'u-zain' }], linksDown: true,
+  };
+  const DAD = {
+    id: 'dad', name: 'Mahmoud Awad', birthYear: 1960, avatar: null, linkedUserId: 'u-dad',
+    spouse: null, children: [{ id: 'sis', name: 'Rana Awad', avatar: null, linkedUserId: 'u-rana' }], linksDown: false,
+  };
+  const toggles = () => tree.root.findAll((n) => n.props.testID === 'new-household-toggle' && typeof n.props.onPress === 'function' && typeof n.type !== 'string');
+  const expanded = () => toggles().map((t) => t.props.accessibilityState.expanded);
+  const everyoneSubtree = () => {
+    const find = (node) => {
+      if (!node || typeof node !== 'object') return null;
+      if (node.props && node.props.testID === 'new-everyone') return node;
+      const kids = [].concat(node.children || []);
+      for (const k of kids) { const f = find(k); if (f) return f; }
+      return null;
+    };
+    const found = find(tree.toJSON());
+    return found ? JSON.stringify(found) : null;
+  };
+  const tabSelected = (id) => hostsById(tree, `underline-tab-${id}`)[0].props.accessibilityState.selected;
+  let store;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLook = look;
+    mockWaiting.count = null;
+    mockNav = {
+      navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), popToTop: jest.fn(),
+      addListener: jest.fn(() => () => {}), getState: () => ({ routes: [{ key: 'k-home', name: 'FamilyHome' }] }),
+    };
+    useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Hamid', lastName: 'Naser', name: 'Hamid Naser', avatarUrl: null }, accessToken: 'tok' });
+    useFamilyTree.mockReturnValue(treeState({ branchData: { branches: [ME, DAD] } }));
+    getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
+    findFamilyLink.mockResolvedValue(null);
+    getEveryone.mockResolvedValue(PEOPLE_ROWS);
+    getMemoryCounts.mockResolvedValue({});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    store = {};
+    AsyncStorage.getItem.mockImplementation(async (k) => (k in store ? store[k] : null));
+    AsyncStorage.setItem.mockImplementation(async (k, v) => { store[k] = v; });
+    FamilyTreeStyleService.resetForTests();
+  });
+  afterEach(() => {
+    act(() => tree?.unmount());
+    jest.restoreAllMocks();
+    AsyncStorage.getItem.mockImplementation(async () => null);
+    AsyncStorage.setItem.mockImplementation(async () => undefined);
+    FamilyTreeStyleService.resetForTests();
+  });
+
+  const everyoneUnder = async (design) => {
+    FamilyTreeStyleService.resetForTests();
+    if (design === 'open') await FamilyTreeStyleService.save('u-me', 'open');
+    await mount({ view: 'members' });
+    const json = everyoneSubtree();
+    act(() => tree.unmount());
+    return json;
+  };
+
+  it('Everyone has the same tree of testIDs and styles under A and B', async () => {
+    const a = await everyoneUnder('cards');
+    const b = await everyoneUnder('open');
+    expect(a).toBeTruthy();
+    expect(a).toContain('everyone-group-surface');
+    expect(a).toContain('new-person-row');
+    expect(b).toBe(a);
+  });
+
+  it('switching the style while on Everyone redraws nothing and asks for nothing new', async () => {
+    await mount({ view: 'members' });
+    const before = everyoneSubtree();
+    const counts = {
+      access: getFamilyAccess.mock.calls.length, everyone: getEveryone.mock.calls.length,
+      of: getFamilyOf.mock.calls.length, offers: getFamilyOffers.mock.calls.length, counts: getMemoryCounts.mock.calls.length,
+    };
+    await act(async () => { await FamilyTreeStyleService.save('u-me', 'open'); });
+    await flush();
+    expect(everyoneSubtree()).toBe(before);
+    await act(async () => { await FamilyTreeStyleService.save('u-me', 'cards'); });
+    await flush();
+    expect(everyoneSubtree()).toBe(before);
+    expect(getFamilyAccess.mock.calls.length).toBe(counts.access);
+    expect(getEveryone.mock.calls.length).toBe(counts.everyone);
+    expect(getFamilyOf.mock.calls.length).toBe(counts.of);
+    expect(getFamilyOffers.mock.calls.length).toBe(counts.offers);
+    expect(getMemoryCounts.mock.calls.length).toBe(counts.counts);
+  });
+
+  it.each(['cards', 'open'])('Branch after a visit to Everyone is drawn as before (design %s)', async (design) => {
+    if (design === 'open') await FamilyTreeStyleService.save('u-me', 'open');
+    await mount();
+    const frames = () => hostsById(tree, 'new-household-frame').length;
+    const separators = () => hostsById(tree, 'new-household-separator').length;
+    const before = { expanded: expanded(), frames: frames(), separators: separators() };
+    expect(before.frames).toBe(2);
+
+    await press(tree.root.findAll((n) => n.props.testID === 'underline-tab-members' && typeof n.props.onPress === 'function')[0]);
+    await flush();
+    expect(tabSelected('members')).toBe(true);
+    expect(has(tree, 'new-everyone')).toBe(true);
+
+    await press(tree.root.findAll((n) => n.props.testID === 'underline-tab-me' && typeof n.props.onPress === 'function')[0]);
+    await flush();
+    expect(tabSelected('me')).toBe(true);
+    expect(has(tree, 'new-everyone')).toBe(false);
+    expect(tree.root.findByType(NewBranch).props.look).toBe(design);
+    expect(frames()).toBe(before.frames);
+    expect(separators()).toBe(before.separators);
+    // Branch keeps its inline panel and never the Everyone sheet (FR-018).
+    expect(has(tree, 'everyone-actions-sheet')).toBe(false);
+    expect(hostsById(tree, 'new-household-name')).toHaveLength(2);
+    expect(expanded()).toEqual(before.expanded);
+  });
+});
