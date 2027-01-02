@@ -8,7 +8,7 @@
  * Light/Dark and the journal cover neither read nor write it.
  *
  * Unset, unknown, retired or unreadable always reads as `cards`. Reading never throws; a save with
- * no account or another value throws and writes nothing.
+ * no account or another value, or when the stored picks cannot be read, throws and writes nothing.
  */
 
 import { useEffect, useState } from 'react';
@@ -76,13 +76,26 @@ class FamilyTreeStyleServiceClass {
     return isKnown(value) ? value : DEFAULT_FAMILY_TREE_STYLE;
   }
 
-  /** Save one account's pick. THROWS (writing nothing) for no account or an unknown value. */
+  /**
+   * Save one account's pick. THROWS (writing nothing) for no account or an unknown value.
+   * Merges into what is stored NOW, not the memory copy: after a failed first read the memory copy
+   * is empty, and after the account wipe it still holds the wiped accounts. If the stored picks
+   * cannot be read it THROWS and writes nothing, so other accounts' picks are never overwritten.
+   * Unreadable JSON counts as nothing stored (it already reads as `cards` for everyone).
+   */
   async save(userId, value) {
     if (!userId || typeof userId !== 'string' || !isKnown(value)) {
       throw new Error(`Unknown family tree style: ${String(userId)}=${String(value)}`);
     }
     await this.load();
-    const next = { ...this._map, [userId]: value };
+    const raw = await AsyncStorage.getItem(FAMILY_TREE_STYLE_KEY);
+    let stored = {};
+    try {
+      stored = raw ? normalizeMap(JSON.parse(raw)) : {};
+    } catch (error) {
+      stored = {};
+    }
+    const next = { ...stored, [userId]: value };
     await AsyncStorage.setItem(FAMILY_TREE_STYLE_KEY, JSON.stringify(next));
     this._map = next;
     this._notify(value);

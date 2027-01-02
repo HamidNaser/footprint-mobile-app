@@ -14,6 +14,8 @@ const BORDER = 1.5;
 /**
  * 111 T004: `solid` draws a person without a photo as bold first-and-last initials in the look's
  * on-accent colour on a solid accent circle; a photo still shows the photo. Absent, nothing changes.
+ * The letters are Math.round(size * 0.38) (14 at 38, 13 at 34, as the approved pictures) and do not
+ * grow with the system text size, so they stay inside the circle (as GroupPicture's initials).
  */
 export function InitialsCircle({ name, uri, size = 32, tone = 'panel', solid = false }) {
   const colours = useFrameColours();
@@ -27,7 +29,12 @@ export function InitialsCircle({ name, uri, size = 32, tone = 'panel', solid = f
           alignItems: 'center', justifyContent: 'center',
         }}
       >
-        <Text style={{ fontSize: size * 0.4, fontWeight: '700', color: colours.te.onFilledPill }}>{initialsFor(name)}</Text>
+        <Text
+          style={{ fontSize: Math.round(size * 0.38), fontWeight: '700', color: colours.te.onFilledPill }}
+          allowFontScaling={false}
+        >
+          {initialsFor(name)}
+        </Text>
       </View>
     );
   }

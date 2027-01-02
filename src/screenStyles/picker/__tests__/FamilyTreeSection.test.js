@@ -142,8 +142,9 @@ describe('FamilyTreeSection: "In use" and picking (FR-020, US3-6)', () => {
     const open = host(tree, 'screen-styles-family-option-open');
     expect(cards.props.accessibilityState).toEqual({ selected: true });
     expect(open.props.accessibilityState).toEqual({ selected: false });
-    expect(cards.props.accessibilityLabel).toBe('Elegant family cards, in use');
-    expect(open.props.accessibilityLabel).toBe('Open family tree');
+    // 111 final review: the help line is read aloud too.
+    expect(cards.props.accessibilityLabel).toBe('Elegant family cards, Framed family groups, in use');
+    expect(open.props.accessibilityLabel).toBe('Open family tree, Unframed groups with separators');
   });
 
   it('marks the saved B in use', async () => {
@@ -177,7 +178,7 @@ describe('FamilyTreeSection: "In use" and picking (FR-020, US3-6)', () => {
     expect(has(tree, 'screen-styles-family-in-use-open')).toBe(true);
     expect(has(tree, 'screen-styles-family-in-use-cards')).toBe(false);
     expect(host(tree, 'screen-styles-family-option-open').props.accessibilityState).toEqual({ selected: true });
-    expect(host(tree, 'screen-styles-family-option-open').props.accessibilityLabel).toBe('Open family tree, in use');
+    expect(host(tree, 'screen-styles-family-option-open').props.accessibilityLabel).toBe('Open family tree, Unframed groups with separators, in use');
     expect(host(tree, 'screen-styles-family-use').props.accessibilityState.disabled).toBe(true);
     // Phone only: the account's Classic/New screen styles are not written.
     expect(ScreenStylesService.saveScreenStyle).not.toHaveBeenCalled();

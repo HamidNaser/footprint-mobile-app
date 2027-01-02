@@ -116,6 +116,11 @@ describe.each(['white', 'dark'])('shared New parts (%s)', (look) => {
       expect(flat(find(t, 'initials-circle').props.style)).toMatchObject({ width: 38, height: 38, backgroundColor: screenStyleColours(look).te.filledPill });
       const kid = branchRow({ small: true });
       expect(flat(find(kid, 'initials-circle').props.style)).toMatchObject({ width: 34, height: 34 });
+      // 111 final review: the approved pictures' letters, 14 at 38 and 13 at 34, not scaled.
+      const letters = (tree) => find(tree, 'initials-circle').findByType(require('react-native').Text);
+      expect(flat(letters(t).props.style).fontSize).toBe(14);
+      expect(flat(letters(kid).props.style).fontSize).toBe(13);
+      expect(letters(t).props.allowFontScaling).toBe(false);
     });
 
     // 111 T016 (approved pictures: a 3-line child is 70, adult rows 56 + 4): Branch rows pad 8 top and bottom;

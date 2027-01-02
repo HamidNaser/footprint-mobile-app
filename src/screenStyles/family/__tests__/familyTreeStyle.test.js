@@ -124,6 +124,63 @@ describe('familyTreeStyle (111 T002)', () => {
     expect(JSON.parse(await AsyncStorage.getItem(KEY))).toEqual({ other: 'open', 'u-1': 'open' });
   });
 
+  // 111 final review: a save merges into what is stored now, never into a stale memory copy.
+  it('after a failed first read, a save refuses and writes nothing if the storage still cannot be read', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await AsyncStorage.setItem(KEY, JSON.stringify({ other: 'open' }));
+    jest.spyOn(AsyncStorage, 'getItem')
+      .mockRejectedValueOnce(new Error('disk')) // the first read
+      .mockRejectedValueOnce(new Error('disk')); // the save's read
+    await FamilyTreeStyleService.load();
+    const set = jest.spyOn(AsyncStorage, 'setItem');
+    set.mockClear(); // the mock is shared: forget the setup's own write above
+    const cb = jest.fn();
+    FamilyTreeStyleService.addListener(cb);
+    await expect(FamilyTreeStyleService.save('u-1', 'open')).rejects.toThrow();
+    expect(set).not.toHaveBeenCalled();
+    expect(cb).not.toHaveBeenCalled();
+    expect(FamilyTreeStyleService.get('u-1')).toBe('cards');
+    expect(JSON.parse(await AsyncStorage.getItem(KEY))).toEqual({ other: 'open' });
+  });
+
+  it("keeps another account's stored pick when saving after a failed first read", async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await AsyncStorage.setItem(KEY, JSON.stringify({ other: 'open' }));
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('disk'));
+    await FamilyTreeStyleService.load();
+    expect(FamilyTreeStyleService.get('other')).toBe('cards');
+    await FamilyTreeStyleService.save('u-1', 'open');
+    expect(JSON.parse(await AsyncStorage.getItem(KEY))).toEqual({ other: 'open', 'u-1': 'open' });
+    expect(FamilyTreeStyleService.get('other')).toBe('open');
+  });
+
+  it("after the key is removed (account wipe), another account's save does not bring the wiped entry back", async () => {
+    await FamilyTreeStyleService.load();
+    await FamilyTreeStyleService.save('a', 'open');
+    await AsyncStorage.removeItem(KEY); // AccountWipe sweeps @footprint/ keys; the memory copy is untouched
+    await FamilyTreeStyleService.save('b', 'open');
+    expect(JSON.parse(await AsyncStorage.getItem(KEY))).toEqual({ b: 'open' });
+    expect(FamilyTreeStyleService.get('a')).toBe('cards');
+  });
+
+  it('a save merges only well-formed stored entries', async () => {
+    await AsyncStorage.setItem(KEY, JSON.stringify({ other: 'open', bad: 'tree' }));
+    await FamilyTreeStyleService.load();
+    await AsyncStorage.setItem(KEY, JSON.stringify({ other: 'open', bad: 'tree', late: 'open' }));
+    await FamilyTreeStyleService.save('u-1', 'cards');
+    expect(JSON.parse(await AsyncStorage.getItem(KEY))).toEqual({ other: 'open', late: 'open', 'u-1': 'cards' });
+  });
+
+  it('a failed write leaves the memory copy and listeners untouched', async () => {
+    await FamilyTreeStyleService.load();
+    const cb = jest.fn();
+    FamilyTreeStyleService.addListener(cb);
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('full'));
+    await expect(FamilyTreeStyleService.save('u-1', 'open')).rejects.toThrow('full');
+    expect(FamilyTreeStyleService.get('u-1')).toBe('cards');
+    expect(cb).not.toHaveBeenCalled();
+  });
+
   describe('useFamilyTreeStyle', () => {
     const Probe = ({ sink }) => { sink.value = useFamilyTreeStyle(); return null; };
     const mount = async (sink) => {

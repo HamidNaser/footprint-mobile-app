@@ -23,6 +23,9 @@ export default function OptionRow({
   const { palette } = useLook();
   const { panel } = useFrameColours();
   const styles = useStyles();
+  // 111 final review: a row's help line is read aloud after the name; without one, as before.
+  const spoken = note ? `${label}, ${note}` : label;
+  const a11yLabel = inUse ? `${spoken}, in use` : spoken;
   if (framed) {
     return (
       <TouchableOpacity
@@ -38,7 +41,7 @@ export default function OptionRow({
         onPress={onPress}
         accessibilityRole="radio"
         accessibilityState={{ selected }}
-        accessibilityLabel={inUse ? `${label}, in use` : label}
+        accessibilityLabel={a11yLabel}
         activeOpacity={0.7}
       >
         {preview}
@@ -65,7 +68,7 @@ export default function OptionRow({
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityState={{ selected }}
-      accessibilityLabel={inUse ? `${label}, in use` : label}
+      accessibilityLabel={a11yLabel}
       activeOpacity={0.7}
     >
       {preview}

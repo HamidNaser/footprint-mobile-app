@@ -10,7 +10,7 @@
  *
  * 111 T012: optional `look` ('cards' A | 'open' B) draws the Branch in that design, with the Family
  * screen's plain "Your family" toolbar heading, for Settings' "Family tree style" rows. Without it
- * the preview is exactly as before.
+ * the Branch is drawn in design A (cards) under the "YOUR FAMILY" heading, with the large tabs.
  */
 import React from 'react';
 import { Text, View } from 'react-native';
