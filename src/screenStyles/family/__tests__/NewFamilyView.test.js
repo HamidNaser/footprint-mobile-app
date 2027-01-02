@@ -39,7 +39,7 @@ jest.mock('../../../services/FamilyService', () => ({
 jest.mock('../../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
 
 import React from 'react';
-import { Modal, Text } from 'react-native';
+import { Modal, Text, Platform } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import FamilyScreen from '../../../screens/FamilyScreen';
@@ -50,6 +50,10 @@ import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts } from '../.
 import { findFamilyLink } from '../../../services/RequestsService';
 import { FamilyViewProvider } from '../../../context/FamilyViewContext';
 import { RoundIconButton } from '../../frame/RoundIconButton';
+import NewBranch from '../NewBranch';
+import { FamilyTreeStyleService } from '../familyTreeStyle';
+import { UnderlineTabs } from '../../frame/UnderlineTabs';
+import { HeadingRow } from '../../frame/HeadingRow';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -106,7 +110,7 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
     getMemoryCounts.mockResolvedValue({});
     jest.spyOn(console, 'log').mockImplementation(() => {});
   });
-  afterEach(() => { act(() => tree?.unmount()); jest.restoreAllMocks(); });
+  afterEach(() => { act(() => tree?.unmount()); jest.restoreAllMocks(); FamilyTreeStyleService.resetForTests(); });
 
   // 110 final review fix round 2: zIndex orders siblings only. The heading row sits inside the
   // content container whose next sibling is the list, so that container stacks above the list,
@@ -169,9 +173,11 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
   });
 
   describe('heading row', () => {
-    it('"YOUR FAMILY" and three round icons in order, which open the three pages', async () => {
+    // 111 T007: rewritten from '"YOUR FAMILY" and three round icons in order ...'
+    it('"Your family" (sentence case) and three round icons in order, which open the three pages', async () => {
       await mount();
-      expect(texts(tree)).toContain('YOUR FAMILY');
+      expect(texts(tree)).toContain('Your family');
+      expect(texts(tree)).not.toContain('YOUR FAMILY');
       expect(roundButtons(tree).map((b) => b.props.label)).toEqual(['Add a relative', 'Invite family', 'Requests']);
       await press(byLabel(tree, 'Add a relative'));
       expect(mockNav.navigate).toHaveBeenLastCalledWith('NewAddRelative', {
@@ -199,6 +205,69 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
       await mount();
       expect(byLabel(tree, 'Requests')).toBeTruthy();
       expect(has(tree, 'round-icon-button-badge')).toBe(false);
+    });
+  });
+
+  // 111 T007: the new look of the Family screen (design A/B pick, insets, frame props).
+  describe('111 look, insets and toolbar', () => {
+    const flat = (node) => Object.assign({}, ...[].concat(node.props.style).flat(Infinity).filter(Boolean));
+    const contentBox = () => {
+      let box = tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'heading-row')[0].parent;
+      while (box && (typeof box.type !== 'string' || !box.findAll((n) => n.props.testID === 'underline-tabs').length)) box = box.parent;
+      return box;
+    };
+    const { useWindowDimensions } = require('react-native');
+    let dims;
+    beforeEach(() => {
+      dims = jest.spyOn(require('react-native').Dimensions, 'get').mockReturnValue({ width: 390, height: 800, scale: 2, fontScale: 1 });
+    });
+
+    it('passes the saved look to NewBranch (cards by default, open when saved)', async () => {
+      await mount();
+      expect(tree.root.findByType(NewBranch).props.look).toBe('cards');
+      act(() => tree.unmount());
+      FamilyTreeStyleService.resetForTests();
+      await FamilyTreeStyleService.save('u-me', 'open');
+      await mount();
+      expect(tree.root.findByType(NewBranch).props.look).toBe('open');
+    });
+
+    it('draws no Branch while the style is null, then draws it', async () => {
+      jest.spyOn(FamilyTreeStyleService, 'isLoaded').mockReturnValue(false);
+      jest.spyOn(FamilyTreeStyleService, 'load').mockReturnValue(new Promise(() => {}));
+      await mount();
+      expect(tree.root.findAllByType(NewBranch)).toHaveLength(0);
+      expect(texts(tree)).not.toContain('Hamid Naser');
+    });
+
+    it('Branch inset is 12 under 600 wide and 16 at 600 or more; Everyone stays 10', async () => {
+      await mount();
+      expect(flat(contentBox()).paddingHorizontal).toBe(12);
+      act(() => tree.unmount());
+      dims.mockReturnValue({ width: 600, height: 800, scale: 2, fontScale: 1 });
+      await mount();
+      expect(flat(contentBox()).paddingHorizontal).toBe(16);
+      act(() => tree.unmount());
+      await mount({ view: 'members' });
+      expect(flat(contentBox()).paddingHorizontal).toBe(10);
+    });
+
+    it('uses the large tabs and the plain "Your family" heading', async () => {
+      await mount();
+      expect(tree.root.findByType(UnderlineTabs).props.large).toBe(true);
+      const heading = tree.root.findByType(HeadingRow);
+      expect(heading.props.plain).toBe(true);
+      expect(heading.props.title).toBe('Your family');
+    });
+
+    it('toolbar buttons have platform targets and 20 icons', async () => {
+      await mount();
+      const buttons = roundButtons(tree);
+      expect(buttons).toHaveLength(3);
+      buttons.forEach((b) => {
+        expect(b.props.platformTarget).toBe(true);
+        expect(b.props.iconSize).toBe(20);
+      });
     });
   });
 

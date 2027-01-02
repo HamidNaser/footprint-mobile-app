@@ -70,7 +70,7 @@ export default function NewFamilyPreview() {
       <View style={layout.full}>
         <NewPage preview testID="new-family-preview">
           <Text numberOfLines={1} style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}>Family</Text>
-          <UnderlineTabs tabs={TABS} activeId="me" onChange={noop} />
+          <UnderlineTabs large tabs={TABS} activeId="me" onChange={noop} />
           <View style={layout.body}>
             <HeadingRow title="YOUR FAMILY" />
             <NewBranch model={MODEL} />
