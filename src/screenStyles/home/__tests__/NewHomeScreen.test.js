@@ -300,6 +300,26 @@ describe('the frame: page, header, tabs (FR-001, FR-002, FR-037, US1-1)', () => 
   });
 });
 
+// 110 T013 (FR-018, US4-3): what Home has always lacked or kept stays so after the premium card.
+// Tabs, the To write list (104's ToWriteList), the Filter icon and "no date bar" are also held by the
+// cases above; these add "no ⋯ menu" and "no round + button", on every tab.
+describe('110: no ⋯ menu and no round + button on Home (FR-018)', () => {
+  const roundButtons = () => byTestID('round-icon-button');
+  const labels = () => tree.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && typeof n.type === 'string')
+    .map((n) => n.props.accessibilityLabel);
+
+  it.each([['foryou'], ['suggestions'], ['towrite']])('on %s: the only round button is Filter; no ⋯, + or More', async (tab) => {
+    await mount();
+    if (tab !== 'foryou') await press(`underline-tab-${tab}`);
+    const all = texts();
+    ['⋯', '...', '…', '+', '＋'].forEach((t) => expect(all).not.toContain(t));
+    expect(labels().filter((l) => /^(more|menu|add|new|add memory|write)$/i.test(l))).toEqual([]);
+    const rounds = roundButtons().map((n) => n.props.accessibilityLabel);
+    expect(rounds).toEqual(tab === 'foryou' ? ['Filter'] : []);
+    ['home-add', 'home-plus', 'home-fab', 'home-more', 'home-menu', 'journal-date-bar'].forEach((id) => expect(byTestID(id)).toHaveLength(0));
+  });
+});
+
 describe('the answered-question note (FR-003)', () => {
   it('sits under the tabs, on every tab, with today\'s Open and close', async () => {
     const close = jest.fn();
