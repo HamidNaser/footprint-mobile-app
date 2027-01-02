@@ -210,6 +210,16 @@ describe('NewHeader behaviour', () => {
     expect(styles.some((s) => s.marginBottom === 8)).toBe(true);
   });
 
+  // 110 T008 fix round 1: the long-press name hangs below the row, so the header stacks above
+  // whatever the screen draws after it (tabs, Filter, date bar), and nothing in it clips.
+  it('stacks above the content after it and clips nothing', () => {
+    const tree = mount(<NewHeader title="Home" />);
+    const root = tree.root.findAll((n) => n.props.testID === 'new-header' && typeof n.type === 'string')[0];
+    expect(flat(root.props.style).zIndex).toBeGreaterThanOrEqual(10);
+    tree.root.findAll((n) => typeof n.type === 'string' && n.props.style)
+      .forEach((n) => expect(flat(n.props.style).overflow).not.toBe('hidden'));
+  });
+
   it('has no date control', () => {
     const tree = mount(<NewHeader title="Journal" />);
     const labels = tree.root.findAll((n) => n.props.accessibilityLabel).map((n) => n.props.accessibilityLabel);

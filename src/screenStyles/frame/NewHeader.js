@@ -29,6 +29,9 @@ const TOUCH_SLOP = 6; // 32 + 6 + 6 = 44
 const HIT_SLOP = { top: TOUCH_SLOP, bottom: TOUCH_SLOP, left: TOUCH_SLOP, right: TOUCH_SLOP };
 
 const layout = {
+  // 110 T008 fix round 1: the long-press name hangs below the row; the header stacks above the
+  // screen's later siblings (tabs, Filter, date bar) so they don't paint over it.
+  root: { zIndex: 10 },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 4, marginBottom: 8 },
   title: { flex: 1, fontSize: 34, lineHeight: 30 },
   back: { width: ITEM, height: ITEM, marginRight: 9, alignItems: 'center', justifyContent: 'center' },
@@ -72,7 +75,7 @@ export function NewHeader({
   const { user } = useAuth();
 
   return (
-    <View testID="new-header">
+    <View testID="new-header" style={layout.root}>
       <View style={layout.row}>
         {onBack ? (
           <HeaderItem style={layout.back} onPress={onBack} label="Back" testID="new-header-back">

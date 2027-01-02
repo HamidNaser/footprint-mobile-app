@@ -651,6 +651,18 @@ describe('110 T008: the photo button', () => {
     },
   );
 
+  // 110 T008 fix round 1: the TouchableOpacity fades while held, so the name sits outside it.
+  it.each([false, true])('the name is drawn outside the fading button (quietSync=%s)', async (quietSync) => {
+    const { tree } = await render(makeLook(quietSync ? { quietSync: true } : {}));
+    const button = () => tree.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'journal-header-photos')[0];
+    await act(async () => { button().props.onLongPress(); });
+    expect(nameLabels(tree.root)).toHaveLength(1);
+    expect(nameLabels(button())).toHaveLength(0);
+    const cloud = byTestId(tree, 'fake-header-cloud');
+    expect(nameLabels(cloud)).toHaveLength(1);
+    await act(async () => { button().props.onPressOut(); });
+  });
+
   it.each([[false, 'Photos'], [true, 'Add or share photos']])(
     'a long press shows its name until released; a tap still opens the sheet (quietSync=%s)',
     async (quietSync, name) => {
