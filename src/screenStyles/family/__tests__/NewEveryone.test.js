@@ -424,11 +424,17 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(note).toMatchObject({ fontSize: 13, lineHeight: 17 });
     });
 
+    // 126 final review fix 7: rewritten. Both platforms wrap at the same row width: the basis is set
+    // against the iOS 44 control band (Android's three 48 targets take 12 from the name minimum), and
+    // the name minimum scales with the system text size. At normal text here (fontScale 1).
     it('the trailing band wraps below when the name column would be under 96 (FR-021)', async () => {
-      const root = await mount();
+      const dims = jest.spyOn(require('react-native').Dimensions, 'get').mockReturnValue({ width: 390, height: 800, scale: 2, fontScale: 1 });
+      let root;
+      try { root = await mount(); } finally { dims.mockRestore(); }
       const sarah = rowNamed(root, 'Sarah K.');
-      // start 12 + circle 38 + gap 8 + 96 for the name: below that, Yoga moves the star, dots and chevron to a new line.
-      expect(styleOf(hosts(sarah, 'new-person-press')[0])).toMatchObject({ flex: 1, flexBasis: 12 + 38 + 8 + 96 });
+      // start 12 + circle 38 + gap 8 + 96 for the name (less 3 x 4 on Android): below that, Yoga moves the star, dots and chevron to a new line.
+      const extra = require('react-native').Platform.OS === 'android' ? 3 * (48 - 44) : 0;
+      expect(styleOf(hosts(sarah, 'new-person-press')[0])).toMatchObject({ flex: 1, flexBasis: 12 + 38 + 8 + 96 - extra });
       let band = hosts(sarah, 'new-person-press')[0].parent;
       while (typeof band.type !== 'string') band = band.parent;
       expect(styleOf(band)).toMatchObject({ flexWrap: 'wrap', justifyContent: 'flex-end' });
@@ -834,5 +840,42 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(classic.find(([, p]) => p.relationshipNotSet)[1]).toMatchObject({ notInTree: true, linkId: 'l-1', canSetRelationship: true, proposedWord: 'uncle' });
       expect(fresh).toEqual(classic);
     });
+  });
+});
+
+// 126 final review fix 7 (FR-021): the row's basis on both platforms at a 320 phone's 294 surface.
+describe('126 final fix 7 useEveryoneSizes row basis', () => {
+  const { Platform, Dimensions } = require('react-native');
+  const { useEveryoneSizes } = require('../NewEveryone');
+  const original = Platform.OS;
+  let dims;
+  const basisAt = (os, fontScale) => {
+    Platform.OS = os;
+    dims.mockReturnValue({ width: 320, height: 640, scale: 2, fontScale });
+    let sizes;
+    function Probe() { sizes = useEveryoneSizes(); return null; }
+    let tree;
+    act(() => { tree = renderer.create(<Probe />); });
+    act(() => tree.unmount());
+    return sizes;
+  };
+  beforeEach(() => { mockLook = 'white'; dims = jest.spyOn(Dimensions, 'get'); });
+  afterEach(() => { Platform.OS = original; dims.mockRestore(); });
+
+  it.each([['ios', 44, 154], ['android', 48, 142]])('at normal text on %s the controls stay inline on a 294 surface', (os, target, basis) => {
+    const sizes = basisAt(os, 1);
+    expect(sizes.target).toBe(target);
+    expect(sizes.rowStyle.flexBasis).toBe(basis);
+    // The surface of a 320 phone is 294; the three controls take 3 x target; what is left fits the basis.
+    expect(294 - 3 * target).toBeGreaterThanOrEqual(sizes.rowStyle.flexBasis);
+  });
+
+  it.each(['ios', 'android'])('on %s the basis grows with the text size (the name minimum scales)', (os) => {
+    const normal = basisAt(os, 1).rowStyle.flexBasis;
+    const large = basisAt(os, 1.5).rowStyle.flexBasis;
+    expect(large - normal).toBe(96 * 0.5);
+    // At large text the band drops below on a 320 phone before the name column gets narrow.
+    const target = os === 'android' ? 48 : 44;
+    expect(294 - 3 * target).toBeLessThan(large);
   });
 });

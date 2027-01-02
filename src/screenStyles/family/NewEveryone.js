@@ -2,18 +2,18 @@
  * 088 T015: the New Everyone tab (FR-021, FR-022), drawn from `FamilyScreen`'s `model`.
  *
  * Your own family: rows are read here by `useEveryoneRows` with Classic's inputs, so they are read
- * only while Everyone shows and New makes the same requests as Classic. "N people", then "Close
- * family" and "Other family" (capitals headings), one `Card` per person: circle, name ("you"),
+ * only while Everyone shows and New makes the same requests as Classic. "Close family · N" and
+ * "Other family · N" (sentence case headings), each group one surface: circle, name ("you"),
  * "Relationship · N shared with you" (present parts only), today's note, the offer link to
  * `FamilyOffer`, today's star and three dots (only with a tree box), and the chevron. Someone
  * else's family: the same rows with "Born Y · location" in one surface (126 T010), no star or dots on yourself.
  * Taps are the screen's own handlers, so the books open with Classic's params.
- * 126 T005: your own family's groups are each one `GroupSurface` (card fill, 1pt line border,
- * radius 12, clipped, no shadow) with hairline dividers inset 12 between people only; no card per
- * row. Headings are sentence case 15/20 semibold. Rows take `useEveryoneSizes()` (plan B2), names
- * and details wrap and are never cut, and the trailing band drops below the identity block when the
- * name column would be under 96 (R4). The offer line sits on its own line, 14/19 semibold accent,
- * in its own touch area. Someone else's family keeps its cards here (T010 gives it the surface).
+ * 126 T005: each group is one `GroupSurface` (card fill, 1pt line border, radius 12, clipped, no
+ * shadow) with hairline dividers inset 12 between people only; no card per row. Headings are
+ * sentence case 15/20 semibold. Rows take `useEveryoneSizes()` (plan B2), names and details wrap and
+ * are never cut, and the trailing band drops below the identity block when the name column would be
+ * under its minimum (R4; 126 final fix 7: the same row width on both platforms, scaled by the text
+ * size). The offer line sits on its own line, 14/19 semibold accent, in its own touch area.
  * 126 T006: no count line above the groups; the total ("N people") is reported through `onTotal`
  * for the toolbar's note (FR-003), and null while loading, failed or empty.
  * 126 T009: the dots open `EveryoneActionsSheet` holding today's actions (`panelFor(key, { sheet: true })`),
@@ -22,7 +22,7 @@
  * finishes closes it as it closes today's panel. Branch keeps its inline panel (FR-018).
  */
 import React, { useCallback, useEffect, useMemo } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { useFrameColours } from '../frame/useFrameColours';
 import { NewPersonRow } from '../../components/newLook/NewPersonRow';
@@ -44,14 +44,20 @@ const INSET = 12;
 // R4: the row's start, circle and gap plus 96 for the name. Narrower than that beside the controls,
 // the row wraps and the star, dots and chevron drop below (NewPersonRow's outer row wraps to the end).
 const NAME_MIN = 96;
-const ROW_BASIS = ROW_START + CIRCLE + CIRCLE_GAP + NAME_MIN;
+// 126 final fix 7: the basis is set against iOS's 44 control band, so both platforms wrap at the same
+// row width: with Android's 48 targets the three controls take 3 x 4 from the name minimum (84).
+const IOS_TARGET = 44;
+const CONTROLS = 3;
+/** The main area's basis: the name minimum scales with the system text size (FR-021). */
+const rowBasis = (target, fontScale) => ROW_START + CIRCLE + CIRCLE_GAP
+  + NAME_MIN * fontScale - CONTROLS * (target - IOS_TARGET);
 // The offer line starts at the text start: the row's start, circle and gap, less the children's inset.
 const OFFER_START = ROW_START + CIRCLE + CIRCLE_GAP - INSET;
 
 const layout = {
   // FR-005: 12 above (after the toolbar, or after the last surface's 4), 7 down to the surface.
   heading: { fontSize: 15, lineHeight: 20, fontWeight: '600', paddingTop: 12, paddingBottom: 7 },
-  // Someone else's family still draws a card per person (T010 moves it into a surface).
+  // One group's surface, for your own family's groups and for someone else's family (T005, T010).
   surface: { borderWidth: 1, borderRadius: 12, overflow: 'hidden', marginBottom: 4 },
   divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 12 },
   note: { fontSize: 13, lineHeight: 17, marginTop: 2 },
@@ -74,18 +80,19 @@ const relationOf = (item) => (item.notSet
 /** Plan B2: the Everyone row's sizes for `NewPersonRow`'s `everyone` prop. */
 export function useEveryoneSizes() {
   const { panel } = useFrameColours();
-  const target = Platform.OS === 'android' ? 48 : 44;
+  const target = Platform.OS === 'android' ? 48 : IOS_TARGET;
+  const fontScale = useWindowDimensions().fontScale || 1;
   return useMemo(() => ({
     circle: CIRCLE,
     inset: INSET,
     name: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
     second: { fontSize: 13, lineHeight: 17, marginTop: 2 },
-    rowStyle: { minHeight: 64, paddingVertical: 8, paddingStart: ROW_START, paddingEnd: 0, gap: CIRCLE_GAP, flexBasis: ROW_BASIS, flexShrink: 1 },
+    rowStyle: { minHeight: 64, paddingVertical: 8, paddingStart: ROW_START, paddingEnd: 0, gap: CIRCLE_GAP, flexBasis: rowBasis(target, fontScale), flexShrink: 1 },
     iconColour: panel.secondary,
     iconSize: 20,
     target,
     marker: panel.accent,
-  }), [panel.secondary, panel.accent, target]);
+  }), [panel.secondary, panel.accent, target, fontScale]);
 }
 
 /** One group's surface; a hairline divider between children only, never after the last. */
