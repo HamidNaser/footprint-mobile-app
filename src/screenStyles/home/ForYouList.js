@@ -238,7 +238,7 @@ export function ForYouList({
     if (item.type === 'comingUp') return <ComingUp events={item.events} today={day} />;
     if (item.type === 'event') {
       return (
-        <Card tone="panel" style={layout.eventCard}>
+        <Card tone="panel" radius={14} style={layout.eventCard}>
           <HomeEventLine event={item.event} />
         </Card>
       );

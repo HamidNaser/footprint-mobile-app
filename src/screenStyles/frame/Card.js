@@ -18,11 +18,13 @@ const SHAPE = {
   te: { borderWidth: 1.5, borderRadius: 11, elevation: 1 },
 };
 
-export function Card({ tone = 'panel', open = false, selected = false, onPress, style, children }) {
+export function Card({ tone = 'panel', open = false, selected = false, onPress, style, radius, children }) {
   const colours = useFrameColours();
   const isTe = tone === 'te';
   const set = isTe ? colours.te : colours.panel;
-  const shape = SHAPE[isTe ? 'te' : 'panel'];
+  // 110 T011: an optional `radius` (Home's rows use 14); the gradient follows it.
+  const baseShape = SHAPE[isTe ? 'te' : 'panel'];
+  const shape = radius === undefined ? baseShape : { ...baseShape, borderRadius: radius };
   const edge = isTe ? set.chosenEdge : set.strongEdge;
   const line = isTe ? set.border : set.line;
 

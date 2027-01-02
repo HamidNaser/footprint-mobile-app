@@ -327,6 +327,17 @@ describe('ForYouList: the list', () => {
     expect(frameCardAbove(past).findAll((n) => n.type === JournalEntryCard)).toHaveLength(0);
   });
 
+  // 110 T011 (FR-017): a past event row has 14 corners and 12 below it.
+  it('gives a past event row 14 corners and 12 below it', async () => {
+    await draw({ timeline: timelineWith({ entries: [mem('s1', TODAY)] }), events: [ev('past', '2026-01-01')] });
+    const past = tree.root.findAll((n) => n.type === HomeEventLine.type && n.props.event?.id === 'past')[0];
+    let at = past.parent;
+    while (at && at.type !== Card) at = at.parent;
+    expect(at.props.radius).toBe(14);
+    const style = [].concat(at.props.style).flat().reduce((x, y) => ({ ...x, ...y }), {});
+    expect(style.marginBottom).toBe(12);
+  });
+
   // 110 T004 (FR-001, R1): the card gets the Journal's premium look, as NewJournalScreen builds it.
   it('gives each card journalLook { colours, kindColours } from the frame colours, and no newLook', async () => {
     await draw({ timeline: timelineWith({ entries: [mem('s1', TODAY), mem('s2', '2026-12-20')] }) });

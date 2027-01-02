@@ -80,6 +80,16 @@ describe('ComingUp', () => {
     expect(card.findAll(isLine)).toHaveLength(1);
   });
 
+  it('110 T011 (FR-017): the panel card has 14 corners and 12 below it; the list adds the 12 sides', async () => {
+    await draw(<ComingUp events={[ev('a', '2026-12-30')]} today={TODAY} />);
+    const card = tree.root.findByType(Card);
+    expect(card.props.radius).toBe(14);
+    const frame = tree.root.findByProps({ testID: 'frame-card' });
+    const style = [].concat(frame.props.style).flat().reduce((a, s) => ({ ...a, ...s }), {});
+    expect(style.borderRadius).toBe(14);
+    expect(style.marginBottom).toBe(12);
+  });
+
   it('opens an event in place with its card, and closes it on a second tap', async () => {
     await draw(<ComingUp events={[ev('a', '2026-12-30', { tab: 'invites', rsvp: 'invited' })]} today={TODAY} />);
     expect(cards()).toHaveLength(0);
