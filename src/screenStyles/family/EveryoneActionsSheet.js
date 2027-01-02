@@ -3,7 +3,7 @@
  *
  * Drawn like the Journal's "Who can see it?" sheet (`SaveAudienceSheet`): a dim backdrop, rounded
  * top corners 20, padding 20, a 40 x 4 handle, at most 85% of the screen with the content
- * scrolling, and the person's 38 circle and name (18 bold) as its title. The backdrop and Android
+ * scrolling, and the person's 38 circle and name (18 bold) as its title; a long name wraps, never cut. The backdrop and Android
  * Back both call `onClose` and nothing else (FR-017). Later tasks put the person's actions inside.
  * 126 T009: the change-word step's field can sit in it, so the sheet rises with the keyboard on iOS
  * (`KeyboardAvoidingView`, as SaveAudienceSheet) and its list keeps taps and adjusts its insets, as
@@ -46,7 +46,7 @@ export default function EveryoneActionsSheet({ visible, name, uri, onClose, chil
             </View>
             <View style={styles.titleRow}>
               <NewInitialsCircle name={name} uri={uri} size={38} />
-              <Text style={styles.title} numberOfLines={1}>{name}</Text>
+              <Text style={styles.title}>{name}</Text>
             </View>
             {/* The Family host list's keyboard settings: taps land with the keyboard up, the field stays above it. */}
             <ScrollView
@@ -79,5 +79,5 @@ const useStyles = makeStyles((p) => ({
   handleRow: { alignItems: 'center', paddingBottom: 10 },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: p.sheetHandle },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  title: { flex: 1, fontSize: 18, fontWeight: '700', color: p.textLabel },
+  title: { flex: 1, flexShrink: 1, minWidth: 0, fontSize: 18, fontWeight: '700', color: p.textLabel },
 }));
