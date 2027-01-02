@@ -20,7 +20,7 @@ import { NewInitialsCircle } from './NewInitialsCircle';
 import { NewInlineBlock } from './NewInlineBlock';
 import { NewInlineChangeWord } from './NewInlineChangeWord';
 import { NewInlineRemove } from './NewInlineRemove';
-import { InlineArea, InlineButton, InlineText, InlineTitle, inlineLayout } from './inlineKit';
+import { InlineArea, InlineButton, InlineSheetContext, InlineText, InlineTitle, inlineLayout } from './inlineKit';
 
 const VIEW_OF_ROW = { viewDetails: 'details', changeWord: 'word', removeFamily: 'remove', removeFriend: 'remove', block: 'block' };
 const HANDLER_OF_ROW = {
@@ -74,19 +74,25 @@ export function NewPersonActions({ person, kind, rows = [], view = 'list', onVie
   const { panel } = useFrameColours();
   const { palette } = useLook();
 
-  if (view === 'details') return <Details person={person} details={details} onClose={onClose} />;
-  if (view === 'remove') {
-    const target = { linkId: person?.linkId, name: person?.name, avatar: person?.avatar };
-    return <NewInlineRemove kind={kind} target={target} onRemove={handlers.onRemove} onClose={onClose} />;
-  }
-  if (view === 'block') {
-    const blockee = { userId: person?.userId ?? person?.linkedUserId, name: person?.name, avatar: person?.avatar };
-    return <NewInlineBlock person={blockee} onBlocked={handlers.onBlocked} onClose={onClose} />;
-  }
-  if (view === 'word') {
-    const target = { linkId: person?.linkId, name: person?.name, avatar: person?.avatar };
-    return <NewInlineChangeWord target={target} pendingWord={person?.pendingWord} onProposed={handlers.onProposed} onClose={onClose} />;
-  }
+  // A follow-up step is the same step as today; under `sheet` it takes the sheet's look (inlineKit).
+  const followUp = () => {
+    if (view === 'details') return <Details person={person} details={details} onClose={onClose} />;
+    if (view === 'remove') {
+      const target = { linkId: person?.linkId, name: person?.name, avatar: person?.avatar };
+      return <NewInlineRemove kind={kind} target={target} onRemove={handlers.onRemove} onClose={onClose} />;
+    }
+    if (view === 'block') {
+      const blockee = { userId: person?.userId ?? person?.linkedUserId, name: person?.name, avatar: person?.avatar };
+      return <NewInlineBlock person={blockee} onBlocked={handlers.onBlocked} onClose={onClose} />;
+    }
+    if (view === 'word') {
+      const target = { linkId: person?.linkId, name: person?.name, avatar: person?.avatar };
+      return <NewInlineChangeWord target={target} pendingWord={person?.pendingWord} onProposed={handlers.onProposed} onClose={onClose} />;
+    }
+    return null;
+  };
+  const step = followUp();
+  if (step) return sheet ? <InlineSheetContext.Provider value>{step}</InlineSheetContext.Provider> : step;
 
   return (
     <InlineArea testID="person-actions">

@@ -178,15 +178,46 @@ describe('NewPersonActions sheet (126 T004)', () => {
     expect(has(root, 'person-actions-cancel')).toBe(true);
   });
 
-  it('with sheet Remove shows the same two choices and the other follow-ups still draw', () => {
-    const withSheet = mount({ sheet: true, view: 'remove' });
-    const a = texts(withSheet.root);
-    act(() => tree.unmount());
-    const plain = mount({ view: 'remove' });
-    expect(a).toEqual(texts(plain.root));
-    act(() => tree.unmount());
-    expect(has(mount({ sheet: true, view: 'block' }).root, 'inline-block')).toBe(true);
-    act(() => tree.unmount());
-    expect(has(mount({ sheet: true, view: 'word' }).root, 'inline-change-word')).toBe(true);
+  const flat = (n) => Object.assign({}, ...[].concat(n.props.style).flat(3).filter(Boolean));
+  const styled = (root, id) => root.findAll((n) => n.props.testID === id && n.props.style !== undefined)[0];
+  const remount = (props) => { act(() => tree.unmount()); return mount(props); };
+
+  it('with sheet Remove has the same two choices (same wording) in the sheet shape', () => {
+    const sheetRoot = mount({ sheet: true, view: 'remove' }).root;
+    const sheetTexts = texts(sheetRoot);
+    const sheetChoice = flat(styled(sheetRoot, 'inline-remove-wrong'));
+    const sheetTitle = flat(styled(sheetRoot, 'inline-remove-wrong').findAllByType(Text)[0]);
+    const sheetDetail = flat(styled(sheetRoot, 'inline-remove-wrong').findAllByType(Text)[1]);
+    const question = flat(sheetRoot.findAllByType(Text)[0]);
+    expect(has(sheetRoot, 'inline-remove-ended')).toBe(true);
+    const plainRoot = remount({ view: 'remove' }).root;
+    expect(sheetTexts).toEqual(texts(plainRoot));
+    expect(flat(styled(plainRoot, 'inline-remove-wrong'))).toMatchObject({ borderRadius: 8, paddingVertical: 8 });
+    expect(flat(styled(plainRoot, 'inline-remove-wrong').findAllByType(Text)[0])).toMatchObject({ fontSize: 13 });
+    expect(sheetChoice).toMatchObject({ borderRadius: 12, paddingVertical: 13 });
+    expect(sheetTitle).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+    expect(sheetDetail).toMatchObject({ fontSize: 13, lineHeight: 17, color: require('../../../theme/palettes').palettes[mockLook].textSecondary });
+    expect(question).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+  });
+
+  it('with sheet the Block confirm and Change word take the sheet look, Cancel stays as today', () => {
+    const block = mount({ sheet: true, view: 'block' }).root;
+    expect(flat(block.findAllByType(Text)[0])).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+    expect(flat(block.findAllByType(Text)[1])).toMatchObject({ fontSize: 13, lineHeight: 17 });
+    expect(flat(styled(block, 'inline-block-cancel'))).toMatchObject({ borderRadius: 19 });
+    const word = remount({ sheet: true, view: 'word' }).root;
+    const option = word.findAllByProps({ testID: 'inline-word-option-yes' }).length
+      ? 'inline-word-option-yes' : word.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('inline-word-option-'))[0].props.testID;
+    expect(flat(styled(word, option))).toMatchObject({ borderRadius: 12, paddingVertical: 13 });
+    expect(flat(styled(word, option).findByType(Text))).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+    expect(flat(styled(word, 'inline-word-cancel'))).toMatchObject({ borderRadius: 19 });
+    const plain = remount({ view: 'word' }).root;
+    expect(flat(styled(plain, option))).toMatchObject({ borderRadius: 8, paddingVertical: 8 });
+  });
+
+  it('with sheet Details draws as a step: same texts, 16/21 name, Close as today', () => {
+    const d = mount({ sheet: true, view: 'details', details: { birthYear: 1950 } }).root;
+    expect(flat(styled(d, 'person-actions-details-name'))).toMatchObject({ fontSize: 16, lineHeight: 21 });
+    expect(has(d, 'person-actions-details-close')).toBe(true);
   });
 });

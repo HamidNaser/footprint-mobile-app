@@ -35,6 +35,9 @@ describe('panelFor', () => {
     expect(props.sheet).toBeFalsy();
     expect(props.kind).toBe('family');
     expect(props.view).toBe('list');
+    expect(props.person).toBe(model.menu.actionPerson);
+    expect(props.rows).toBe(model.menu.menuRows);
+    expect(Object.keys(props).sort()).toEqual(['details', 'handlers', 'kind', 'onClose', 'onView', 'person', 'rows', 'sheet', 'view']);
     act(() => t.unmount());
   });
 

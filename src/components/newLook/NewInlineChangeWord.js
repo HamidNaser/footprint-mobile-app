@@ -17,7 +17,7 @@ import {
 } from '../requests/requestsWording';
 import { ELSE, useChangeWord } from '../requests/useChangeWord';
 import {
-  InlineArea, InlineButton, InlineChoice, InlineFailed, InlineText, InlineTitle, inlineLayout,
+  InlineArea, InlineButton, ChoiceTitle, InlineChoice, InlineFailed, InlineText, InlineTitle, inlineLayout,
 } from './inlineKit';
 
 export function NewInlineChangeWord({ target, pendingWord, onProposed, onClose }) {
@@ -33,7 +33,7 @@ export function NewInlineChangeWord({ target, pendingWord, onProposed, onClose }
 
   const option = (id, label) => (
     <InlineChoice key={id} testID={`inline-word-option-${id}`} label={label} selected={choice === id} onPress={() => setChoice(id)}>
-      <Text style={[inlineLayout.title, { color: panel.text }]}>{label}</Text>
+      <ChoiceTitle>{label}</ChoiceTitle>
     </InlineChoice>
   );
 
