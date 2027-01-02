@@ -858,12 +858,22 @@ describe('111 T013: a pick applies at once and survives a reload', () => {
     },
   );
 
+  // FR-024's journal-cover half is not tested: the phone has no journal cover since 103.
   it.each(['cards', 'open'])('changing Light/Dark keeps design %s', async (design) => {
+    const { screenStyleColours } = require('../../../theme/screenStyleColours');
+    const flatOf = (node) => Object.assign({}, ...[].concat(node.props.style).flat(Infinity).filter(Boolean));
+    // Witnesses that the look really switched: the page fill and a household name's colour.
+    const pageFill = () => flatOf(hostsById(tree, 'new-family')[0]).backgroundColor;
+    const nameColour = () => flatOf(hostsById(tree, 'new-household-name')[0]).color;
+    expect(screenStyleColours('white').page).not.toBe(screenStyleColours('dark').page);
+    expect(screenStyleColours('white').panel.text).not.toBe(screenStyleColours('dark').panel.text);
     if (design === 'open') await FamilyTreeStyleService.save('u-me', 'open');
     const setItemsBefore = AsyncStorage.setItem.mock.calls.length;
     await mount();
     const mounted = branch();
     expect(mounted.props.look).toBe(design);
+    expect(pageFill()).toBe(screenStyleColours('white').page);
+    expect(nameColour()).toBe(screenStyleColours('white').panel.text);
     for (const look of ['dark', 'white', 'dark']) {
       mockLook = look;
       await act(async () => {
@@ -874,6 +884,8 @@ describe('111 T013: a pick applies at once and survives a reload', () => {
         );
       });
       await flush();
+      expect(pageFill()).toBe(screenStyleColours(look).page);
+      expect(nameColour()).toBe(screenStyleColours(look).panel.text);
       expect(branch().props.look).toBe(design);
       expect(branch()).toBe(mounted);
     }
