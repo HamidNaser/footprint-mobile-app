@@ -715,6 +715,32 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(mockNav.navigate).toHaveBeenLastCalledWith('NewInvite', { kind: 'family' });
       expect(hosts(root, 'new-everyone-total')).toHaveLength(0);
     });
+
+    // 126 final review fix 4 (FR-003): the toolbar's count note shows only with people in the list.
+    it('loading, failed and empty show no toolbar note; after a retry that finds people, the count shows', async () => {
+      getEveryone.mockReturnValue(new Promise(() => {}));
+      let root = await mount();
+      expect(texts(root)).toContain('Loading your family…');
+      expect(hosts(root, 'heading-row-note')).toHaveLength(0);
+      act(() => tree.unmount());
+
+      getEveryone.mockReset();
+      getEveryone.mockResolvedValue([]);
+      root = await mount();
+      expect(texts(root)).toContain('No family yet');
+      expect(hosts(root, 'heading-row-note')).toHaveLength(0);
+      act(() => tree.unmount());
+
+      getEveryone.mockReset();
+      getEveryone.mockRejectedValueOnce(new Error('x'));
+      getEveryone.mockResolvedValue(ROWS);
+      root = await mount();
+      expect(texts(root)).toContain("Couldn't load your family");
+      expect(hosts(root, 'heading-row-note')).toHaveLength(0);
+      await press(byLabel(root, 'Try again'));
+      await flush();
+      expect(textOf(hosts(root, 'heading-row-note')[0])).toBe('6 people');
+    });
   });
 
   describe("someone else's family", () => {

@@ -1,12 +1,15 @@
 /**
  * 088 T013: the New Family screen, drawn from `FamilyScreen`'s `model` (data-model.md) on the 084
  * frame: `NewPage`, `NewHeader` ("Family", calendar, bell, picture), `UnderlineTabs` (Branch `me`,
- * Everyone `members`), then the heading row "YOUR FAMILY" with three round icons on the viewer's
- * own family, or today's `ViewingBar` on someone else's. The body is chosen by tab.
+ * Everyone `members`), then the toolbar "Your family" (HeadingRow `plain`) with three round icons on
+ * the viewer's own family, or today's `ViewingBar` on someone else's. The body is chosen by tab.
+ * On Everyone the toolbar's title is larger, it wraps at large text, and its note is the total
+ * ("N people", reported by `NewEveryone`; none while loading, failed or empty) (126 T006, FR-003).
  *
  * Branch draws `NewBranch` (T014) and Everyone `NewEveryone` (T015) at the `BODIES` seam below.
- * The person actions under a row (T021) are held here, one at a time, and provided to both
- * bodies; they close when their row stops being drawn (a tab switch, a collapsed household).
+ * The person actions (T021) are held here, one at a time, and provided to both bodies: Branch draws
+ * them under the row, Everyone in its bottom sheet (126 T009). They close when their row stops being
+ * drawn (a tab switch, a collapsed household).
  */
 import React, { useState } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';

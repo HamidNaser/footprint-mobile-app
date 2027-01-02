@@ -5,7 +5,7 @@
  * scroll view (`automaticallyAdjustKeyboardInsets`) keeps the field above the keyboard.
  */
 import React from 'react';
-import { TextInput, Text, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 
 import { useAuth } from '../../context/AuthContext';
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';

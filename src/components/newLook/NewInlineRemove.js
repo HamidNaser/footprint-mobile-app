@@ -4,9 +4,8 @@
  * contract; today's Remove does not word itself by kind. `onRemove(reason)` does the removing.
  */
 import React from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
-import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
 import {
   BACK_LABEL, CANCEL_BUTTON, DONE_BUTTON, REMOVE_ENDED_CHOICE, REMOVE_ENDED_DETAIL, REMOVE_FAILED_TEXT,
   REMOVE_SURE_TITLE, REMOVE_SURE_YES, REMOVE_WRONG_PERSON_CHOICE, removeSureBody, removeWhyQuestion,
@@ -19,7 +18,6 @@ import {
 
 // eslint-disable-next-line no-unused-vars
 export function NewInlineRemove({ kind, target, onRemove, onClose }) {
-  const { panel } = useFrameColours();
   const name = target?.name;
   const { step, setStep, busy, failed, doneLine, send } = useRemovePerson({ name, onRemove });
 

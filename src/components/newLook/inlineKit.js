@@ -1,7 +1,8 @@
 /**
- * 088 T008: the small drawn pieces the three inline actions share, in the New look (no sheet, no dim):
- * a rule above the area, text, a secondary and a primary button (radius 19, padding 8x18, 12.5px semibold),
- * and an error line. Colours come from the frame and the theme only.
+ * 088 T008: the small drawn pieces the three inline actions share, in the New look: a rule above the area,
+ * text, a secondary and a primary button (radius 19, padding 8x18, 12.5px semibold), and an error line. Under
+ * a row they draw with no sheet and no dim; inside Everyone's bottom sheet (`InlineSheetContext`, 126 T004)
+ * they take the sheet's look. Colours come from the frame and the theme only.
  */
 import React, { createContext, useContext } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
