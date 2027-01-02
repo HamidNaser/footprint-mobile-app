@@ -6,6 +6,7 @@ jest.setTimeout(30000);
 let mockLook = 'white';
 let mockNav;
 const mockWaiting = { count: null };
+const mockStars = { fn: undefined };
 
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
@@ -29,13 +30,16 @@ jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScr
 jest.mock('../../../components/Avatar', () => () => null);
 jest.mock('../../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn(), clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../../context/AuthContext', () => ({ useAuth: jest.fn() }));
-jest.mock('../../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
+jest.mock('../../../hooks/useConnectionStars', () => ({ useConnectionStars: () => mockStars.fn }));
 jest.mock('../../../hooks/useWaitingCount', () => ({ useWaitingCount: () => mockWaiting.count }));
-jest.mock('../../../services/FamilyOfferService', () => ({ getFamilyOffers: jest.fn(() => Promise.resolve([])), refreshLocalMemories: jest.fn() }));
+jest.mock('../../../services/FamilyOfferService', () => ({
+  getFamilyOffers: jest.fn(() => Promise.resolve([])), refreshLocalMemories: jest.fn(), shareAll: jest.fn(), dismissOffer: jest.fn(),
+}));
 jest.mock('../../../services/FamilyService', () => ({
   getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
-  getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(),
+  getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(), answerProbable: jest.fn(),
 }));
+jest.mock('../../../services/ProfileService', () => ({ deleteFamilyLink: jest.fn() }));
 jest.mock('../../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
 
 import React from 'react';
@@ -46,8 +50,12 @@ import FamilyScreen from '../../../screens/FamilyScreen';
 import NewFamilyView from '../NewFamilyView';
 import { useFamilyTree } from '../../../hooks/useFamilyTree';
 import { useAuth } from '../../../context/AuthContext';
-import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts } from '../../../services/FamilyService';
-import { findFamilyLink } from '../../../services/RequestsService';
+import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts, answerProbable } from '../../../services/FamilyService';
+import { getFamilyOffers, shareAll, dismissOffer } from '../../../services/FamilyOfferService';
+import { deleteFamilyLink } from '../../../services/ProfileService';
+import StarButton from '../../../components/StarButton';
+import { findFamilyLink, block } from '../../../services/RequestsService';
+import { clearFamilyTreeCache } from '../../../hooks/useFamilyTree';
 import { FamilyViewProvider } from '../../../context/FamilyViewContext';
 import { RoundIconButton } from '../../frame/RoundIconButton';
 import NewBranch from '../NewBranch';
@@ -411,6 +419,185 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
         people, edit: { id: 'b2', name: 'Aunt May', birthYear: 1950, deathYear: null, hasDied: false },
       });
       expect(mockNav.navigate).not.toHaveBeenCalledWith('AddRelative', expect.anything());
+    });
+  });
+
+  // 111 T010 (FR-009, FR-011, FR-015, SC-003): every action does the same in design A (`cards`) and
+  // design B (`open`): the same service calls with the same arguments, and a press on a star or the
+  // dots never opens the row or toggles the household.
+  describe.each(['cards', 'open'])('111 parity and press isolation, design %s', (design) => {
+    const { personRouteParams } = require('../../../screens/familyTapRouting');
+    const SARAH = { id: 'sp', name: 'Sarah Naser', gender: 'female', avatar: null, linkedUserId: 'u-sarah' };
+    const ZAIN = { id: 'c1', name: 'Zain Naser', avatar: null, linkedUserId: 'u-zain' };
+    const ME = {
+      id: 'me', name: 'Hamid Naser', birthYear: 1994, avatar: null, linkedUserId: 'u-me', isMe: true,
+      spouse: SARAH, children: [ZAIN], linksDown: true,
+    };
+    const DAD = {
+      id: 'dad', name: 'Mahmoud Awad', birthYear: 1960, avatar: null, linkedUserId: 'u-dad',
+      spouse: null, children: [{ id: 'sis', name: 'Rana Awad', avatar: null, linkedUserId: 'u-rana' }], linksDown: false,
+    };
+    const BYWORD = [{ id: 'p2', name: 'Nadia Haddad', avatar: null, probable: { word: 'sister', viaName: null } }];
+    const mockToggle = jest.fn();
+    let state;
+
+    const rowsNamed = (name) => hostsById(tree, 'new-person-row')
+      .filter((r) => r.findAll((n) => typeof n.type === 'string' && n.props.testID === 'new-person-name').some((t) => textOf(t).startsWith(name)));
+    const within = (row, id) => row.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function' && typeof n.type !== 'string')[0];
+    const toggles = () => tree.root.findAll((n) => n.props.testID === 'new-household-toggle' && typeof n.props.onPress === 'function' && typeof n.type !== 'string');
+    const expanded = () => toggles().map((t) => t.props.accessibilityState.expanded);
+    const areas = () => hostsById(tree, 'person-actions');
+
+    const seed = async () => {
+      FamilyTreeStyleService.resetForTests();
+      await FamilyTreeStyleService.save('u-me', design);
+    };
+    beforeEach(async () => {
+      await seed();
+      mockToggle.mockClear();
+      mockStars.fn = (userId, name, style, glyphStyle) => (userId && userId !== 'u-me'
+        ? <StarButton starred={userId === 'u-sarah'} name={name} style={style} glyphStyle={glyphStyle} onPress={() => mockToggle(userId)} /> : null);
+      state = treeState({ branchData: { branches: [ME, DAD], byWord: BYWORD } });
+      useFamilyTree.mockReturnValue(state);
+      getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
+      findFamilyLink.mockResolvedValue({ id: 'l-sarah', proposedRelationship: 'Spouse' });
+      getFamilyOffers.mockResolvedValue([]);
+      answerProbable.mockResolvedValue({});
+      deleteFamilyLink.mockResolvedValue({ stillConnected: null });
+      block.mockResolvedValue(undefined);
+    });
+    afterEach(() => { mockStars.fn = undefined; });
+
+    it('draws the design that was picked, with the same data request', async () => {
+      await mount();
+      expect(tree.root.findByType(NewBranch).props.look).toBe(design);
+      // No new request: the tree is read through the hook; the family service is not asked for the branch again.
+      expect(useFamilyTree).toHaveBeenCalled();
+      expect(getEveryone).not.toHaveBeenCalled();
+    });
+
+    it('a row tap opens that person\'s Journal with today\'s route params', async () => {
+      await mount();
+      await press(within(rowsNamed('Sarah')[0], 'new-person-press'));
+      expect(mockNav.navigate).toHaveBeenCalledTimes(1);
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('PersonJournal', personRouteParams(SARAH));
+      await press(within(rowsNamed('Zain')[0], 'new-person-press'));
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('PersonJournal', personRouteParams(ZAIN));
+    });
+
+    it('a header tap toggles only that household', async () => {
+      await mount();
+      expect(expanded()).toEqual([true, false]);
+      await press(toggles()[1]);
+      expect(expanded()).toEqual([true, true]);
+      await press(toggles()[0]);
+      expect(expanded()).toEqual([false, true]);
+      expect(mockNav.navigate).not.toHaveBeenCalled();
+      expect(mockToggle).not.toHaveBeenCalled();
+      expect(areas()).toHaveLength(0);
+    });
+
+    it('a star tap toggles only the favourite: no row, no household, no menu', async () => {
+      await mount();
+      const before = expanded();
+      await press(within(rowsNamed('Zain')[0], 'star-button'));
+      expect(mockToggle).toHaveBeenCalledTimes(1);
+      expect(mockToggle).toHaveBeenCalledWith('u-zain');
+      expect(mockNav.navigate).not.toHaveBeenCalled();
+      expect(expanded()).toEqual(before);
+      expect(areas()).toHaveLength(0);
+    });
+
+    it('a dots tap opens today\'s inline actions for that person only: no row, no household, no star', async () => {
+      await mount();
+      const before = expanded();
+      await press(within(rowsNamed('Zain')[0], 'new-person-dots'));
+      await flush();
+      expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-zain');
+      expect(areas()).toHaveLength(1);
+      // The actions sit under Zain: inside the child item that holds his row.
+      let item = rowsNamed('Zain')[0];
+      while (item && item.props.testID !== 'new-branch-child-item') item = item.parent;
+      expect(hostsById({ root: item }, 'person-actions')).toHaveLength(1);
+      expect(hostsById({ root: rowsNamed('Sarah')[0] }, 'person-actions')).toHaveLength(0);
+      expect(mockNav.navigate).not.toHaveBeenCalled();
+      expect(mockToggle).not.toHaveBeenCalled();
+      expect(expanded()).toEqual(before);
+    });
+
+    it('your own row has no star and no dots', async () => {
+      await mount();
+      const [mine] = rowsNamed('Hamid');
+      expect(hostsById({ root: mine }, 'star-button')).toHaveLength(0);
+      expect(within(mine, 'new-person-dots')).toBeUndefined();
+      expect(within(rowsNamed('Sarah')[0], 'new-person-dots')).toBeTruthy();
+      expect(hostsById({ root: rowsNamed('Sarah')[0] }, 'star-button')).toHaveLength(1);
+    });
+
+    it('the toolbar\'s Add a relative, Invite and Requests go where they go today', async () => {
+      await mount();
+      await press(byLabel(tree, 'Add a relative'));
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('NewAddRelative', expect.objectContaining({ people: expect.any(Array) }));
+      await press(byLabel(tree, 'Invite family'));
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('NewInvite', { kind: 'family' });
+      await press(byLabel(tree, 'Requests'));
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('NewRequests', { returnTab: 'Family' });
+    });
+
+    it('people placed by a word: confirm and dismiss make today\'s request', async () => {
+      await mount();
+      const [box] = hostsById(tree, 'probable-box');
+      await press(box.findAll((n) => n.props.testID === 'probable-tick' && typeof n.props.onPress === 'function')[0]);
+      expect(answerProbable).toHaveBeenLastCalledWith('tok', 'p2', 'confirmed', undefined);
+      await press(box.findAll((n) => n.props.testID === 'probable-cross' && typeof n.props.onPress === 'function')[0]);
+      expect(answerProbable).toHaveBeenLastCalledWith('tok', 'p2', 'dismissed');
+    });
+
+    it('a memory offer: Share all and No thanks make today\'s requests', async () => {
+      getFamilyOffers.mockResolvedValue([{ personId: 'u-dad', count: 2, otherCount: 0 }]);
+      getEveryone.mockResolvedValue([{ key: 'b', name: 'Mahmoud Ali Awad', userId: 'u-dad', boxId: 'b-dad', group: 'close', relationship: 'father', avatar: null }]);
+      shareAll.mockResolvedValue({ shared: 2, failedIds: [] });
+      dismissOffer.mockResolvedValue(undefined);
+      await mount();
+      await flush();
+      await press(tree.root.findAll((n) => n.props.testID === 'family-offer-share-all' && typeof n.props.onPress === 'function')[0]);
+      await flush();
+      expect(shareAll).toHaveBeenCalledWith('u-dad', 'tok');
+      act(() => tree.unmount());
+      await mount();
+      await flush();
+      await press(tree.root.findAll((n) => n.props.testID === 'family-offer-dismiss' && typeof n.props.onPress === 'function')[0]);
+      await flush();
+      expect(dismissOffer).toHaveBeenCalledWith('u-dad', 'tok');
+    });
+
+    const openMenu = async (name) => {
+      await press(within(rowsNamed(name)[0], 'new-person-dots'));
+      await flush();
+    };
+    const action = (kind) => tree.root.findAll((n) => n.props.testID === `person-actions-row-${kind}` && typeof n.props.onPress === 'function')[0];
+    const step = (id) => tree.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function')[0];
+
+    it('Remove: the same request, the tree cache cleared, a refresh', async () => {
+      await mount();
+      await openMenu('Sarah');
+      await press(action('removeFamily'));
+      await press(step('inline-remove-ended'));
+      expect(deleteFamilyLink).toHaveBeenCalledWith('tok', 'l-sarah', 'ended');
+      await press(step('inline-remove-done-button'));
+      expect(state.clearTree).toHaveBeenCalledTimes(1);
+      expect(state.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('Block: the same request, the tree cache cleared, a refresh, and the actions close', async () => {
+      await mount();
+      await openMenu('Sarah');
+      await press(action('block'));
+      await press(step('inline-block-confirm'));
+      expect(block).toHaveBeenCalledWith('u-sarah', 'tok');
+      expect(clearFamilyTreeCache).toHaveBeenCalled();
+      expect(state.refresh).toHaveBeenCalled();
+      expect(areas()).toHaveLength(0);
     });
   });
 });
