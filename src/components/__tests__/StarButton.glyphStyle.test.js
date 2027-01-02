@@ -52,8 +52,10 @@ describe('StarButton glyphByState (111 T005)', () => {
     expect(glyphStyleOf(render({ starred: true, glyphByState: byState }))).toMatchObject(byState.on);
   });
 
-  it('glyphStyle still wins over glyphByState', () => {
-    expect(glyphStyleOf(render({ starred: true, glyphByState: byState, glyphStyle: { color: '#333333' } })).color).toBe('#333333');
+  it('glyphByState wins over a host glyphStyle', () => {
+    const host = { fontSize: 17, color: '#333333' };
+    expect(glyphStyleOf(render({ starred: false, glyphByState: byState, glyphStyle: host }))).toMatchObject(byState.off);
+    expect(glyphStyleOf(render({ starred: true, glyphByState: byState, glyphStyle: host }))).toMatchObject(byState.on);
   });
 
   it('is unchanged when glyphByState is absent', () => {

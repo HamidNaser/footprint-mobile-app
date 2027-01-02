@@ -155,6 +155,17 @@ describe.each(['white', 'dark'])('shared New parts (%s)', (look) => {
       expect(byLabel(on, 'Remove Maya from Favorites')).toBeTruthy();
     });
 
+    it('a star built like NewBranch\'s starFor (host glyphStyle) still shows 20 secondary / accent, in a full-size target', () => {
+      Platform.OS = 'android';
+      const host = { fontSize: 17, color: panel().text };
+      const glyph = (t) => flat(t.root.findByProps({ testID: 'new-person-star-column' }).findByType(Text).props.style);
+      const off = branchRow({ star: <StarButton starred={false} name="Maya" onPress={() => {}} glyphStyle={host} /> });
+      expect(glyph(off)).toMatchObject({ fontSize: 20, color: panel().secondary });
+      const on = branchRow({ star: <StarButton starred name="Maya" onPress={() => {}} glyphStyle={host} /> });
+      expect(glyph(on)).toMatchObject({ fontSize: 20, color: panel().accent });
+      expect(flat(byLabel(off, 'Add Maya to Favorites').props.style)).toMatchObject({ minWidth: 48, minHeight: 48 });
+    });
+
     it('star and dots presses never reach the row', () => {
       const onPress = jest.fn(); const onDots = jest.fn(); const onStar = jest.fn();
       const t = branchRow({ onPress, onDots, star: <StarButton starred={false} name="Maya" onPress={onStar} /> });

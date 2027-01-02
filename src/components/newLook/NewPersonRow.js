@@ -99,7 +99,7 @@ export function NewPersonRow({
         {branch && star ? (
           <View testID="new-person-star-column" style={{ width: target, minHeight: target, alignItems: 'center', justifyContent: 'center' }}>
             {isValidElement(star)
-              ? cloneElement(star, { glyphByState: { off: { fontSize: 20, color: secondary }, on: { fontSize: 20, color: accent } } })
+              ? cloneElement(star, { style: { minWidth: target, minHeight: target }, glyphByState: { off: { fontSize: 20, color: secondary }, on: { fontSize: 20, color: accent } } })
               : star}
           </View>
         ) : star}
