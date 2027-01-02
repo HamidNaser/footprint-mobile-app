@@ -10,6 +10,7 @@
  * - Then the cached value for the signed-in account: 'new' only when it says 'new' (the registry
  *   has the screen, or we would not be here); another account's cache, or nobody signed in, is
  *   'classic'.
+ * - 111: 'family' is always 'new' once it has a New registered, whatever the cache.
  * - The choice is fetched each time the screen gains focus. A failed fetch keeps the cache (the
  *   service never throws). A save, or a fetch from anywhere, tells the listener and the screen
  *   re-reads the cache, so a change shows without restarting the app.
@@ -47,6 +48,9 @@ export function useScreenStyle(id, { fetch = true } = {}) {
   );
 
   if (!active) return 'classic';
+  // 111 (FR-021, research R2): Family always shows New, whatever the saved choice, so it does not
+  // wait for the cache and never flashes Classic. Nothing is written to the server.
+  if (id === 'family') return 'new';
   if (!ScreenStylesService.isLoaded()) return null;
   return ScreenStylesService.getCachedScreenStyle(ownerUserId, id) === 'new' ? 'new' : 'classic';
 }

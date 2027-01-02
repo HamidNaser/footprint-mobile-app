@@ -273,3 +273,51 @@ describe('useScreenStyle waits only on the screen-style cache (103 T004, FR-005)
     expect(has(tree, 'classic')).toBe(false);
   });
 });
+
+// 111 T003: Family always shows the New screen, whatever the account's saved choice (FR-021).
+describe('useScreenStyle for Family (111 T003)', () => {
+  it("Family with the cache 'classic' -> 'new'", async () => {
+    undo = registerNewScreenForTests('family', newEntry);
+    store.screens.family = 'classic';
+    const sink = {};
+    await mount(<Probe id="family" sink={sink} />);
+    expect(sink.value).toBe('new');
+  });
+
+  it("Family with no cache -> 'new' (no flash of Classic, no waiting)", async () => {
+    undo = registerNewScreenForTests('family', newEntry);
+    loaded = false;
+    store.owner = null;
+    const sink = {};
+    await mount(<Probe id="family" sink={sink} />);
+    expect(sink.value).toBe('new');
+  });
+
+  it('Home and the other ids still follow the cache', async () => {
+    const undos = ['home', 'journal', 'friends', 'places'].map((id) => registerNewScreenForTests(id, newEntry));
+    store.screens = { family: 'classic', home: 'new', journal: 'classic', friends: 'new', places: 'classic' };
+    const sinks = {};
+    const Many = () => ['home', 'journal', 'friends', 'places'].map((id) => {
+      sinks[id] = {};
+      return <Probe key={id} id={id} sink={sinks[id]} />;
+    });
+    await mount(<Many />);
+    expect(Object.fromEntries(Object.entries(sinks).map(([k, v]) => [k, v.value])))
+      .toEqual({ home: 'new', journal: 'classic', friends: 'new', places: 'classic' });
+    undos.forEach((u) => u());
+  });
+
+  it('a screen with no New registered stays classic for Family too', async () => {
+    const sink = {};
+    await mount(<Probe id="family" sink={sink} />);
+    expect(sink.value).toBe('classic');
+  });
+
+  it('sends no save request', async () => {
+    undo = registerNewScreenForTests('family', newEntry);
+    store.screens.family = 'classic';
+    await mount(<Probe id="family" sink={{}} />);
+    await flush();
+    expect(ScreenStylesService.saveScreenStyle).not.toHaveBeenCalled();
+  });
+});

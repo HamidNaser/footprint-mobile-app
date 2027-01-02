@@ -51,6 +51,7 @@ jest.mock('../../sync/NetworkMonitor', () => ({ NetworkMonitor: {} }));
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { wipeLocalAccount } from '../AccountWipe';
 import FileService from '../FileService';
+import SettingsService from '../SettingsService';
 
 const SETTINGS = ['storage_mode', 'user_id', 'last_sync_time', 'default_journal_id', 'theme',
   'notifications_enabled', 'auto_backup', 'onboarding_complete'].map((k) => `@footprint/${k}`);
@@ -106,6 +107,18 @@ describe('AccountWipe.wipeLocalAccount', () => {
     const res = await wipeLocalAccount({ logout });
     expect(res.complete).toBe(true);
     expect(mockStore.get(LOOK_KEY)).toBe('dark');
+  });
+
+  it('removes the family tree style pick (111 T002); plain sign-out keeps it', async () => {
+    const KEY = '@footprint/family_tree_style';
+    mockStore.set(KEY, JSON.stringify({ 'u-1': 'open' }));
+
+    await SettingsService.clearSettings(false); // what plain sign-out clears
+    expect(mockStore.has(KEY)).toBe(true);
+
+    const res = await wipeLocalAccount({ logout });
+    expect(res.complete).toBe(true);
+    expect(mockStore.has(KEY)).toBe(false);
   });
 
   it('deletes the Settings export files (they hold the user id and email), and only those', async () => {

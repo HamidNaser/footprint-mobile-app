@@ -7,13 +7,27 @@
  * draws under the row. A selected row has the selected fill and the strong edge, unless
  * `selectedSurface={false}` (092: the host's selected `Card` is the highlight, so the row only
  * reports the selected state and draws no second surface inside it).
+ * 111 T005: `branch` (optional) draws the Branch tab's sizes: min 56 high; circle 38 (34 when `small`, the
+ * existing child signal) as photo or white initials on a solid accent circle, 8 after it; name 15/20
+ * semibold and second line 12.5/17 secondary, both wrapping and never cut; star and dots 20 visible,
+ * each in its own 44 (iOS) / 48 (Android) column; padded 8 top and bottom (111 T016); inline actions padded 8.
+ * Absent, nothing changes.
  */
-import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { cloneElement, isValidElement } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
 import { NewInitialsCircle } from './NewInitialsCircle';
 import { ChevronRightIcon, VerticalDotsIcon } from './icons';
+
+const branchLayout = {
+  // 111 T016: 8 top and bottom, as the approved pictures (a 3-line child row is 70); without `branch`, today's 6.
+  main: { minHeight: 56, gap: 8, paddingVertical: 8 },
+  name: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  second: { fontSize: 12.5, lineHeight: 17 },
+  actions: { paddingStart: 8, paddingEnd: 8 },
+};
+const branchTarget = () => (Platform.OS === 'android' ? 48 : 44);
 
 const layout = {
   row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
@@ -27,7 +41,7 @@ const layout = {
 
 export function NewPersonRow({
   name, displayName, uri, you, lines, extra, star, onDots, selected, onPress, chevron, small, children, hideName, lineTestID,
-  selectedSurface = true, hint,
+  selectedSurface = true, hint, branch = false,
 }) {
   const { panel } = useFrameColours();
   const shown = displayName || name;
@@ -38,17 +52,28 @@ export function NewPersonRow({
   const label = [you ? `${name} (you)` : name, second].filter(Boolean).join(', ');
   const surface = selected && selectedSurface ? [layout.selected, { backgroundColor: panel.selected, borderColor: panel.strongEdge }] : null;
 
+  const { secondary, accent } = panel;
+  const target = branchTarget();
+  const circle = branch
+    ? <NewInitialsCircle name={name} uri={uri} size={small ? 34 : 38} solid />
+    : <NewInitialsCircle name={name} uri={uri} size={small ? 26 : 32} />;
   const body = (
     <>
-      <NewInitialsCircle name={name} uri={uri} size={small ? 26 : 32} />
+      {circle}
       <View style={layout.body}>
         {hideName ? null : (
-          <Text testID="new-person-name" style={[layout.name, { color: panel.text }]}>
+          <Text testID="new-person-name" style={[layout.name, branch && branchLayout.name, { color: panel.text }]}>
             {you ? `${shown} (you)` : shown}
           </Text>
         )}
         {second ? (
-          <Text testID={lineTestID || 'new-person-lines'} numberOfLines={2} style={[layout.second, { color: panel.text }]}>{second}</Text>
+          <Text
+            testID={lineTestID || 'new-person-lines'}
+            numberOfLines={branch ? undefined : 2}
+            style={branch ? [branchLayout.second, { color: secondary }] : [layout.second, { color: panel.text }]}
+          >
+            {second}
+          </Text>
         ) : null}
         {extra}
       </View>
@@ -66,23 +91,29 @@ export function NewPersonRow({
             accessibilityHint={hint}
             accessibilityState={{ selected: !!selected }}
             onPress={onPress}
-            style={layout.main}
+            style={[layout.main, branch && branchLayout.main]}
           >
             {body}
           </Pressable>
         ) : (
-          <View style={layout.main}>{body}</View>
+          <View style={[layout.main, branch && branchLayout.main]}>{body}</View>
         )}
-        {star}
+        {branch && star ? (
+          <View testID="new-person-star-column" style={{ width: target, minHeight: target, alignItems: 'center', justifyContent: 'center' }}>
+            {isValidElement(star)
+              ? cloneElement(star, { style: { minWidth: target, minHeight: target }, glyphByState: { off: { fontSize: 20, color: secondary }, on: { fontSize: 20, color: accent } } })
+              : star}
+          </View>
+        ) : star}
         {onDots ? (
           <Pressable
             testID="new-person-dots"
             accessibilityRole="button"
             accessibilityLabel={`More options for ${name}`}
             onPress={onDots}
-            style={layout.dots}
+            style={branch ? { width: target, height: target, alignItems: 'center', justifyContent: 'center' } : layout.dots}
           >
-            <VerticalDotsIcon color={panel.text} />
+            {branch ? <VerticalDotsIcon size={20} color={secondary} /> : <VerticalDotsIcon color={panel.text} />}
           </Pressable>
         ) : null}
         {chevron ? (
@@ -95,7 +126,7 @@ export function NewPersonRow({
           )
         ) : null}
       </View>
-      {children}
+      {branch && children ? <View testID="new-person-actions" style={branchLayout.actions}>{children}</View> : children}
     </View>
   );
 }

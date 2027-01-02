@@ -105,11 +105,12 @@ describe('which screen the Family tab draws', () => {
     ScreenStylesService.isLoaded.mockImplementation(() => true);
   });
 
-  it.each([['classic'], [undefined], [null], ['fancy']])('choice %p: today\'s screen', async (choice) => {
+  // 111 T003 (FR-021): rewritten on purpose -- Family always draws New, whatever the saved choice.
+  it.each([['classic'], [undefined], [null], ['fancy']])('choice %p: the New view', async (choice) => {
     ScreenStylesService.getCachedScreenStyle.mockImplementation(() => choice);
     await mount();
-    expect(has('family-classic')).toBe(true);
-    expect(has('family-new')).toBe(false);
+    expect(has('family-new')).toBe(true);
+    expect(has('family-classic')).toBe(false);
   });
 
   it('New: the New view', async () => {
@@ -119,11 +120,13 @@ describe('which screen the Family tab draws', () => {
     expect(has('family-classic')).toBe(false);
   });
 
-  it('while the saved choice is still being read: nothing, so neither style flashes', async () => {
+  // 111 T003: rewritten -- Family does not wait for the saved choice; it draws New at once.
+  it('while the saved choice is still being read: the New view at once, no Classic flash', async () => {
     ScreenStylesService.isLoaded.mockImplementation(() => false);
-    ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'new');
+    ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'classic');
     await mount();
-    expect(tree.root.findAllByType(Text)).toHaveLength(0);
+    expect(has('family-new')).toBe(true);
+    expect(has('family-classic')).toBe(false);
   });
 });
 

@@ -7,7 +7,7 @@
  * top right. Colours depend on the look, so they are inline style objects.
  */
 import React, { useCallback } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { useLook } from '../../theme/LookProvider';
 import { useFrameColours } from './useFrameColours';
@@ -33,13 +33,18 @@ const layout = {
   badgeText: { fontSize: 10, fontWeight: '700', lineHeight: 12 },
 };
 
-export function RoundIconButton({ label, renderIcon, onPress, badge, onLongPress, nameAlign = 'center' }) {
+// 111 T004: `platformTarget` lifts the hit area to 44 on iOS and 48 on Android; `iconSize` sets the glyph.
+const PLATFORM_TARGET = { ios: 44, android: 48 };
+
+export function RoundIconButton({ label, renderIcon, onPress, badge, onLongPress, nameAlign = 'center', iconSize = ICON_SIZE, platformTarget = false }) {
   const colours = useFrameColours();
   const { look } = useLook();
   const { panel, te } = colours;
   const iconColour = look === 'dark' ? panel.text : panel.strong;
   const { visible, handlers } = useIconName();
   const longPress = useCallback((e) => { handlers.onLongPress(); if (onLongPress) onLongPress(e); }, [handlers, onLongPress]);
+  const target = platformTarget ? (PLATFORM_TARGET[Platform.OS] ?? PLATFORM_TARGET.android) : null;
+  const hitSlop = target ? (() => { const s = (target - SIZE) / 2; return { top: s, bottom: s, left: s, right: s }; })() : HIT_SLOP;
   const showBadge = badge !== undefined && badge !== null && badge !== false && badge !== 0;
 
   return (
@@ -49,12 +54,12 @@ export function RoundIconButton({ label, renderIcon, onPress, badge, onLongPress
       onPress={onPress}
       onLongPress={longPress}
       onPressOut={handlers.onPressOut}
-      hitSlop={HIT_SLOP}
+      hitSlop={hitSlop}
       accessibilityRole="button"
       accessibilityLabel={label}
       style={[layout.button, { borderColor: panel.line, backgroundColor: panel.card[0] }]}
     >
-      {renderIcon({ color: iconColour, size: ICON_SIZE, strokeWidth: STROKE })}
+      {renderIcon({ color: iconColour, size: iconSize, strokeWidth: STROKE })}
       {showBadge ? (
         <View
           testID="round-icon-button-badge"

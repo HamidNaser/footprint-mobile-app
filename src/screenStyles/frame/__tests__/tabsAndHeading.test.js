@@ -370,3 +370,77 @@ describe('the active Filter button\'s long-press name (110 final review fix 4)',
     expect(names(tree.root)).toHaveLength(0);
   });
 });
+
+// 111 T004: optional props on the shared frame pieces. Off by default, so every case above stays as is.
+describe.each(['white', 'dark'])('111 T004 UnderlineTabs large (%s)', (look) => {
+  beforeEach(() => { mockLook = look; });
+  const panel = () => screenStyleColours(look).panel;
+  const t = [{ id: 'a', label: 'Branch' }, { id: 'b', label: 'Everyone' }];
+
+  it('draws 15/20 text, the chosen tab semibold with a 2pt accent line, minHeight 48 and no hitSlop', () => {
+    const tree = mount(<UnderlineTabs large tabs={t} activeId="a" onChange={() => {}} />);
+    const chosenLabel = flat(byId(tree, 'underline-tab-label-a')[0].props.style);
+    const otherLabel = flat(byId(tree, 'underline-tab-label-b')[0].props.style);
+    expect(chosenLabel).toMatchObject({ fontSize: 15, lineHeight: 20, fontWeight: '600', color: panel().text });
+    expect(otherLabel).toMatchObject({ fontSize: 15, lineHeight: 20, fontWeight: '400' });
+    const chosen = byId(tree, 'underline-tab-a')[0];
+    const other = byId(tree, 'underline-tab-b')[0];
+    expect(flat(chosen.props.style)).toMatchObject({ minHeight: 48, borderBottomWidth: 2, borderBottomColor: panel().strong });
+    expect(flat(other.props.style)).toMatchObject({ minHeight: 48, borderBottomWidth: 2 });
+    expect(chosen.props.hitSlop).toBeUndefined();
+  });
+
+  it('without the prop is unchanged (13px, 2.5 line, bold chosen, hit slop)', () => {
+    const tree = mount(<UnderlineTabs tabs={t} activeId="a" onChange={() => {}} />);
+    expect(flat(byId(tree, 'underline-tab-label-a')[0].props.style)).toMatchObject({ fontSize: 13, fontWeight: '700' });
+    expect(flat(byId(tree, 'underline-tab-a')[0].props.style)).toMatchObject({ borderBottomWidth: 2.5, minHeight: 32 });
+    expect(byId(tree, 'underline-tab-a')[0].props.hitSlop).toBeTruthy();
+  });
+});
+
+describe.each(['android', 'ios'])('111 T004 RoundIconButton iconSize and platformTarget (%s)', (os) => {
+  const Platform = require('react-native').Platform;
+  const original = Platform.OS;
+  beforeEach(() => { mockLook = 'white'; Platform.OS = os; });
+  afterEach(() => { Platform.OS = original; });
+
+  it('iconSize sets the glyph size', () => {
+    let given;
+    const tree = mount(<RoundIconButton label="Add" iconSize={20} renderIcon={(p) => { given = p; return <Text style={{ color: '#000' }}>i</Text>; }} onPress={() => {}} />);
+    expect(given.size).toBe(20);
+    expect(flat(byId(tree, 'round-icon-button')[0].props.style)).toMatchObject({ width: 32, height: 32 });
+  });
+
+  it('platformTarget gives a hit area of 44 on iOS and 48 on Android', () => {
+    const tree = mount(<RoundIconButton label="Add" platformTarget renderIcon={() => <Text style={{ color: '#000' }}>i</Text>} onPress={() => {}} />);
+    const t = touch(press(tree, 'round-icon-button'));
+    expect(t).toEqual({ w: os === 'ios' ? 44 : 48, h: os === 'ios' ? 44 : 48 });
+  });
+
+  it('without the props the icon is 18 and the touch area 44 on both', () => {
+    let given;
+    const tree = mount(<RoundIconButton label="Add" renderIcon={(p) => { given = p; return <Text style={{ color: '#000' }}>i</Text>; }} onPress={() => {}} />);
+    expect(given.size).toBe(18);
+    expect(touch(press(tree, 'round-icon-button'))).toEqual({ w: 44, h: 44 });
+  });
+});
+
+describe.each(['white', 'dark'])('111 T004 HeadingRow plain (%s)', (look) => {
+  beforeEach(() => { mockLook = look; });
+
+  it('draws the title 15/20 semibold in primary text, sentence case, minHeight 48', () => {
+    const tree = mount(<HeadingRow plain title="Your family" />);
+    expect(flat(byId(tree, 'heading-row-title')[0].props.style)).toMatchObject({
+      fontSize: 15, lineHeight: 20, fontWeight: '600', color: screenStyleColours(look).panel.text,
+    });
+    expect(flat(byId(tree, 'heading-row-title')[0].props.style).textTransform).toBeUndefined();
+    expect(flat(byId(tree, 'heading-row-title')[0].props.style).letterSpacing).toBeUndefined();
+    expect(flat(byId(tree, 'heading-row')[0].props.style).minHeight).toBe(48);
+  });
+
+  it('without the prop keeps the capitals and the 40 row', () => {
+    const tree = mount(<HeadingRow title="Your family" />);
+    expect(flat(byId(tree, 'heading-row-title')[0].props.style)).toMatchObject({ fontSize: 10.5, textTransform: 'uppercase' });
+    expect(flat(byId(tree, 'heading-row')[0].props.style).minHeight).toBe(40);
+  });
+});

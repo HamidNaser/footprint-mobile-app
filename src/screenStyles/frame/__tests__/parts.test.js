@@ -266,3 +266,44 @@ describe('RoundIconButton long-press name (110 T009)', () => {
     expect(flat(names(tree)[0].props.style).right).toBe(0);
   });
 });
+
+// 111 T004: InitialsCircle `solid`.
+describe.each(['white', 'dark'])('111 T004 InitialsCircle solid (%s)', (look) => {
+  beforeEach(() => { mockLook = look; });
+  const all = () => screenStyleColours(look);
+  const texts = (tree) => tree.root.findAllByType(Text);
+
+  it('draws the first and last initials, bold, in the on-accent colour on a solid accent circle', () => {
+    const tree = mount(<InitialsCircle solid name="Anna Maria Lopez" size={38} />);
+    expect(styleOf(tree, 'initials-circle')).toMatchObject({
+      width: 38, height: 38, borderRadius: 19, backgroundColor: all().te.filledPill,
+    });
+    const t = texts(tree);
+    expect(t).toHaveLength(1);
+    expect(t[0].props.children).toBe('AL');
+    expect(flat(t[0].props.style)).toMatchObject({ fontWeight: '700', color: all().te.onFilledPill });
+    expect(all().te.onFilledPill).toBe(look === 'dark' ? '#111820' : '#ffffff');
+  });
+
+  it('one word gives one initial; a photo still wins', () => {
+    expect(texts(mount(<InitialsCircle solid name="Reem" />))[0].props.children).toBe('R');
+    const pic = mount(<InitialsCircle solid name="Reem Naser" uri="https://img.example/r.png" />);
+    expect(pic.root.findAllByType(Image).length).toBeGreaterThan(0);
+    expect(texts(pic)).toHaveLength(0);
+  });
+
+  it('without the prop draws as before (no solid fill)', () => {
+    expect(styleOf(mount(<InitialsCircle name="Reem Naser" />), 'initials-circle').backgroundColor).toBeUndefined();
+  });
+
+  // 111 final review: the approved pictures draw the letters at Math.round(size * 0.38).
+  it('draws the letters 14 at 38 and 13 at 34 (the approved pictures)', () => {
+    expect(flat(texts(mount(<InitialsCircle solid name="Anna Lopez" size={38} />))[0].props.style).fontSize).toBe(14);
+    expect(flat(texts(mount(<InitialsCircle solid name="Anna Lopez" size={34} />))[0].props.style).fontSize).toBe(13);
+  });
+
+  // 111 final review: the letters must stay inside the circle at the largest system text size.
+  it('does not grow the letters with the system text size', () => {
+    expect(texts(mount(<InitialsCircle solid name="Anna Lopez" size={38} />))[0].props.allowFontScaling).toBe(false);
+  });
+});

@@ -9,7 +9,7 @@
  * bodies; they close when their row stops being drawn (a tab switch, a collapsed household).
  */
 import React from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
 
 import { NewPage } from '../frame/NewPage';
 import { NewHeader } from '../frame/NewHeader';
@@ -17,7 +17,8 @@ import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { HeadingRow } from '../frame/HeadingRow';
 import ViewingBar from '../../components/family/ViewingBar';
 import { AddRelativeIcon, InviteIcon, RequestsIcon } from './icons';
-import NewBranch from './NewBranch';
+import NewBranch, { BRANCH_FRAME, NewBranchEmpty, branchesOf } from './NewBranch';
+import { useFamilyTreeStyle } from './familyTreeStyle';
 import NewEveryone from './NewEveryone';
 import NewByWord from './NewByWord';
 import NewNotices from './NewNotices';
@@ -32,12 +33,21 @@ const TABS = [{ id: 'me', label: 'Branch' }, { id: 'members', label: 'Everyone' 
 const layout = {
   // 110 final review fix round 2: above the list after it, so a heading-row icon's long-press name
   // is not drawn under the list on native (zIndex orders siblings only; the header's is 10).
-  content: { paddingHorizontal: 10, zIndex: 5 },
+  content: { zIndex: 5 },
   tabsGap: { marginBottom: 9 },
+  // 111 T007: the toolbar is at least 48 high (HeadingRow plain) with 8 before the list.
   headingGap: { marginBottom: 8 },
   body: { flex: 1 },
-  bodyContent: { paddingHorizontal: 10, paddingBottom: 16 },
+  // At least 12 below the last household so it clears the navigation.
+  bodyContent: { paddingBottom: 16 },
 };
+
+// 111 T007: the Branch inset is BRANCH_FRAME.inset (12), or 16 on screens 600 or more wide; Everyone's
+// list keeps 10. 111 T009: the tabs and toolbar sit at the Branch inset on both tabs, so they never move.
+const EVERYONE_INSET = 10;
+const WIDE_SCREEN = 600;
+const WIDE_INSET = 16;
+export const branchInset = (width) => (width >= WIDE_SCREEN ? WIDE_INSET : BRANCH_FRAME.inset);
 
 /**
  * Branch: today's loading and failed states, then `NewBranch` (T014), the people placed by a word
@@ -45,16 +55,23 @@ const layout = {
  * yet." (inside `NewBranch`) appears only with nobody placed by a word, so it never competes.
  */
 function BranchBody({ model }) {
+  const look = useFamilyTreeStyle();
   const { branchData, isLoading, error, refresh } = model.tree;
+  // 111 T009: the family's own states show as today, whatever the style.
   if (!branchData && isLoading) return <NewFamilyState text="Loading your family…" />;
   if (!branchData && error) return <NewFamilyState text="Couldn't load your family" onRetry={refresh} />;
+  // No flash of another design: the Branch drawing (households and the groups below) waits for the pick.
+  // Only today's "No family recorded yet." shows meanwhile; it does not wait for the pick.
+  if (look === null) return <NewBranchEmpty model={model} />;
   const { unplacedData } = model.tree;
   const { onPlaceBox, onPlaceAccount, linkMissing } = model.extras;
   const { wordTarget, onWordClose } = model.menu;
+  const hasHouseholds = branchesOf(model).length > 0;
+  const hasByWord = (branchData?.byWord || []).length > 0;
   return (
     <>
-      <NewBranch model={model} />
-      <NewByWord model={model} />
+      <NewBranch model={model} look={look} />
+      <NewByWord model={model} look={look} above={hasHouseholds} />
       {model.who.isFamilyOf ? null : (
         <NewUnplaced
           people={unplacedData}
@@ -64,6 +81,8 @@ function BranchBody({ model }) {
           linkMissing={linkMissing}
           wordTarget={wordTarget}
           onWordClose={onWordClose}
+          look={look}
+          above={hasHouseholds || hasByWord}
         />
       )}
     </>
@@ -87,19 +106,22 @@ export default function NewFamilyView({ model }) {
   const Body = BODIES[activeId];
   const waiting = extras.waitingCount > 0 ? extras.waitingCount : null;
   const inlineActions = useInlineActionsState(model);
+  const { width } = useWindowDimensions();
+  const headerInset = { paddingHorizontal: branchInset(width) };
+  const listInset = { paddingHorizontal: activeId === 'me' ? branchInset(width) : EVERYONE_INSET };
 
   const actions = [
-    { label: 'Add a relative', renderIcon: (p) => <AddRelativeIcon {...p} />, onPress: extras.openAddRelative },
-    { label: 'Invite family', renderIcon: (p) => <InviteIcon {...p} />, onPress: extras.openInvite },
-    { label: requestsLabel(waiting), renderIcon: (p) => <RequestsIcon {...p} />, onPress: extras.openRequests, badge: waiting },
+    { label: 'Add a relative', platformTarget: true, iconSize: 20, renderIcon: (p) => <AddRelativeIcon {...p} />, onPress: extras.openAddRelative },
+    { label: 'Invite family', platformTarget: true, iconSize: 20, renderIcon: (p) => <InviteIcon {...p} />, onPress: extras.openInvite },
+    { label: requestsLabel(waiting), platformTarget: true, iconSize: 20, renderIcon: (p) => <RequestsIcon {...p} />, onPress: extras.openRequests, badge: waiting },
   ];
 
   return (
     <NewPage testID="new-family">
       <NewHeader title="Family" />
-      <View style={layout.content}>
+      <View style={[layout.content, headerInset]}>
         <View style={layout.tabsGap}>
-          <UnderlineTabs tabs={TABS} activeId={activeId} onChange={tab.setActiveView} />
+          <UnderlineTabs large tabs={TABS} activeId={activeId} onChange={tab.setActiveView} />
         </View>
         {who.isFamilyOf ? (
           <ViewingBar
@@ -111,13 +133,13 @@ export default function NewFamilyView({ model }) {
           />
         ) : (
           <View style={layout.headingGap}>
-            <HeadingRow title="YOUR FAMILY" actions={actions} />
+            <HeadingRow plain title="Your family" actions={actions} />
           </View>
         )}
       </View>
       <ScrollView
         style={layout.body}
-        contentContainerStyle={layout.bodyContent}
+        contentContainerStyle={[layout.bodyContent, listInset]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets

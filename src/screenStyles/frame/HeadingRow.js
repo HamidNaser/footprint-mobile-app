@@ -19,14 +19,17 @@ const layout = {
   title: { fontSize: HEADING_SIZE, fontWeight: '700', textTransform: 'uppercase', letterSpacing: HEADING_SIZE * 0.16 },
   note: { fontSize: 11, marginTop: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  // 111 T004: `plain` (the phone's New Family toolbar): sentence case 15/20 semibold, at least 48 high.
+  plainRow: { minHeight: 48 },
+  plainTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
 };
 
-export function HeadingRow({ title, note, actions = [], children }) {
+export function HeadingRow({ title, note, actions = [], children, plain = false }) {
   const { panel } = useFrameColours();
   return (
-    <View testID="heading-row" style={layout.row}>
+    <View testID="heading-row" style={plain ? [layout.row, layout.plainRow] : layout.row}>
       <View style={layout.text}>
-        <Text accessibilityRole="header" testID="heading-row-title" style={[layout.title, { color: panel.text }]}>
+        <Text accessibilityRole="header" testID="heading-row-title" style={[plain ? layout.plainTitle : layout.title, { color: panel.text }]}>
           {title}
         </Text>
         {note ? (

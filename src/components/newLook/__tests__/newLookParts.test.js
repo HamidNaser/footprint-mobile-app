@@ -1,16 +1,17 @@
 // 088 T007: the shared New parts (circle, person row, back header, icons). White and Dark.
 import React from 'react';
-import { Text, processColor } from 'react-native';
+import { Text, View, processColor } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import { screenStyleColours } from '../../../theme/screenStyleColours';
 
 const mockNavigate = jest.fn();
 let mockLook = 'white';
+const mockPalette = { textMuted: '#999999', star: '#ffaa00' }; // StarButton's own palette roles
 
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u', name: 'Me' } }) }));
-jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
+jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook, palette: mockPalette }) }));
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
 jest.mock('@expo/vector-icons', () => {
   const { Text: T } = require('react-native');
@@ -98,6 +99,118 @@ describe.each(['white', 'dark'])('shared New parts (%s)', (look) => {
     const kids = bare.root.findByProps({ testID: 'new-person-row' }).props.children;
     expect(kids[kids.length - 1]).toBeTruthy();
     expect(JSON.stringify(bare.toJSON())).toContain('inline');
+  });
+
+  describe('row: branch (111 T005)', () => {
+    const { Platform } = require('react-native');
+    const StarButton = require('../../StarButton').default;
+    const find = (t, id) => t.root.findByProps({ testID: id });
+    const branchRow = (props = {}) => mount(
+      <NewPersonRow branch name="Maya Lee Okafor" lines={['(wife)', '1980']} onPress={() => {}} onDots={() => {}} star={<StarButton starred={false} name="Maya" onPress={() => {}} />} {...props} />,
+    );
+    afterEach(() => { Platform.OS = 'ios'; });
+
+    it('draws min 56 high, circle 38 (adult) or 34 (child), 8 after it', () => {
+      const t = branchRow();
+      expect(flat(find(t, 'new-person-press').props.style)).toMatchObject({ minHeight: 56, gap: 8 });
+      expect(flat(find(t, 'initials-circle').props.style)).toMatchObject({ width: 38, height: 38, backgroundColor: screenStyleColours(look).te.filledPill });
+      const kid = branchRow({ small: true });
+      expect(flat(find(kid, 'initials-circle').props.style)).toMatchObject({ width: 34, height: 34 });
+      // 111 final review: the approved pictures' letters, 14 at 38 and 13 at 34, not scaled.
+      const letters = (tree) => find(tree, 'initials-circle').findByType(require('react-native').Text);
+      expect(flat(letters(t).props.style).fontSize).toBe(14);
+      expect(flat(letters(kid).props.style).fontSize).toBe(13);
+      expect(letters(t).props.allowFontScaling).toBe(false);
+    });
+
+    // 111 T016 (approved pictures: a 3-line child is 70, adult rows 56 + 4): Branch rows pad 8 top and bottom;
+    // without `branch` the row keeps today's 6.
+    it('branch rows pad 8 top and bottom (with or without a tap); without branch today\'s 6', () => {
+      expect(flat(find(branchRow(), 'new-person-press').props.style)).toMatchObject({ paddingVertical: 8, paddingHorizontal: 8 });
+      const still = mount(<NewPersonRow branch name="Maya" lines={['1980']} />);
+      expect(flat(still.root.findByProps({ testID: 'new-person-row' }).findAllByType(View).find((v) => flat(v.props.style)?.minHeight === 56).props.style)).toMatchObject({ paddingVertical: 8 });
+      const plain = mount(<NewPersonRow name="Sarah" lines={['x']} onPress={() => {}} />);
+      expect(flat(find(plain, 'new-person-press').props.style)).toMatchObject({ paddingVertical: 6, paddingHorizontal: 8, minHeight: 44 });
+    });
+
+    it('name 15/20 semibold primary, wraps; second line 12.5/17 secondary with today\'s text', () => {
+      const t = branchRow();
+      const name = find(t, 'new-person-name');
+      expect(flat(name.props.style)).toMatchObject({ fontSize: 15, lineHeight: 20, fontWeight: '600', color: panel().text });
+      expect(name.props.numberOfLines).toBeUndefined();
+      const second = find(t, 'new-person-lines');
+      expect(flat(second.props.style)).toMatchObject({ fontSize: 12.5, lineHeight: 17, color: panel().secondary });
+      expect(flat(second.props.style).opacity).toBeUndefined();
+      expect(second.props.children).toBe('(wife) \u00b7 1980');
+      expect(second.props.numberOfLines).toBeUndefined();
+    });
+
+    it('star and dots are 20 visible, each in its own 44 (iOS) / 48 (Android) column', () => {
+      Platform.OS = 'ios';
+      let t = branchRow();
+      expect(flat(find(t, 'new-person-star-column').props.style)).toMatchObject({ width: 44, minHeight: 44 });
+      expect(flat(find(t, 'new-person-dots').props.style)).toMatchObject({ width: 44, height: 44 });
+      expect(find(t, 'icon-dots').props.width).toBe(20);
+      Platform.OS = 'android';
+      t = branchRow();
+      expect(flat(find(t, 'new-person-star-column').props.style)).toMatchObject({ width: 48, minHeight: 48 });
+      expect(flat(find(t, 'new-person-dots').props.style)).toMatchObject({ width: 48, height: 48 });
+    });
+
+    it('star: outline secondary when off, filled accent when on, size 20; dots in secondary', () => {
+      const off = branchRow();
+      const glyph = (t) => flat(t.root.findByProps({ testID: 'new-person-star-column' }).findByType(Text).props.style);
+      expect(glyph(off)).toMatchObject({ fontSize: 20, color: panel().secondary });
+      expect(JSON.stringify(off.toJSON())).toContain('\u2606');
+      const on = branchRow({ star: <StarButton starred name="Maya" onPress={() => {}} /> });
+      expect(glyph(on)).toMatchObject({ fontSize: 20, color: panel().accent });
+      expect(JSON.stringify(on.toJSON())).toContain('\u2605');
+      expect(find(off, 'icon-dots').findAllByProps({ fill: panel().secondary }).length).toBeGreaterThan(0);
+      expect(byLabel(off, 'Add Maya to Favorites')).toBeTruthy();
+      expect(byLabel(on, 'Remove Maya from Favorites')).toBeTruthy();
+    });
+
+    it('a star built like NewBranch\'s starFor (host glyphStyle) still shows 20 secondary / accent, in a full-size target', () => {
+      Platform.OS = 'android';
+      const host = { fontSize: 17, color: panel().text };
+      const glyph = (t) => flat(t.root.findByProps({ testID: 'new-person-star-column' }).findByType(Text).props.style);
+      const off = branchRow({ star: <StarButton starred={false} name="Maya" onPress={() => {}} glyphStyle={host} /> });
+      expect(glyph(off)).toMatchObject({ fontSize: 20, color: panel().secondary });
+      const on = branchRow({ star: <StarButton starred name="Maya" onPress={() => {}} glyphStyle={host} /> });
+      expect(glyph(on)).toMatchObject({ fontSize: 20, color: panel().accent });
+      expect(flat(byLabel(off, 'Add Maya to Favorites').props.style)).toMatchObject({ minWidth: 48, minHeight: 48 });
+    });
+
+    it('star and dots presses never reach the row', () => {
+      const onPress = jest.fn(); const onDots = jest.fn(); const onStar = jest.fn();
+      const t = branchRow({ onPress, onDots, star: <StarButton starred={false} name="Maya" onPress={onStar} /> });
+      const stop = jest.fn();
+      act(() => byLabel(t, 'Add Maya to Favorites').props.onPress({ stopPropagation: stop }));
+      expect(onStar).toHaveBeenCalledTimes(1); expect(onPress).not.toHaveBeenCalled();
+      press(byLabel(t, 'More options for Maya Lee Okafor'));
+      expect(onDots).toHaveBeenCalledTimes(1); expect(onPress).not.toHaveBeenCalled();
+      expect(t.root.findByProps({ testID: 'new-person-press' }).findAll((n) => n.props.testID === 'star-button').length).toBe(0);
+    });
+
+    it('the self row has no star and no dots; inline actions are padded 8', () => {
+      const t = branchRow({ star: null, onDots: undefined });
+      expect(t.root.findAllByProps({ testID: 'star-button' })).toHaveLength(0);
+      expect(t.root.findAllByProps({ testID: 'new-person-dots' })).toHaveLength(0);
+      expect(t.root.findAllByProps({ testID: 'new-person-star-column' })).toHaveLength(0);
+      const a = branchRow({ children: <Text style={{ color: '#000' }}>inline</Text> });
+      expect(flat(find(a, 'new-person-actions').props.style)).toMatchObject({ paddingStart: 8, paddingEnd: 8 });
+    });
+
+    it('without branch nothing changes: 32/26 circle, 13px name, 44 dots, no columns', () => {
+      const t = mount(<NewPersonRow name="Sarah" lines={['x']} onPress={() => {}} onDots={() => {}} star={<StarButton starred={false} name="S" onPress={() => {}} />}><Text style={{ color: '#000' }}>i</Text></NewPersonRow>);
+      expect(flat(find(t, 'initials-circle').props.style).width).toBe(32);
+      expect(flat(find(t, 'new-person-name').props.style)).toMatchObject({ fontSize: 13 });
+      expect(flat(find(t, 'new-person-press').props.style).minHeight).toBe(44);
+      expect(t.root.findAllByProps({ testID: 'new-person-star-column' })).toHaveLength(0);
+      expect(t.root.findAllByProps({ testID: 'new-person-actions' })).toHaveLength(0);
+      expect(flat(t.root.findAllByType(Text).find((n) => n.props.children === '\u2606').props.style).fontSize).toBe(22);
+      expect(find(t, 'icon-dots').props.width).toBe(17);
+    });
   });
 
   it('back header: arrow named Back, script title, no calendar, bell or picture', () => {
