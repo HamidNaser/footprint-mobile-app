@@ -308,3 +308,30 @@ describe.each(['white', 'dark'])('HeadingRow (%s)', (look) => {
     expect(byId(mount(<HeadingRow title="X" />), 'round-icon-button')).toHaveLength(0);
   });
 });
+
+// 110 T009 fix round 1: a right-edge icon's name is held to its right edge.
+describe('right-edge icon names (110 T009)', () => {
+  beforeEach(() => { mockLook = 'white'; });
+  const longPress = (tree) => act(() => { tree.root.findAllByType(RoundIconButton).forEach((b) => b.findByProps({ testID: 'round-icon-button' }).props.onLongPress()); });
+  const nameStyle = (tree) => flat(byId(tree, 'frame-icon-name')[0].props.style);
+  const icon = () => null;
+
+  it('UnderlineTabs trailing button passes nameAlign end', () => {
+    const tabs = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} trailing={{ label: 'Filter', renderIcon: icon, onPress: () => {} }} />);
+    expect(tree.root.findByType(RoundIconButton).props.nameAlign).toBe('end');
+    longPress(tree);
+    expect(nameStyle(tree).right).toBe(0);
+  });
+
+  it('HeadingRow: the last action is end-aligned by default, others centred, own setting wins', () => {
+    const tree = mount(<HeadingRow title="T" actions={[{ label: 'One', renderIcon: icon, onPress: () => {} }, { label: 'Two', renderIcon: icon, onPress: () => {} }]} />);
+    const [a, b] = tree.root.findAllByType(RoundIconButton);
+    expect(a.props.nameAlign).toBeUndefined();
+    expect(b.props.nameAlign).toBe('end');
+    const own = mount(<HeadingRow title="T" actions={[{ label: 'One', renderIcon: icon, onPress: () => {}, nameAlign: 'center' }]} />);
+    expect(own.root.findByType(RoundIconButton).props.nameAlign).toBe('center');
+    longPress(tree);
+    expect(byId(tree, 'frame-icon-name').map((n) => flat(n.props.style).right)).toEqual([undefined, 0]);
+  });
+});

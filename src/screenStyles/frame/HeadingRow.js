@@ -34,8 +34,8 @@ export function HeadingRow({ title, note, actions = [], children }) {
       {children}
       {actions.length > 0 ? (
         <View style={layout.actions}>
-          {actions.map((action) => (
-            <RoundIconButton key={action.label} {...action} />
+          {actions.map((action, i) => (
+            <RoundIconButton key={action.label} nameAlign={i === actions.length - 1 ? 'end' : undefined} {...action} />
           ))}
         </View>
       ) : null}

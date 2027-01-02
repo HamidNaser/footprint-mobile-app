@@ -106,7 +106,7 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = f
               {trailing.renderIcon({ color: te.onFilledPill, size: 18, strokeWidth: 1.8 })}
             </Pressable>
           ) : (
-            <RoundIconButton label={trailing.label} renderIcon={trailing.renderIcon} onPress={trailing.onPress} />
+            <RoundIconButton label={trailing.label} renderIcon={trailing.renderIcon} onPress={trailing.onPress} nameAlign="end" />
           )}
         </View>
       ) : null}
