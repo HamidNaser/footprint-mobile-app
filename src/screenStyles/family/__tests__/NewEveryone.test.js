@@ -124,14 +124,20 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
   };
 
   describe('your own family', () => {
-    it('says "N people", then the two groups with their counts, headings in capitals', async () => {
+    // 126 T005: rewritten from "headings in capitals": sentence case, 15/20 semibold (FR-005).
+    it('says "N people", then the two groups with their counts, headings in sentence case 15/20 semibold', async () => {
       const root = await mount();
       expect(textOf(hosts(root, 'new-everyone-total')[0])).toBe('6 people');
       const t = texts(root);
       expect(t).toContain('Close family · 4');
       expect(t).toContain('Other family · 2');
-      const heading = root.findAllByType(Text).find((n) => textOf(n) === 'Close family · 4');
-      expect(styleOf(heading)).toMatchObject({ textTransform: 'uppercase', fontWeight: '700', color: colours().panel.text });
+      for (const label of ['Close family · 4', 'Other family · 2']) {
+        const heading = root.findAllByType(Text).find((n) => textOf(n) === label);
+        const style = styleOf(heading);
+        expect(style).toMatchObject({ fontSize: 15, lineHeight: 20, fontWeight: '600', color: colours().panel.text, paddingTop: 12, paddingBottom: 7 });
+        expect(style.textTransform).toBeUndefined();
+        expect(style.letterSpacing).toBeUndefined();
+      }
       expect(styleOf(hosts(root, 'new-everyone-total')[0])).toMatchObject({ fontSize: 11 });
       expect(rowsOf(root)).toHaveLength(6);
     });
@@ -143,8 +149,14 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(texts(root)).not.toContain('Other family · 0');
     });
 
-    it('each card: name, you, "Relationship · N shared with you" (present parts only), note', async () => {
+    // 126 T005: rewritten from "each card": each person is a row inside the group surface, no card per row.
+    it('each row inside its group surface: name, you, "Relationship · N shared with you" (present parts only), note', async () => {
       const root = await mount();
+      const surfaces = hosts(root, 'everyone-group-surface');
+      for (const row of rowsOf(root)) {
+        expect(surfaces.some((s) => s.findAll((x) => x === row).length)).toBe(true);
+      }
+      expect(hosts(hosts(root, 'new-everyone')[0], 'frame-card')).toHaveLength(0);
       expect(linesOf(rowNamed(root, 'Sarah K.'))).toBe('Wife · 6 shared with you');
       const dad = rowNamed(root, 'Mahmoud A.');
       expect(linesOf(dad)).toBe('Father · 3 shared with you');
@@ -187,8 +199,6 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(stars('Akram')).toHaveLength(0);
       expect(stars('Khalil')).toHaveLength(0);
       expect(stars('Lone')).toHaveLength(0);
-      const glyph = hosts(rowNamed(root, 'Sarah K.'), 'star-button')[0].findAllByType(Text)[0];
-      expect(styleOf(glyph)).toMatchObject({ fontSize: 17, color: colours().panel.text });
     });
 
     it('three dots only with a box, chevron with a box or an account', async () => {
@@ -209,12 +219,21 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-sarah');
     });
 
-    it('draws every colour from the frame, text in the text colour', async () => {
+    // 126 T005: rewritten from "text in the text colour": names primary, details and notes secondary,
+    // the offer in the accent, the star's glyph secondary or accent (FR-008–FR-010, FR-023).
+    it('draws every colour from the frame: names primary, details secondary, the offer in the accent', async () => {
       const root = await mount();
+      const { panel } = colours();
       const colour = (n) => styleOf(n)?.color;
-      for (const t of root.findAllByType(Text).filter((n) => rowsOf(root).some((r) => r.findAll((x) => x === n).length))) {
-        expect(colour(t)).toBe(colours().panel.text);
+      const inRows = root.findAllByType(Text).filter((n) => rowsOf(root).some((r) => r.findAll((x) => x === n).length));
+      expect(inRows.length).toBeGreaterThan(0);
+      for (const t of inRows) {
+        expect([panel.text, panel.secondary, panel.accent]).toContain(colour(t));
       }
+      for (const n of hosts(root, 'new-person-name')) expect(colour(n)).toBe(panel.text);
+      for (const n of hosts(root, 'new-person-lines')) expect(colour(n)).toBe(panel.secondary);
+      expect(colour(hosts(root, 'new-everyone-note')[0])).toBe(panel.secondary);
+      expect(colour(hosts(root, 'family-offer-row-u-dad')[0].findAllByType(Text)[0])).toBe(panel.accent);
     });
 
     it('selecting a row marks it selected', async () => {
@@ -256,6 +275,132 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       // Classic's only Branch read is the offer cards' names; the rows (counts) are not read.
       expect(classic[1]).toBe(0);
       expect(await onBranch(NewFamilyView)).toEqual(classic);
+    });
+  });
+
+  describe('the group surface (126 T005)', () => {
+    const seqOf = (surface) => surface.findAll((n) => typeof n.type === 'string'
+      && (n.props.testID === 'new-person-row' || n.props.testID === 'everyone-divider')).map((n) => n.props.testID);
+
+    it('one surface per visible group: card fill, 1pt line border, radius 12, clipped, no shadow', async () => {
+      const root = await mount();
+      const { panel } = colours();
+      const surfaces = hosts(root, 'everyone-group-surface');
+      expect(surfaces).toHaveLength(2);
+      for (const s of surfaces) {
+        const style = styleOf(s);
+        expect(style).toMatchObject({
+          backgroundColor: panel.card[0], borderWidth: 1, borderColor: panel.line, borderRadius: 12, overflow: 'hidden', marginBottom: 4,
+        });
+        expect(style.elevation).toBeUndefined();
+        expect(style.shadowOpacity).toBeUndefined();
+        expect(style.shadowColor).toBeUndefined();
+      }
+      expect(hosts(surfaces[0], 'new-person-row')).toHaveLength(4);
+      expect(hosts(surfaces[1], 'new-person-row')).toHaveLength(2);
+    });
+
+    it('only one surface when only one group exists', async () => {
+      getEveryone.mockResolvedValue(ROWS.slice(0, 2));
+      const root = await mount();
+      expect(hosts(root, 'everyone-group-surface')).toHaveLength(1);
+      expect(texts(root)).not.toContain('Other family · 0');
+    });
+
+    it('dividers only between people: people − 1, none after the last, inset 12, hairline in the line colour', async () => {
+      const root = await mount();
+      const [close, other] = hosts(root, 'everyone-group-surface');
+      expect(seqOf(close)).toEqual(['new-person-row', 'everyone-divider', 'new-person-row', 'everyone-divider', 'new-person-row', 'everyone-divider', 'new-person-row']);
+      expect(seqOf(other)).toEqual(['new-person-row', 'everyone-divider', 'new-person-row']);
+      for (const d of hosts(root, 'everyone-divider')) {
+        expect(styleOf(d)).toMatchObject({ height: StyleSheet.hairlineWidth, backgroundColor: colours().panel.line, marginHorizontal: 12 });
+      }
+    });
+
+    it('no divider in a one-person group', async () => {
+      getEveryone.mockResolvedValue([ROWS[0], ROWS[4]]);
+      const root = await mount();
+      expect(hosts(root, 'everyone-group-surface')).toHaveLength(2);
+      expect(hosts(root, 'everyone-divider')).toHaveLength(0);
+    });
+
+    it('a large list: 30 people give 30 rows and 29 dividers', async () => {
+      const many = Array.from({ length: 30 }, (_, i) => ({
+        key: `k${i}`, name: `Person ${i}`, userId: `u-${i}`, boxId: `b-${i}`, group: 'close', relationship: 'cousin', avatar: null,
+      }));
+      getEveryone.mockResolvedValue(many);
+      getMemoryCounts.mockResolvedValue({});
+      getFamilyOffers.mockResolvedValue([]);
+      const root = await mount();
+      expect(hosts(root, 'everyone-group-surface')).toHaveLength(1);
+      expect(rowsOf(root)).toHaveLength(30);
+      expect(hosts(root, 'everyone-divider')).toHaveLength(29);
+    });
+
+    it('rows take the everyone sizes: circle 38, 16/21 names, 13/17 details, 64 high, padded 8 and start 12, gap 8', async () => {
+      const root = await mount();
+      const sarah = rowNamed(root, 'Sarah K.');
+      expect(styleOf(hosts(sarah, 'new-person-name')[0])).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
+      expect(styleOf(hosts(sarah, 'new-person-lines')[0])).toMatchObject({ fontSize: 13, lineHeight: 17 });
+      expect(hosts(sarah, 'new-person-lines')[0].props.numberOfLines).toBeUndefined();
+      expect(hosts(sarah, 'new-person-name')[0].props.numberOfLines).toBeUndefined();
+      const main = styleOf(hosts(sarah, 'new-person-press')[0]);
+      expect(main).toMatchObject({ minHeight: 64, paddingVertical: 8, paddingStart: 12, paddingEnd: 0, gap: 8, minWidth: 0 });
+      expect(main.left).toBeUndefined();
+      expect(main.paddingLeft).toBeUndefined();
+      const note = styleOf(hosts(root, 'new-everyone-note')[0]);
+      expect(note).toMatchObject({ fontSize: 13, lineHeight: 17 });
+    });
+
+    it('the trailing band wraps below when the name column would be under 96 (FR-021)', async () => {
+      const root = await mount();
+      const sarah = rowNamed(root, 'Sarah K.');
+      // start 12 + circle 38 + gap 8 + 96 for the name: below that, Yoga moves the star, dots and chevron to a new line.
+      expect(styleOf(hosts(sarah, 'new-person-press')[0])).toMatchObject({ flex: 1, flexBasis: 12 + 38 + 8 + 96 });
+      let band = hosts(sarah, 'new-person-press')[0].parent;
+      while (typeof band.type !== 'string') band = band.parent;
+      expect(styleOf(band)).toMatchObject({ flexWrap: 'wrap', justifyContent: 'flex-end' });
+      const target = require('react-native').Platform.OS === 'android' ? 48 : 44;
+      expect(styleOf(hosts(sarah, 'new-person-dots')[0])).toMatchObject({ width: target, height: target });
+    });
+
+    it('the star: filled in the accent only for a starred person, otherwise an outline in secondary, 20', async () => {
+      const root = await mount();
+      const { panel } = colours();
+      const glyph = (name) => hosts(rowNamed(root, name), 'star-button')[0].findAllByType(Text)[0];
+      expect(textOf(glyph('Sarah K.'))).toBe('★');
+      expect(styleOf(glyph('Sarah K.'))).toMatchObject({ fontSize: 20, color: panel.accent });
+      expect(textOf(glyph('Mahmoud'))).toBe('☆');
+      expect(styleOf(glyph('Mahmoud'))).toMatchObject({ fontSize: 20, color: panel.secondary });
+    });
+
+    it('the offer line: only where today gives one, on its own line, 14/19 semibold accent, its press only chooses', async () => {
+      const root = await mount();
+      expect(hosts(root, 'family-offer-row-u-dad')).toHaveLength(1);
+      expect(hosts(root, 'family-offer-row-u-khalil')).toHaveLength(1);
+      for (const id of ['u-sarah', 'u-me', 'null']) expect(hosts(root, `family-offer-row-${id}`)).toHaveLength(0);
+      const offer = hosts(root, 'family-offer-row-u-dad')[0];
+      // its own line, under the row's main area (in the children, not the pressable row)
+      const dad = rowNamed(root, 'Mahmoud A.');
+      expect(hosts(dad, 'new-person-actions')[0].findAll((x) => x === offer)).toHaveLength(1);
+      expect(hosts(dad, 'new-person-press')[0].findAll((x) => x === offer)).toHaveLength(0);
+      expect(styleOf(offer)).toMatchObject({ paddingStart: 46, alignItems: 'flex-start', minHeight: 44 });
+      expect(styleOf(offer).borderWidth).toBeUndefined();
+      expect(styleOf(offer).backgroundColor).toBeUndefined();
+      expect(styleOf(offer.findAllByType(Text)[0])).toMatchObject({ fontSize: 14, lineHeight: 19, fontWeight: '600', color: colours().panel.accent });
+      await press(comp(root, 'family-offer-row-u-dad'));
+      expect(mockNav.navigate).toHaveBeenCalledTimes(1);
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('FamilyOffer', expect.objectContaining({ personId: 'u-dad' }));
+    });
+
+    it('the star and the dots do not open the row', async () => {
+      const root = await mount();
+      const star = rowNamed(root, 'Sarah K.').findAll((n) => n.props.testID === 'star-button' && typeof n.props.onPress === 'function')[0];
+      await act(async () => { star.props.onPress(); });
+      await act(async () => { comp(rowNamed(root, 'Sarah K.'), 'new-person-dots').props.onPress(); });
+      await flush();
+      expect(mockNav.navigate).not.toHaveBeenCalled();
+      expect(mockNav.push).not.toHaveBeenCalled();
     });
   });
 

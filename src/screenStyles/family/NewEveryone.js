@@ -8,9 +8,15 @@
  * `FamilyOffer`, today's star and three dots (only with a tree box), and the chevron. Someone
  * else's family: the same cards with "Born Y · location", no star or dots on yourself.
  * Taps are the screen's own handlers, so the books open with Classic's params.
+ * 126 T005: your own family's groups are each one `GroupSurface` (card fill, 1pt line border,
+ * radius 12, clipped, no shadow) with hairline dividers inset 12 between people only; no card per
+ * row. Headings are sentence case 15/20 semibold. Rows take `useEveryoneSizes()` (plan B2), names
+ * and details wrap and are never cut, and the trailing band drops below the identity block when the
+ * name column would be under 96 (R4). The offer line sits on its own line, 14/19 semibold accent,
+ * in its own touch area. Someone else's family keeps its cards here (T010 gives it the surface).
  */
 import React, { useCallback, useMemo } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card } from '../frame/Card';
 import { useFrameColours } from '../frame/useFrameColours';
@@ -21,18 +27,29 @@ import { wordText } from '../../components/requests/requestsWording';
 import { NewFamilyState } from './NewFamilyState';
 import { rowKeyOf, useInlineActions } from './inlineActions';
 
-const HEADING_SIZE = 10.5;
 // Everyone has no households: each person is there once, under this one key.
 const EVERYONE_KEY = 'everyone';
 
 const layout = {
   total: { fontSize: 11, opacity: 0.75, paddingBottom: 4 },
-  heading: { fontSize: HEADING_SIZE, fontWeight: '700', textTransform: 'uppercase', letterSpacing: HEADING_SIZE * 0.16, paddingTop: 10, paddingBottom: 6 },
+  // FR-005: 12 above (after the toolbar, or after the last surface's 4), 7 down to the surface.
+  heading: { fontSize: 15, lineHeight: 20, fontWeight: '600', paddingTop: 12, paddingBottom: 7 },
+  // Someone else's family still draws a card per person (T010 moves it into a surface).
   card: { paddingVertical: 6, paddingHorizontal: 8, marginBottom: 5 },
-  note: { fontSize: 11, opacity: 0.75 },
-  offer: { minHeight: 44, justifyContent: 'center', paddingLeft: 49 },
-  offerText: { fontSize: 11, fontWeight: '600' },
+  surface: { borderWidth: 1, borderRadius: 12, overflow: 'hidden', marginBottom: 4 },
+  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 12 },
+  note: { fontSize: 13, lineHeight: 17, marginTop: 2 },
+  // On its own line under the details, at the text start (row start 12 + circle 38 + gap 8, less the
+  // children's inset 12 = 46). The -8 overlaps the main area's bottom padding, so the row grows by
+  // the line rather than by the whole 44 target.
+  offer: { minHeight: 44, justifyContent: 'center', alignItems: 'flex-start', paddingStart: 46, marginTop: -8 },
+  offerText: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
 };
+
+// R4: start 12 + circle 38 + gap 8 + 96 for the name. Narrower than that beside the controls, the
+// row wraps and the star, dots and chevron drop below (NewPersonRow's outer row wraps to the end).
+const NAME_MIN = 96;
+const ROW_BASIS = 12 + 38 + 8 + NAME_MIN;
 
 // The star's own touch area, at least 44.
 const STAR_TARGET = { minWidth: 44, minHeight: 44 };
@@ -43,6 +60,39 @@ const capitalise = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1
 const relationOf = (item) => (item.notSet
   ? 'Relationship not set'
   : item.relationship ? capitalise(wordText(item.relationship)) : null);
+
+/** Plan B2: the Everyone row's sizes for `NewPersonRow`'s `everyone` prop. */
+export function useEveryoneSizes() {
+  const { panel } = useFrameColours();
+  const target = Platform.OS === 'android' ? 48 : 44;
+  return useMemo(() => ({
+    circle: 38,
+    inset: 12,
+    name: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
+    second: { fontSize: 13, lineHeight: 17, marginTop: 2 },
+    rowStyle: { minHeight: 64, paddingVertical: 8, paddingStart: 12, paddingEnd: 0, gap: 8, flexBasis: ROW_BASIS, flexShrink: 1 },
+    iconColour: panel.secondary,
+    iconSize: 20,
+    target,
+    marker: panel.accent,
+  }), [panel.secondary, panel.accent, target]);
+}
+
+/** One group's surface; a hairline divider between children only, never after the last. */
+function GroupSurface({ children }) {
+  const { panel } = useFrameColours();
+  const items = React.Children.toArray(children).filter(Boolean);
+  return (
+    <View testID="everyone-group-surface" style={[layout.surface, { backgroundColor: panel.card[0], borderColor: panel.line }]}>
+      {items.map((child, i) => (
+        <React.Fragment key={child.key ?? i}>
+          {i > 0 ? <View testID="everyone-divider" style={[layout.divider, { backgroundColor: panel.line }]} /> : null}
+          {child}
+        </React.Fragment>
+      ))}
+    </View>
+  );
+}
 
 /** The stable star and dots a row takes, as `NewBranch` does. */
 function useRowParts(model) {
@@ -70,12 +120,12 @@ function OfferLink({ offer, item, onChoose }) {
       accessibilityLabel={offer.count > 0 ? `${offer.count} to share, choose` : 'Choose memories to share'}
       style={layout.offer}
     >
-      <Text style={[layout.offerText, { color: panel.text }]}>{label}</Text>
+      <Text style={[layout.offerText, { color: panel.accent }]}>{label}</Text>
     </Pressable>
   );
 }
 
-function OwnRow({ item, count, offer, model, parts }) {
+function OwnRow({ item, count, offer, model, parts, sizes }) {
   const { panel } = useFrameColours();
   const name = item.name?.trim() || 'Unknown';
   // The tree-shaped person Classic hands on; only a tree box has one.
@@ -88,24 +138,23 @@ function OwnRow({ item, count, offer, model, parts }) {
   const selected = parts.selectedId != null && (item.boxId ?? item.userId) === parts.selectedId;
   const openable = !!person || !!item.userId;
   return (
-    <Card style={layout.card}>
-      <NewPersonRow
-        name={name}
-        displayName={displayName(name)}
-        uri={item.avatar ?? null}
-        you={isViewer}
-        lines={[relationOf(item), typeof count === 'number' ? `${count} shared with you` : null]}
-        extra={item.note ? <Text testID="new-everyone-note" style={[layout.note, { color: panel.text }]}>{item.note}</Text> : null}
-        star={person ? parts.starOf(person) : null}
-        onDots={person ? parts.dotsOf(person) : undefined}
-        selected={selected}
-        chevron={openable}
-        onPress={openable ? () => open(item) : undefined}
-      >
-        {offer ? <OfferLink offer={offer} item={item} onChoose={model.extras.onChooseOffer} /> : null}
-        {parts.actionsOf(person)}
-      </NewPersonRow>
-    </Card>
+    <NewPersonRow
+      name={name}
+      displayName={displayName(name)}
+      uri={item.avatar ?? null}
+      you={isViewer}
+      lines={[relationOf(item), typeof count === 'number' ? `${count} shared with you` : null]}
+      extra={item.note ? <Text testID="new-everyone-note" style={[layout.note, { color: panel.secondary }]}>{item.note}</Text> : null}
+      star={person ? parts.starOf(person) : null}
+      onDots={person ? parts.dotsOf(person) : undefined}
+      selected={selected}
+      chevron={openable}
+      onPress={openable ? () => open(item) : undefined}
+      everyone={sizes}
+    >
+      {offer ? <OfferLink offer={offer} item={item} onChoose={model.extras.onChooseOffer} /> : null}
+      {parts.actionsOf(person)}
+    </NewPersonRow>
   );
 }
 
@@ -114,6 +163,7 @@ function OwnEveryone({ model }) {
   const { accessToken, treeVersion, everyoneReload } = model.everyone;
   const state = useEveryoneRows(accessToken, treeVersion, everyoneReload);
   const parts = useRowParts(model);
+  const sizes = useEveryoneSizes();
   const { offers = [] } = model.extras;
   const offerFor = useCallback((userId) => offers.find(
     (o) => o.personId === userId && (o.count > 0 || o.otherCount > 0),
@@ -142,16 +192,19 @@ function OwnEveryone({ model }) {
       {groups.map(([heading, rows]) => (
         <View key={heading}>
           <Text accessibilityRole="header" style={[layout.heading, { color: panel.text }]}>{`${heading} · ${rows.length}`}</Text>
-          {rows.map((item) => (
-            <OwnRow
-              key={item.key}
-              item={item}
-              count={item.userId ? state.counts[item.userId] : undefined}
-              offer={item.userId ? offerFor(item.userId) : undefined}
-              model={model}
-              parts={parts}
-            />
-          ))}
+          <GroupSurface>
+            {rows.map((item) => (
+              <OwnRow
+                key={item.key}
+                item={item}
+                count={item.userId ? state.counts[item.userId] : undefined}
+                offer={item.userId ? offerFor(item.userId) : undefined}
+                model={model}
+                parts={parts}
+                sizes={sizes}
+              />
+            ))}
+          </GroupSurface>
         </View>
       ))}
     </View>
