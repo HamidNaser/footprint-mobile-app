@@ -43,6 +43,13 @@ const layout = {
 };
 const ACTIVE_SLOP = { top: 6, bottom: 6, left: 6, right: 6 }; // 32 + 6 + 6 = 44
 
+// 111 T004: `large` (the phone's New Family tabs): 15/20 text, the chosen tab semibold with a 2pt
+// accent line, at least 48 high, and no hit slop (the tab is already tall enough).
+const largeLayout = {
+  tab: { minHeight: 48 },
+  label: { fontSize: 15, lineHeight: 20 },
+};
+
 /**
  * 102 T010: `quietBadge` (New Journal only) draws the underline tabs in the look's accent: the chosen
  * label and line in `tabBar.activeLabel`, the others in the grey `tabBar.label`, and the count badge
@@ -51,7 +58,7 @@ const ACTIVE_SLOP = { top: 6, bottom: 6, left: 6, right: 6 }; // 32 + 6 + 6 = 44
  * 102 T015: with `quietBadge` the count has a thousands separator ("1,248") on one line.
  * Absent, nothing changes.
  */
-export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = false, quietBadge = false }) {
+export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = false, quietBadge = false, large = false }) {
   const { panel, te, transparent, tabBar } = useFrameColours();
   const activeName = useIconName();
   return (
@@ -63,20 +70,21 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = f
             <Pressable
               key={tab.id}
               testID={`underline-tab-${tab.id}`}
-              hitSlop={HIT_SLOP}
+              hitSlop={large ? undefined : HIT_SLOP}
               accessibilityRole="tab"
               accessibilityState={{ selected: chosen }}
               onPress={() => onChange(tab.id)}
               style={[
                 layout.tab,
+                large ? largeLayout.tab : null,
                 chosen
-                  ? { borderBottomWidth: 2.5, borderBottomColor: quietBadge ? tabBar.activeLabel : panel.strong }
-                  : { borderBottomWidth: 2.5, borderBottomColor: transparent },
+                  ? { borderBottomWidth: large ? 2 : 2.5, borderBottomColor: quietBadge ? tabBar.activeLabel : panel.strong }
+                  : { borderBottomWidth: large ? 2 : 2.5, borderBottomColor: transparent },
               ]}
             >
               <Text
                 testID={`underline-tab-label-${tab.id}`}
-                style={[layout.label, quietBadge ? layout.quietLabel : null, { color: quietBadge ? (chosen ? tabBar.activeLabel : tabBar.label) : panel.text, fontWeight: chosen ? '700' : '400' }]}
+                style={[layout.label, large ? largeLayout.label : null, quietBadge ? layout.quietLabel : null, { color: quietBadge ? (chosen ? tabBar.activeLabel : tabBar.label) : panel.text, fontWeight: chosen ? (large ? '600' : '700') : '400' }]}
               >
                 {tab.label}
               </Text>
