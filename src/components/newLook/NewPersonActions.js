@@ -1,5 +1,8 @@
 /**
- * 088 T009: the three-dots actions, drawn under a person in the New look (no Modal, no sheet, no dim).
+ * 088 T009: the three-dots actions in the New look. Without `sheet` they draw under a person's row
+ * (no Modal, no dim), as Branch, Friends and requests use them; with `sheet` (126 T004) they are the
+ * content of Everyone's bottom sheet (`EveryoneActionsSheet`, which owns the Modal and the dim): each
+ * row has its outline icon in the accent, and Cancel is centred, 48 high on Android and 44 on iOS.
  * Rows, labels and greyed reasons are PersonSheet's (`labelFor` is its own); a disabled row does nothing.
  * `view` is 'list' | 'details' | 'word' | 'remove' | 'block'; the host owns it and `onView` changes it.
  * View profile, Show family, Edit, Suggest and Joined call `handlers`; details, word, remove and block
@@ -10,7 +13,7 @@
  * `pendingWord`, and `userId` or `linkedUserId` (block).
  */
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
@@ -116,7 +119,7 @@ export function NewPersonActions({ person, kind, rows = [], view = 'list', onVie
               onPress={press}
               style={[inlineLayout.choice, sheet && SHEET_ROW, { borderColor: panel.line, backgroundColor: panel.card[0] }, !row.enabled && { opacity: 0.5 }]}
             >
-              {sheet && ICON_OF_ROW[row.kind] ? <Ionicons name={ICON_OF_ROW[row.kind]} size={22} color={panel.text} /> : null}
+              {sheet && ICON_OF_ROW[row.kind] ? <Ionicons name={ICON_OF_ROW[row.kind]} size={22} color={panel.accent} /> : null}
               <Text style={[inlineLayout.title, sheet && SHEET_LABEL, { color: panel.text }]}>{label}</Text>
             </Pressable>
             {row.reason ? <InlineText testID={`${id}-reason`}>{row.reason}</InlineText> : null}
@@ -129,7 +132,7 @@ export function NewPersonActions({ person, kind, rows = [], view = 'list', onVie
           accessibilityRole="button"
           accessibilityLabel="Cancel"
           onPress={onClose}
-          style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+          style={{ minHeight: Platform.OS === 'android' ? 48 : 44, alignItems: 'center', justifyContent: 'center' }}
         >
           <Text style={[SHEET_LABEL, { color: palette.textSecondary }]}>Cancel</Text>
         </Pressable>

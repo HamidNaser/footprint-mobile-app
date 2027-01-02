@@ -176,6 +176,30 @@ describe('NewPersonActions sheet (126 T004)', () => {
     press(root, 'person-actions-cancel');
     expect(p.onClose).toHaveBeenCalled();
     expect(has(root, 'person-actions-cancel')).toBe(true);
+    // 126 final review fix 2 (SC-005): the centred Cancel is 48 high on Android, 44 on iOS.
+    const { Platform } = require('react-native');
+    const original = Platform.OS;
+    try {
+      [['android', 48], ['ios', 44]].forEach(([os, height]) => {
+        Platform.OS = os;
+        const { root: r } = remount({ sheet: true });
+        const cancel = r.findAll((n) => n.props.testID === 'person-actions-cancel' && typeof n.type === 'string')[0];
+        expect(flat(cancel)).toMatchObject({ minHeight: height, alignItems: 'center', justifyContent: 'center' });
+      });
+    } finally {
+      Platform.OS = original;
+    }
+  });
+
+  // 126 final review fix 5: the approved icon sheet draws the sheet's action icons in the accent; a
+  // greyed row greys its icon with its label (the whole row at .5).
+  it('with sheet the action icons are in the accent; a greyed row greys icon and label together', () => {
+    const { root } = mount({ sheet: true });
+    const { panel } = require('../../../theme/screenStyleColours').screenStyleColours(mockLook);
+    root.findAllByType(Ionicons).forEach((icon) => expect(icon.props.color).toBe(panel.accent));
+    const greyed = root.findAll((n) => n.props.testID === 'person-actions-row-showFamily' && typeof n.type === 'string')[0];
+    expect(flat(greyed).opacity).toBe(0.5);
+    expect(greyed.findAllByType(Ionicons)).toHaveLength(1);
   });
 
   const flat = (n) => Object.assign({}, ...[].concat(n.props.style).flat(3).filter(Boolean));
