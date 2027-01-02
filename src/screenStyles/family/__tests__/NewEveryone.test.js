@@ -199,6 +199,12 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       expect(stars('Akram')).toHaveLength(0);
       expect(stars('Khalil')).toHaveLength(0);
       expect(stars('Lone')).toHaveLength(0);
+      // filled when on: the starred person's star is the filled glyph and reports selected, the others the outline
+      // (the glyph's size and colour are checked in "the star: filled in the accent only for a starred person …").
+      expect(stars('Sarah K.')[0].props.accessibilityState).toEqual({ selected: true });
+      expect(stars('Mahmoud')[0].props.accessibilityState).toEqual({ selected: false });
+      expect(textOf(stars('Sarah K.')[0].findAllByType(Text)[0])).toBe('★');
+      expect(textOf(stars('Mahmoud')[0].findAllByType(Text)[0])).toBe('☆');
     });
 
     it('three dots only with a box, chevron with a box or an account', async () => {
@@ -340,6 +346,7 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
     it('rows take the everyone sizes: circle 38, 16/21 names, 13/17 details, 64 high, padded 8 and start 12, gap 8', async () => {
       const root = await mount();
       const sarah = rowNamed(root, 'Sarah K.');
+      expect(styleOf(hosts(sarah, 'initials-circle')[0])).toMatchObject({ width: 38, height: 38, borderRadius: 19 });
       expect(styleOf(hosts(sarah, 'new-person-name')[0])).toMatchObject({ fontSize: 16, lineHeight: 21, fontWeight: '600' });
       expect(styleOf(hosts(sarah, 'new-person-lines')[0])).toMatchObject({ fontSize: 13, lineHeight: 17 });
       expect(hosts(sarah, 'new-person-lines')[0].props.numberOfLines).toBeUndefined();
@@ -391,6 +398,33 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       await press(comp(root, 'family-offer-row-u-dad'));
       expect(mockNav.navigate).toHaveBeenCalledTimes(1);
       expect(mockNav.navigate).toHaveBeenLastCalledWith('FamilyOffer', expect.objectContaining({ personId: 'u-dad' }));
+      expect(mockNav.push).not.toHaveBeenCalled();
+    });
+
+    it('the offer line keeps a full target (44 iOS / 48 Android) and never overlaps the row (SC-005)', async () => {
+      const { Platform } = require('react-native');
+      const original = Platform.OS;
+      try {
+        for (const [os, target] of [['ios', 44], ['android', 48]]) {
+          Platform.OS = os;
+          const root = await mount();
+          const offer = hosts(root, 'family-offer-row-u-dad')[0];
+          const style = styleOf(offer);
+          expect(style.minHeight).toBe(target);
+          for (const key of ['margin', 'marginTop', 'marginVertical', 'marginBottom']) {
+            expect(style[key] ?? 0).toBeGreaterThanOrEqual(0);
+          }
+          const wrapper = hosts(rowNamed(root, 'Mahmoud A.'), 'new-person-actions')[0];
+          const ws = styleOf(wrapper);
+          for (const key of ['margin', 'marginTop', 'marginVertical', 'marginBottom']) {
+            expect(ws[key] ?? 0).toBeGreaterThanOrEqual(0);
+          }
+          act(() => tree.unmount());
+          tree = null;
+        }
+      } finally {
+        Platform.OS = original;
+      }
     });
 
     it('the star and the dots do not open the row', async () => {

@@ -30,6 +30,18 @@ import { rowKeyOf, useInlineActions } from './inlineActions';
 // Everyone has no households: each person is there once, under this one key.
 const EVERYONE_KEY = 'everyone';
 
+// Plan B2's row measures, shared by `useEveryoneSizes()` and the offer line.
+const ROW_START = 12;
+const CIRCLE = 38;
+const CIRCLE_GAP = 8;
+const INSET = 12;
+// R4: the row's start, circle and gap plus 96 for the name. Narrower than that beside the controls,
+// the row wraps and the star, dots and chevron drop below (NewPersonRow's outer row wraps to the end).
+const NAME_MIN = 96;
+const ROW_BASIS = ROW_START + CIRCLE + CIRCLE_GAP + NAME_MIN;
+// The offer line starts at the text start: the row's start, circle and gap, less the children's inset.
+const OFFER_START = ROW_START + CIRCLE + CIRCLE_GAP - INSET;
+
 const layout = {
   total: { fontSize: 11, opacity: 0.75, paddingBottom: 4 },
   // FR-005: 12 above (after the toolbar, or after the last surface's 4), 7 down to the surface.
@@ -39,17 +51,11 @@ const layout = {
   surface: { borderWidth: 1, borderRadius: 12, overflow: 'hidden', marginBottom: 4 },
   divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 12 },
   note: { fontSize: 13, lineHeight: 17, marginTop: 2 },
-  // On its own line under the details, at the text start (row start 12 + circle 38 + gap 8, less the
-  // children's inset 12 = 46). The -8 overlaps the main area's bottom padding, so the row grows by
-  // the line rather than by the whole 44 target.
-  offer: { minHeight: 44, justifyContent: 'center', alignItems: 'flex-start', paddingStart: 46, marginTop: -8 },
+  // On its own line under the details, at the text start, with a full target (`minHeight` from the
+  // sizes) and no negative margin, so it never overlaps the row's own press area (SC-005).
+  offer: { justifyContent: 'center', alignItems: 'flex-start', paddingStart: OFFER_START },
   offerText: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
 };
-
-// R4: start 12 + circle 38 + gap 8 + 96 for the name. Narrower than that beside the controls, the
-// row wraps and the star, dots and chevron drop below (NewPersonRow's outer row wraps to the end).
-const NAME_MIN = 96;
-const ROW_BASIS = 12 + 38 + 8 + NAME_MIN;
 
 // The star's own touch area, at least 44.
 const STAR_TARGET = { minWidth: 44, minHeight: 44 };
@@ -66,11 +72,11 @@ export function useEveryoneSizes() {
   const { panel } = useFrameColours();
   const target = Platform.OS === 'android' ? 48 : 44;
   return useMemo(() => ({
-    circle: 38,
-    inset: 12,
+    circle: CIRCLE,
+    inset: INSET,
     name: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
     second: { fontSize: 13, lineHeight: 17, marginTop: 2 },
-    rowStyle: { minHeight: 64, paddingVertical: 8, paddingStart: 12, paddingEnd: 0, gap: 8, flexBasis: ROW_BASIS, flexShrink: 1 },
+    rowStyle: { minHeight: 64, paddingVertical: 8, paddingStart: ROW_START, paddingEnd: 0, gap: CIRCLE_GAP, flexBasis: ROW_BASIS, flexShrink: 1 },
     iconColour: panel.secondary,
     iconSize: 20,
     target,
@@ -109,7 +115,7 @@ function useRowParts(model) {
   return { starOf, dotsOf, actionsOf, selectedId };
 }
 
-function OfferLink({ offer, item, onChoose }) {
+function OfferLink({ offer, item, onChoose, target }) {
   const { panel } = useFrameColours();
   const label = offer.count > 0 ? `${offer.count} to share ›` : 'Choose ›';
   return (
@@ -118,7 +124,7 @@ function OfferLink({ offer, item, onChoose }) {
       onPress={() => onChoose?.(offer, item)}
       accessibilityRole="button"
       accessibilityLabel={offer.count > 0 ? `${offer.count} to share, choose` : 'Choose memories to share'}
-      style={layout.offer}
+      style={[layout.offer, { minHeight: target }]}
     >
       <Text style={[layout.offerText, { color: panel.accent }]}>{label}</Text>
     </Pressable>
@@ -152,7 +158,7 @@ function OwnRow({ item, count, offer, model, parts, sizes }) {
       onPress={openable ? () => open(item) : undefined}
       everyone={sizes}
     >
-      {offer ? <OfferLink offer={offer} item={item} onChoose={model.extras.onChooseOffer} /> : null}
+      {offer ? <OfferLink offer={offer} item={item} onChoose={model.extras.onChooseOffer} target={sizes.target} /> : null}
       {parts.actionsOf(person)}
     </NewPersonRow>
   );
