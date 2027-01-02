@@ -4,8 +4,8 @@
  * FR-021); other screens keep theirs.
  *
  * The page's "FAMILY SCREEN" heading, the title "Family tree style" with the line "Kept on this
- * phone" under it (111-Q1: the page's general text says choices follow you), then exactly two `OptionRow`s
- * with notes: A "Elegant family cards" ("Framed family groups") and B "Open family tree" ("Unframed
+ * phone" under it (111-Q1: the page's general text says choices follow you), then exactly two
+ * `OptionRow`s with notes: A "Elegant family cards" ("Framed family groups") and B "Open family tree" ("Unframed
  * groups with separators"). Each draws a live preview, the real Branch (`NewBranch` with that
  * `look`) with invented people, in the page's 74 x 104 box, not touchable and hidden from screen
  * readers, as the page's other previews. No third or fallback choice.
