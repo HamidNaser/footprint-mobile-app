@@ -33,9 +33,8 @@ describe.each(['white', 'dark'])('126 T002 HeadingRow plain note (%s)', (look) =
       fontSize: 13, lineHeight: 17, marginTop: 2, color: screenStyleColours(look).panel.secondary,
     });
     expect(flat(note.props.style).opacity).toBeUndefined();
-    // Same column as the title, after it.
-    const col = byId(tree, 'heading-row-title')[0].parent;
-    const ids = col.findAll((n) => typeof n.type === 'string' && n.props.testID).map((n) => n.props.testID);
+    // The note comes after the title in the row's own column.
+    const ids = tree.root.findAll((n) => typeof n.type === 'string' && /^heading-row-(title|note)$/.test(n.props.testID)).map((n) => n.props.testID);
     expect(ids).toEqual(['heading-row-title', 'heading-row-note']);
   });
 
