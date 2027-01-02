@@ -150,6 +150,12 @@ jest.mock('../../../services/DatabaseService', () => ({
     getEntryByServerId: (...a) => mockGetEntryByServerId(...a),
   },
 }));
+const mockOpenMemoryToWrite = jest.fn();
+jest.mock('../../../services/openMemoryToWrite', () => ({
+  __esModule: true,
+  openMemoryToWrite: (...a) => mockOpenMemoryToWrite(...a),
+  default: (...a) => mockOpenMemoryToWrite(...a),
+}));
 
 const NewHomeScreen = require('../NewHomeScreen').default;
 const ChangeAudienceFlow = require('../../../components/journal/ChangeAudienceFlow').default;
@@ -1037,6 +1043,7 @@ describe('the sharing chip opens "Who can see it?" (110 T005: FR-004, FR-018; US
     mockUseHomeTimeline.mockReset().mockReturnValue({ ...timeline, entries: [homeMemory], update, refresh });
     mockGetEntryByLocalId.mockReset().mockResolvedValue(null);
     mockGetEntryByServerId.mockReset().mockResolvedValue(row);
+    mockOpenMemoryToWrite.mockReset().mockRejectedValue(new Error('not expected'));
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => alertSpy.mockRestore());
@@ -1106,15 +1113,78 @@ describe('the sharing chip opens "Who can see it?" (110 T005: FR-004, FR-018; US
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('a memory the phone holds no row for does not open the flow and says nothing was changed (fails closed)', async () => {
+  it('done with the count not yet known also re-reads the list, so the chip does not stay on the old word', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { await flow()[0].props.onDone({ entry: { ...row, visibility: 'custom', sharedWith: [] }, peopleCount: null, countUnknown: true }); });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('done with a known count does not re-read the list', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { await flow()[0].props.onDone({ entry: { ...row, visibility: 'friends' }, peopleCount: 3, countUnknown: false }); });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('done with no memory in the answer re-reads the list instead of patching it', async () => {
+    await mount();
+    await tapChip();
+    await act(async () => { await flow()[0].props.onDone({ peopleCount: null, countUnknown: false }); });
+    expect(update).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(alertSpy).toHaveBeenCalledWith('Who can see it is changed', 'Who can see this memory is changed.');
+  });
+
+  it('a memory the phone holds no row for is fetched and stored from its server id, then the flow opens with it', async () => {
     mockGetEntryByServerId.mockResolvedValue(null);
+    const stored = { ...row, localId: 'local-new' };
+    mockOpenMemoryToWrite.mockReset().mockResolvedValue(stored);
+    await mount();
+    await tapChip();
+    expect(mockOpenMemoryToWrite).toHaveBeenCalledWith('s-1');
+    expect(flow()[0].props.visible).toBe(true);
+    expect(flow()[0].props.entry).toBe(stored);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('a memory that cannot be fetched either: the flow stays closed with the "hasn\'t finished syncing" line', async () => {
+    mockGetEntryByServerId.mockResolvedValue(null);
+    mockOpenMemoryToWrite.mockReset().mockRejectedValue(new Error('offline'));
     await mount();
     await tapChip();
     expect(flow()[0].props.visible).toBe(false);
     expect(alertSpy).toHaveBeenCalledWith(
-      "Couldn't change who can see it", 'Could not change who can see this memory. Nothing was changed.',
+      "Couldn't change who can see it",
+      "This memory hasn't finished syncing to this phone yet, so who can see it can't be changed here. " +
+        'Please try again once it has.',
     );
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a look-up that fails outright: the flow stays closed with the general "nothing was changed" line', async () => {
+    mockGetEntryByServerId.mockRejectedValue(new Error('db closed'));
+    await mount();
+    await tapChip();
+    expect(flow()[0].props.visible).toBe(false);
+    expect(mockOpenMemoryToWrite).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Couldn't change who can see it", 'Could not change who can see this memory. Nothing was changed.',
+    );
+  });
+
+  it('only the latest tap opens the flow: a slower fetch for an earlier tap is dropped', async () => {
+    let finishFirst;
+    mockGetEntryByServerId.mockImplementation((id) => (id === 's-old'
+      ? new Promise((resolve) => { finishFirst = resolve; })
+      : Promise.resolve(row)));
+    await mount();
+    act(() => { list()[0].props.onChangeAudience({ serverId: 's-old', localId: 's-old', userId: 'me' }); });
+    await tapChip();
+    expect(flow()[0].props.entry).toBe(row);
+    await act(async () => { finishFirst({ ...row, localId: 'local-old', serverId: 's-old' }); });
+    expect(flow()[0].props.entry).toBe(row);
   });
 
   it('no pop-up other than the agreed sheet: the Filter panel stays closed and nothing else opens (FR-018)', async () => {

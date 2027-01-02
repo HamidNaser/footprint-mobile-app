@@ -79,10 +79,13 @@
  * (the card shows the chip on the reader's own memories only). Home's memories carry the server's
  * id as their `localId` (`adaptEntry`), while the flow changes the phone's own row
  * (`JournalService.changeAudience(entry.localId)`), so the row is looked up first, as
- * `useOpenMemoryEdit` does: by local id, then by server id. No row (or the read fails): the flow
- * does not open and the Journal's "nothing was changed" line says so (fails closed). Done: the
- * Journal's confirmation, and the memory is changed in the Home list through the timeline's
- * `update` (its visibility, chosen people and pending kind, from the row the server confirmed).
+ * `useOpenMemoryEdit` does: by local id, then by server id. No row: the memory is fetched and
+ * stored as a pull would (`openMemoryToWrite`) and the flow opens with that row; if that fails,
+ * the edit path's "hasn't finished syncing" line. A look-up that throws: the Journal's "nothing
+ * was changed" line (fails closed). Only the latest tap can open the flow. Done: the Journal's
+ * confirmation, and the memory is changed in the Home list through the timeline's `update` (its
+ * visibility, chosen people and pending kind, from the row the server confirmed); with the count
+ * not yet known, or no row in the answer, the list is re-read (`refresh`) too.
  * Cancel changes nothing; a failure says nothing changed, in the Journal's words.
  *
  * Colours: `useFrameColours().panel`, inline; every Text sets its colour.
@@ -100,6 +103,7 @@ import MemoryAnsweredNote from '../../components/requests/MemoryAnsweredNote';
 import SuggestionsView from '../../components/suggestions/SuggestionsView';
 import ChangeAudienceFlow from '../../components/journal/ChangeAudienceFlow';
 import { DatabaseService } from '../../services/DatabaseService';
+import { openMemoryToWrite } from '../../services/openMemoryToWrite';
 import { senderNameOf } from '../../components/requests/invitationShare';
 import { memoryAnswerParams } from '../../utils/memoryAnswerParams';
 import {
@@ -129,6 +133,10 @@ function audienceErrorBody(code) {
   return 'Could not change who can see this memory. Nothing was changed.';
 }
 const AUDIENCE_ERROR_TITLE = "Couldn't change who can see it";
+/** The edit path's words (`useOpenMemoryEdit`) for a memory the phone cannot get hold of yet. */
+const AUDIENCE_NOT_SYNCED =
+  "This memory hasn't finished syncing to this phone yet, so who can see it can't be changed here. " +
+  'Please try again once it has.';
 
 /** The phone's own row for a memory Home shows (its `localId` is the server's id), or null. */
 async function localRowOf(entry) {
@@ -272,10 +280,21 @@ export default function NewHomeScreen({ navigation }) {
       row = await localRowOf(entry);
     } catch (error) {
       console.warn('[NewHomeScreen] could not find the memory on this phone', error);
+      if (tap === audienceTap.current) Alert.alert(AUDIENCE_ERROR_TITLE, audienceErrorBody('change_failed'));
+      return;
+    }
+    if (!row?.localId && entry?.serverId) {
+      // Not on the phone yet: fetch it and store it as a pull would, then open that row (FR-004).
+      try {
+        row = await openMemoryToWrite(entry.serverId);
+      } catch (error) {
+        console.warn('[NewHomeScreen] could not fetch the memory to change who can see it', error);
+        row = null;
+      }
     }
     if (tap !== audienceTap.current) return;
     if (!row?.localId) {
-      Alert.alert(AUDIENCE_ERROR_TITLE, audienceErrorBody('change_failed'));
+      Alert.alert(AUDIENCE_ERROR_TITLE, AUDIENCE_NOT_SYNCED);
       return;
     }
     setAudience({ visible: true, entry: row, serverId: entry?.serverId ?? row.serverId ?? null });
@@ -298,6 +317,9 @@ export default function NewHomeScreen({ navigation }) {
         sharedWith: changed.sharedWith ?? null,
         pendingAudienceKind: changed.pendingAudienceKind ?? null,
       });
+      // The chosen people are not confirmed yet: the patch alone could leave the chip on the old
+      // word, so the list is re-read too and the server's copy settles it.
+      if (countUnknown) refreshTimeline?.();
     } else {
       refreshTimeline?.();
     }
