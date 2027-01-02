@@ -5,17 +5,25 @@
  * already carries its name for screen readers, so the label is hidden from accessibility.
  * 110 T008: `align="end"` holds the label to the icon's right edge instead of centring it, for a
  * right-hand header item whose centred label would run off the screen.
+ * 110 final review fix 1: on iOS and Android an absolutely placed child with no width is held to
+ * its parent's width, and the parents here are 32pt icon columns, so a one-line "Notifications"
+ * was cut to "N…". The label therefore sits in a wide, see-through band (BAND_WIDTH) hung below
+ * the icon: centred under it, or with `align="end"` held to its right edge. The visible box inside
+ * the band is only as wide as its text.
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { useFrameColours } from './useFrameColours';
 
+const BAND_WIDTH = 160;
+
 const layout = {
-  box: { position: 'absolute', top: '100%', marginTop: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, borderWidth: 1, zIndex: 10 },
+  band: { position: 'absolute', top: '100%', marginTop: 4, width: BAND_WIDTH, zIndex: 10 },
+  box: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, borderWidth: 1, maxWidth: BAND_WIDTH },
   text: { fontSize: 12, fontWeight: '600' },
-  centre: { alignSelf: 'center' },
-  end: { right: 0 },
+  centre: { alignSelf: 'center', alignItems: 'center' },
+  end: { right: 0, alignItems: 'flex-end' },
 };
 
 export function useIconName() {
@@ -35,9 +43,11 @@ export function IconName({ visible, label, align = 'center' }) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[layout.box, align === 'end' ? layout.end : layout.centre, { backgroundColor: panel.solid, borderColor: panel.line }]}
+      style={[layout.band, align === 'end' ? layout.end : layout.centre]}
     >
-      <Text numberOfLines={1} style={[layout.text, { color: panel.text }]}>{label}</Text>
+      <View testID="frame-icon-name-box" style={[layout.box, { backgroundColor: panel.solid, borderColor: panel.line }]}>
+        <Text numberOfLines={1} style={[layout.text, { color: panel.text }]}>{label}</Text>
+      </View>
     </View>
   );
 }

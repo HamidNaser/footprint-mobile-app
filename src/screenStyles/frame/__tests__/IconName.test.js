@@ -39,7 +39,9 @@ describe.each(['white', 'dark'])('IconName (%s)', (look) => {
   it('sets a text colour that meets 4.5:1 on its fill', () => {
     const { panel } = screenStyleColours(look);
     const tree = mount(<IconName visible label="Filter" />);
-    const fill = flat(host(tree).props.style).backgroundColor;
+    // 110 final review fix 1: the fill is on the visible box inside the wide band.
+    const box = tree.root.findAll((n) => n.props.testID === 'frame-icon-name-box' && typeof n.type === 'string')[0];
+    const fill = flat(box.props.style).backgroundColor;
     const text = flat(tree.root.findByType(Text).props.style).color;
     expect(fill).toBe(panel.solid);
     expect(text).toBe(panel.text);
@@ -52,6 +54,23 @@ describe.each(['white', 'dark'])('IconName (%s)', (look) => {
     const end = flat(host(mount(<IconName visible label="My Profile" align="end" />)).props.style);
     expect(end).toMatchObject({ right: 0, top: '100%' });
     expect(end.alignSelf).toBeUndefined();
+  });
+
+  // 110 final review fix 1: on iOS/Android an absolute child with no width is held to its
+  // parent's width (a 32pt icon column), so "Notifications" was cut to "N…". The label sits in a
+  // wide band instead; the visible box inside is only as wide as its text.
+  it('draws the label inside a band wide enough for a long name, aligned per `align`', () => {
+    const centre = flat(host(mount(<IconName visible label="Notifications" />)).props.style);
+    expect(centre.position).toBe('absolute');
+    expect(centre.width).toBeGreaterThanOrEqual(140);
+    expect(centre).toMatchObject({ alignItems: 'center', alignSelf: 'center' });
+    const end = flat(host(mount(<IconName visible label="Notifications" align="end" />)).props.style);
+    expect(end.width).toBeGreaterThanOrEqual(140);
+    expect(end).toMatchObject({ right: 0, alignItems: 'flex-end' });
+    const tree = mount(<IconName visible label="Notifications" />);
+    const box = tree.root.findAll((n) => n.props.testID === 'frame-icon-name-box' && typeof n.type === 'string')[0];
+    expect(flat(box.props.style).position).toBeUndefined();
+    expect(flat(box.props.style).width).toBeUndefined();
   });
 
   it('useIconName: shown while held, hidden on release', () => {
