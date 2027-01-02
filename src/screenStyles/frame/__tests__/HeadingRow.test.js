@@ -64,3 +64,48 @@ describe.each(['white', 'dark'])('126 T006 HeadingRow plain largeTitle (%s)', (l
     expect(flat(byId(tree, 'heading-row-title')[0].props.style)).toMatchObject({ fontSize: 15, lineHeight: 20, fontWeight: '600' });
   });
 });
+
+// 126 final review fix 1 (FR-003): with `largeTitle` the toolbar wraps at large text. The text block
+// has a basis of 110 x fontScale, so on a 320 phone at normal text the three buttons stay beside the
+// title, and at large text the cluster moves below it. Without `largeTitle` the row is unchanged.
+describe('126 final fix 1 HeadingRow largeTitle wraps at large text', () => {
+  const { Dimensions } = require('react-native');
+  let dims;
+  const at = (fontScale) => dims.mockReturnValue({ width: 320, height: 640, scale: 2, fontScale });
+  const rowOf = (tree) => flat(byId(tree, 'heading-row')[0].props.style);
+  const textBlockOf = (tree) => flat(byId(tree, 'heading-row-title')[0].parent.parent.props.style);
+  const ACTIONS = [
+    { label: 'Add', renderIcon: () => null, onPress: () => {} },
+    { label: 'Invite', renderIcon: () => null, onPress: () => {} },
+    { label: 'Requests', renderIcon: () => null, onPress: () => {} },
+  ];
+  beforeEach(() => { mockLook = 'white'; dims = jest.spyOn(Dimensions, 'get'); });
+  afterEach(() => dims.mockRestore());
+
+  it('largeTitle: the row wraps and the text block grows, shrinks, minWidth 0, basis 110 at normal text', () => {
+    at(1);
+    const tree = mount(<HeadingRow plain largeTitle title="Your family" note="8 people" actions={ACTIONS} />);
+    expect(rowOf(tree)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(textBlockOf(tree)).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0, flexBasis: 110 });
+    // 320 - 2 x 12 inset = 296; three 32 buttons with 9 gaps (114) and the row's gap 9 leave 173 >= 110: inline.
+    expect(110 + 9 + (3 * 32 + 2 * 9)).toBeLessThanOrEqual(296);
+    // The cluster keeps its order and its targets.
+    const labels = tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityRole === 'button').map((n) => n.props.accessibilityLabel);
+    expect(labels).toEqual(['Add', 'Invite', 'Requests']);
+  });
+
+  it('largeTitle: the basis grows with fontScale, so at large text the cluster wraps below', () => {
+    at(2);
+    const tree = mount(<HeadingRow plain largeTitle title="Your family" actions={ACTIONS} />);
+    expect(textBlockOf(tree).flexBasis).toBe(220);
+    expect(220 + 9 + (3 * 32 + 2 * 9)).toBeGreaterThan(296);
+  });
+
+  it('without largeTitle: no wrap and the text block is flex 1 as before', () => {
+    at(2);
+    const tree = mount(<HeadingRow plain title="Your family" actions={ACTIONS} />);
+    expect(rowOf(tree).flexWrap).toBeUndefined();
+    const text = textBlockOf(tree);
+    expect(text).toEqual({ flex: 1 });
+  });
+});
