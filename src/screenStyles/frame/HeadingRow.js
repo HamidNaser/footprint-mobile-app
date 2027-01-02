@@ -22,6 +22,8 @@ const layout = {
   // 111 T004: `plain` (the phone's New Family toolbar): sentence case 15/20 semibold, at least 48 high.
   plainRow: { minHeight: 48 },
   plainTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  // 126 T002: with `plain`, the note is a second line under the title, in the secondary colour.
+  plainNote: { fontSize: 13, lineHeight: 17, marginTop: 2 },
 };
 
 export function HeadingRow({ title, note, actions = [], children, plain = false }) {
@@ -33,7 +35,12 @@ export function HeadingRow({ title, note, actions = [], children, plain = false 
           {title}
         </Text>
         {note ? (
-          <Text testID="heading-row-note" style={[layout.note, { color: panel.text, opacity: 0.75 }]}>{note}</Text>
+          <Text
+            testID="heading-row-note"
+            style={plain ? [layout.plainNote, { color: panel.secondary }] : [layout.note, { color: panel.text, opacity: 0.75 }]}
+          >
+            {note}
+          </Text>
         ) : null}
       </View>
       {children}
