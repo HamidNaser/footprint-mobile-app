@@ -5,12 +5,15 @@
  * top corners 20, padding 20, a 40 x 4 handle, at most 85% of the screen with the content
  * scrolling, and the person's 38 circle and name (18 bold) as its title. The backdrop and Android
  * Back both call `onClose` and nothing else (FR-017). Later tasks put the person's actions inside.
+ * 126 T009: the change-word step's field can sit in it, so the sheet rises with the keyboard on iOS
+ * (`KeyboardAvoidingView`, as SaveAudienceSheet) and its list keeps taps and adjusts its insets, as
+ * the Family host list does.
  *
  * Props: `visible`, `name`, `uri` (the photo, optional -- the same two the circle takes in
  * `NewPersonRow`; with no photo the circle shows initials), `onClose`, `children`.
  */
 import React from 'react';
-import { View, Text, Modal, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Modal, Pressable, ScrollView, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { makeStyles } from '../../theme/makeStyles';
 import { NewInitialsCircle } from '../../components/newLook/NewInitialsCircle';
@@ -26,7 +29,9 @@ export default function EveryoneActionsSheet({ visible, name, uri, onClose, chil
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
+      {/* 126 T009: the change-word field is in the sheet; on iOS the keyboard must not cover it or Ask
+          (as SaveAudienceSheet). */}
+      <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable
           testID="everyone-actions-sheet-backdrop"
           accessibilityRole="button"
@@ -43,10 +48,18 @@ export default function EveryoneActionsSheet({ visible, name, uri, onClose, chil
               <NewInitialsCircle name={name} uri={uri} size={38} />
               <Text style={styles.title} numberOfLines={1}>{name}</Text>
             </View>
-            <ScrollView style={styles.scroll} bounces={false}>{children}</ScrollView>
+            {/* The Family host list's keyboard settings: taps land with the keyboard up, the field stays above it. */}
+            <ScrollView
+              style={styles.scroll}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+            >
+              {children}
+            </ScrollView>
           </SafeAreaView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

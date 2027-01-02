@@ -125,8 +125,9 @@ function useRowParts(model) {
 /** 126 T009: the person's actions in the bottom sheet; drawn only while that person's are open. */
 function RowSheet({ person, parts }) {
   const sheet = parts.sheetOf(person);
+  if (!sheet) return null;
   return (
-    <EveryoneActionsSheet visible={!!sheet} name={person?.name} uri={person?.avatar ?? null} onClose={parts.close}>
+    <EveryoneActionsSheet visible name={person.name} uri={person.avatar ?? null} onClose={parts.close}>
       {sheet}
     </EveryoneActionsSheet>
   );

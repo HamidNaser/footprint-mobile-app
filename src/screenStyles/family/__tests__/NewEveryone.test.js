@@ -38,7 +38,10 @@ jest.mock('../../../services/FamilyService', () => ({
   getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
   getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(),
 }));
-jest.mock('../../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
+jest.mock('../../../services/RequestsService', () => ({
+  block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn(), proposeWord: jest.fn(), withdrawProposal: jest.fn(),
+}));
+jest.mock('../../../services/ProfileService', () => ({ deleteFamilyLink: jest.fn() }));
 
 import React from 'react';
 import { I18nManager, StyleSheet, Text } from 'react-native';
@@ -591,6 +594,89 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       await flush();
       expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
       expect(mockNav.navigate.mock.calls.length + mockNav.push.mock.calls.length).toBe(1);
+    });
+
+    // 126 T009 fix 1: walk through the other actions in the sheet (Independent Test).
+    it('Change my word: its steps are in the sheet, the own-word field keeps the keyboard settings; Ask, then Withdraw closes it', async () => {
+      const { proposeWord, withdrawProposal } = require('../../../services/RequestsService');
+      const { ScrollView } = require('react-native');
+      proposeWord.mockResolvedValue(undefined);
+      withdrawProposal.mockResolvedValue(undefined);
+      // A link with no word waiting, so today's word list shows.
+      findFamilyLink.mockImplementation(async (userId) => (userId === 'u-sarah' ? { id: 'l-sarah' } : null));
+      const root = await mount();
+      await openSheet(root, 'Sarah K.');
+      await act(async () => { inSheet(root, 'person-actions-row-changeWord').props.onPress(); });
+      await flush();
+      expect(hosts(sheetOf(root), 'inline-change-word')).toHaveLength(1);
+      expect(hosts(rowNamed(root, 'Sarah K.'), 'inline-change-word')).toHaveLength(0);
+      // "Something else": the field is in the sheet's list, which keeps taps and moves above the keyboard.
+      await act(async () => { inSheet(root, 'inline-word-option-else').props.onPress(); });
+      const field = hosts(sheetOf(root), 'inline-word-own')[0];
+      expect(field).toBeTruthy();
+      let scroll = field.parent;
+      while (scroll && scroll.type !== ScrollView) scroll = scroll.parent;
+      expect(scroll.props.keyboardShouldPersistTaps).toBe('handled');
+      expect(scroll.props.automaticallyAdjustKeyboardInsets).toBe(true);
+      // Today's word list: pick the first word and ask.
+      const first = sheetOf(root).findAll((n) => /^inline-word-option-/.test(n.props.testID || '') && typeof n.props.onPress === 'function'
+        && typeof n.type !== 'string')[0];
+      await act(async () => { first.props.onPress(); });
+      await act(async () => { inSheet(root, 'inline-word-ask').props.onPress(); });
+      await flush();
+      expect(proposeWord).toHaveBeenCalledTimes(1);
+      expect(proposeWord.mock.calls[0][0]).toBe('l-sarah');
+      expect(hosts(sheetOf(root), 'inline-word-waiting')).toHaveLength(1);
+      await act(async () => { inSheet(root, 'inline-word-withdraw').props.onPress(); });
+      await flush();
+      expect(withdrawProposal).toHaveBeenCalledWith('l-sarah', 'tok');
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+    });
+
+    it('Show family closes the sheet and goes where today goes (one navigation)', async () => {
+      getFamilyOf.mockResolvedValue({
+        status: 'ok', ownerUserId: 'u-sarah', ownerName: 'Sarah K. Naser', sharedAs: null, members: [],
+        branch: { branches: [] }, list: { families: [] }, people: { people: [] }, truncated: false,
+      });
+      const root = await mount();
+      await openSheet(root, 'Sarah K.');
+      await act(async () => { inSheet(root, 'person-actions-row-showFamily').props.onPress(); });
+      await flush();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+      expect(mockNav.navigate.mock.calls.length + mockNav.push.mock.calls.length).toBe(1);
+    });
+
+    it("View details for a person with no account: today's content in the sheet, and Close closes it", async () => {
+      const root = await mount();
+      await openSheet(root, 'Akram');
+      await act(async () => { inSheet(root, 'person-actions-row-viewDetails').props.onPress(); });
+      await flush();
+      const details = hosts(sheetOf(root), 'person-actions-details');
+      expect(details).toHaveLength(1);
+      expect(textOf(hosts(details[0], 'person-actions-details-recorded-by')[0])).toBe('Recorded by Hamid');
+      await act(async () => { inSheet(root, 'person-actions-details-close').props.onPress(); });
+      await flush();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+      expect(mockNav.navigate).not.toHaveBeenCalled();
+    });
+
+    it('Remove (End the connection): the same request, "Removed." in the sheet, and Done closes it with the follow-up', async () => {
+      const { deleteFamilyLink } = require('../../../services/ProfileService');
+      deleteFamilyLink.mockResolvedValue({ stillConnected: null });
+      const state = treeState();
+      useFamilyTree.mockReturnValue(state);
+      const root = await mount();
+      await openSheet(root, 'Sarah K.');
+      await act(async () => { inSheet(root, 'person-actions-row-removeFamily').props.onPress(); });
+      await act(async () => { inSheet(root, 'inline-remove-ended').props.onPress(); });
+      await flush();
+      expect(deleteFamilyLink).toHaveBeenCalledWith('tok', 'l-sarah', 'ended');
+      expect(hosts(sheetOf(root), 'inline-remove-done')).toHaveLength(1);
+      expect(state.refresh).not.toHaveBeenCalled();
+      await act(async () => { inSheet(root, 'inline-remove-done-button').props.onPress(); });
+      await flush();
+      expect(hosts(root, 'everyone-actions-sheet-modal')).toHaveLength(0);
+      expect(state.refresh).toHaveBeenCalledTimes(1);
     });
   });
 
