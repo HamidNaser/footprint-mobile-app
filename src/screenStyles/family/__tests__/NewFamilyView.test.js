@@ -240,16 +240,74 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
       expect(texts(tree)).not.toContain('Hamid Naser');
     });
 
-    it('Branch inset is 12 under 600 wide and 16 at 600 or more; Everyone stays 10', async () => {
+    // 111 T009 (rewritten from T007's "Branch inset is 12 under 600 wide and 16 at 600 or more;
+    // Everyone stays 10"): the tabs and toolbar sit at the Branch inset on both tabs (the approved
+    // regression-everyone picture); only the Everyone list keeps 10.
+    const listInset = () => {
+      const [list] = tree.root.findAll((n) => n.props.contentContainerStyle && typeof n.type !== 'string');
+      return Object.assign({}, ...[].concat(list.props.contentContainerStyle).flat(Infinity).filter(Boolean)).paddingHorizontal;
+    };
+    it('Branch inset is 12 under 600 wide and 16 at 600 or more, for the tabs, toolbar and list; Everyone\'s list stays 10', async () => {
       await mount();
       expect(flat(contentBox()).paddingHorizontal).toBe(12);
+      expect(listInset()).toBe(12);
       act(() => tree.unmount());
       dims.mockReturnValue({ width: 600, height: 800, scale: 2, fontScale: 1 });
       await mount();
       expect(flat(contentBox()).paddingHorizontal).toBe(16);
+      expect(listInset()).toBe(16);
       act(() => tree.unmount());
       await mount({ view: 'members' });
-      expect(flat(contentBox()).paddingHorizontal).toBe(10);
+      expect(listInset()).toBe(10);
+      expect(flat(contentBox()).paddingHorizontal).toBe(16);
+      act(() => tree.unmount());
+      dims.mockReturnValue({ width: 390, height: 800, scale: 2, fontScale: 1 });
+      await mount({ view: 'members' });
+      expect(flat(contentBox()).paddingHorizontal).toBe(12);
+      expect(listInset()).toBe(10);
+    });
+
+    it('the tabs and toolbar do not move when switching tabs', async () => {
+      await mount();
+      const before = flat(contentBox()).paddingHorizontal;
+      await press(tree.root.findAll((n) => n.props.testID === 'underline-tab-members' && typeof n.props.onPress === 'function')[0]);
+      await flush();
+      expect(flat(contentBox()).paddingHorizontal).toBe(before);
+    });
+
+    describe('while the style is still loading (111 T009 review fix)', () => {
+      const styleLoading = () => {
+        jest.spyOn(FamilyTreeStyleService, 'isLoaded').mockReturnValue(false);
+        jest.spyOn(FamilyTreeStyleService, 'load').mockReturnValue(new Promise(() => {}));
+      };
+      it('the family\'s own loading state still shows', async () => {
+        styleLoading();
+        useFamilyTree.mockReturnValue(treeState({ branchData: null, peopleData: null, isLoading: true }));
+        await mount();
+        expect(texts(tree)).toContain('Loading your family…');
+      });
+      it('the failed state still shows, and Try again still reads again', async () => {
+        styleLoading();
+        const state = treeState({ branchData: null, peopleData: null, error: new Error('down') });
+        useFamilyTree.mockReturnValue(state);
+        await mount();
+        expect(texts(tree)).toContain("Couldn't load your family");
+        await press(byLabel(tree, 'Try again'));
+        expect(state.refresh).toHaveBeenCalled();
+      });
+      it('only the Branch drawing waits: no households, groups or rows yet', async () => {
+        styleLoading();
+        useFamilyTree.mockReturnValue(treeState({
+          branchData: { branches: [HEAD], byWord: [{ id: 'n', name: 'Nadia Haddad', avatar: null }] },
+          unplacedData: [{ id: 'x1', name: 'Hand Made', addedByHand: true, ownerId: 'u-me', avatar: null }],
+        }));
+        await mount();
+        expect(tree.root.findAllByType(NewBranch)).toHaveLength(0);
+        expect(has(tree, 'new-by-word')).toBe(false);
+        expect(has(tree, 'unplaced-card')).toBe(false);
+        expect(has(tree, 'underline-tabs')).toBe(true);
+        expect(has(tree, 'heading-row')).toBe(true);
+      });
     });
 
     it('uses the large tabs and the plain "Your family" heading', async () => {

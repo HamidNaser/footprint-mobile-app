@@ -93,6 +93,10 @@ const layout = {
   // B keeps a clear edge the width of A's border, so the header, rows and tree sit where they do in A.
   frameB: { flex: 1, borderWidth: 0, padding: BRANCH_FRAME.border },
   separator: { height: 1, marginStart: BRANCH_FRAME.inset, marginEnd: BRANCH_FRAME.inset },
+  // 111 T009: a group below the tree starts after the tree gutter, so it lines up with the households.
+  groupA: { marginStart: BRANCH_FRAME.gutter, marginTop: BRANCH_FRAME.cardGap, borderRadius: BRANCH_FRAME.radius, borderWidth: BRANCH_FRAME.border },
+  groupB: { marginStart: BRANCH_FRAME.gutter, borderWidth: 0, padding: BRANCH_FRAME.border },
+  groupHeader: { justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'center' },
   titles: { flex: 1 },
   chevron: { alignItems: 'center', justifyContent: 'center' },
@@ -175,6 +179,47 @@ export function HouseholdFrame({ look = 'cards', separator = false, children }) 
     );
   }
   return <View testID="new-household-frame" style={[layout.frameA, { backgroundColor: surface, borderColor: border }]}>{children}</View>;
+}
+
+/**
+ * 111 T009 (FR-014): a group below the tree ("placed by a word", "not placed"), with no dot or line.
+ * It starts after the 16 tree gutter, so it lines up with the households, in the household frame of
+ * the chosen design: A a surface card (radius 12, 1pt neutral border, no shadow) 8 below the tree;
+ * B no card, border or fill, with a 1pt neutral hairline above it, inset 12 as the separators between
+ * households. An optional header (the household header's sizes: the title 17/22 semibold, its help
+ * line 12/16 secondary, padding 12 / 8), then the rows with a hairline between them, at the content
+ * inset. `rows` are `NewPersonRow branch` rows (or boxes holding one); `titleRole` is passed to the title.
+ */
+export function BranchGroup({ look = 'cards', testID, title, hint, titleRole, rows }) {
+  const { surface, border, hairline, text, secondary } = useBranchColours();
+  const sizes = useBranchSizes();
+  const list = (rows || []).filter(Boolean);
+  const frame = look === 'open'
+    ? layout.groupB
+    : [layout.groupA, { backgroundColor: surface, borderColor: border }];
+  return (
+    <View testID="new-branch-group" style={frame}>
+      {look === 'open' ? (
+        <View testID="new-branch-group-hairline" {...HIDDEN} style={[layout.separator, { backgroundColor: hairline }]} />
+      ) : null}
+      <View testID={testID}>
+        {title ? (
+          <View testID="new-branch-group-header" style={[layout.groupHeader, sizes.header]}>
+            <Text accessibilityRole={titleRole} style={[sizes.name, { color: text }]}>{title}</Text>
+            {hint ? <Text style={[sizes.count, { color: secondary }]}>{hint}</Text> : null}
+          </View>
+        ) : null}
+        <View style={layout.body}>
+          {list.map((row, i) => (
+            <React.Fragment key={row.key ?? i}>
+              {i > 0 || title ? <Rule /> : null}
+              {row}
+            </React.Fragment>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
 }
 
 /**

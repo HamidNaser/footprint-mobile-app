@@ -843,3 +843,161 @@ describe.each(['white', 'dark'])('New Branch in the screen (%s)', (look) => {
     expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-sarah');
   });
 });
+
+// 111 T009 (FR-014, US4-3, US4-4): the "placed by a word" group (people in the family not on the
+// father line, such as Nadia) and the "not placed" group stay below the tree, with no dot or line,
+// in the chosen design's frame (A card, B hairline above) and the Branch row, with today's words.
+describe.each(['white', 'dark'])('The groups below the tree (%s)', (colourLook) => {
+  const { FamilyTreeStyleService } = require('../familyTreeStyle');
+  let tree;
+  const colours = () => screenStyleColours(colourLook);
+  const NADIA = { id: 'nadia', name: 'Nadia Haddad', birthYear: 1955, addedByHand: true, avatar: null, linkedUserId: null };
+  const NOUR = { id: 'nour', name: 'Nour Awad', relationWord: 'cousin', birthYear: 1980, avatar: null, linkedUserId: 'u-nour' };
+  const ZAID = { id: 'zaid', name: 'Zaid Awad', birthYear: 1950, avatar: null, probable: { word: 'sister', viaName: 'Omar' } };
+  const UNPLACED = [
+    { id: 'x1', name: 'Hand Made', addedByHand: true, ownerId: 'u-me', avatar: null },
+    { id: 'x2', name: 'Has Account', hasAccount: true, linkedUserId: 'u-acc', avatar: null },
+  ];
+  const treeState = (over = {}) => ({
+    branchData: { branches: [{ ...ME, linksDown: true }, PARENTS], byWord: [NADIA, NOUR, ZAID] }, listData: { families: [] },
+    peopleData: { people: [] }, unplacedData: UNPLACED, truncated: false, isLoading: false, isLive: true, error: null,
+    refresh: jest.fn(), clearTree: jest.fn(), ...over,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLook = colourLook;
+    mockListeners = {};
+    mockNav = {
+      navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), popToTop: jest.fn(),
+      addListener: jest.fn((name, fn) => { mockListeners[name] = fn; return () => {}; }),
+      getState: () => ({ routes: [{ key: 'k-home', name: 'FamilyHome' }] }),
+    };
+    useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Hamid', lastName: 'Naser', name: 'Hamid Naser', avatarUrl: null }, accessToken: 'tok' });
+    useFamilyTree.mockReturnValue(treeState());
+    getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
+    findFamilyLink.mockResolvedValue(null);
+    getEveryone.mockResolvedValue([]);
+    getMemoryCounts.mockResolvedValue({});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => { act(() => tree?.unmount()); tree = null; jest.restoreAllMocks(); FamilyTreeStyleService.resetForTests(); });
+
+  const mount = async (design) => {
+    if (design === 'open') await FamilyTreeStyleService.save('u-me', 'open');
+    await act(async () => {
+      tree = renderer.create(
+        <FamilyViewProvider initialView="me">
+          <FamilyScreen navigation={mockNav} route={{ name: 'FamilyHome', key: 'k-home' }} newLook={NewFamilyView} />
+        </FamilyViewProvider>,
+      );
+    });
+    await act(async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); });
+    await measure(tree.root);
+    return tree.root;
+  };
+  const inside = (node, ancestor) => { for (let n = node; n; n = n.parent) if (n === ancestor) return true; return false; };
+  const groupOf = (node) => { let n = node; while (n && !(typeof n.type === 'string' && n.props.testID === 'new-branch-group')) n = n.parent; return n; };
+
+  describe.each([['A', 'cards'], ['B', 'open']])('design %s', (_name, design) => {
+    it('Nadia (placed by a word, not on the father line) is below the tree, in the group, with no dot or line', async () => {
+      const root = await mount(design);
+      const [branch] = hosts(root, 'new-branch');
+      const [byWord] = hosts(root, 'new-by-word');
+      expect(!!byWord).toBe(true);
+      const nadia = rowNamed(root, 'Nadia Haddad');
+      expect(!!nadia).toBe(true);
+      expect(inside(nadia, branch)).toBe(false);
+      expect(inside(nadia, byWord)).toBe(true);
+      // Below the tree: drawn after the last household.
+      const order = root.findAll((n) => typeof n.type === 'string' && ['new-household', 'new-by-word'].includes(n.props.testID));
+      expect(order[order.length - 1] === byWord).toBe(true);
+      ['new-branch-dot', 'new-branch-line', 'new-branch-gutter', 'new-branch-branch', 'new-branch-upright'].forEach((id) => {
+        expect(hosts(byWord, id)).toHaveLength(0);
+      });
+      expect(!!groupOf(nadia)).toBe(true);
+      // The Branch row: name 15/20 semibold; today's words, no "Born" invented.
+      expect(styleOf(hosts(nadia, 'new-person-name')[0])).toMatchObject({ fontSize: 15, lineHeight: 20, fontWeight: '600' });
+      expect(linesTextOf(nadia)).toBe('Born 1955 · Added by hand, no account');
+      expect(linesTextOf(rowNamed(root, 'Nour Awad'))).toBe('(cousin)');
+    });
+
+    it('one group for the people placed by a word, hairlines between its rows, the probable box (with its actions) inside it', async () => {
+      const root = await mount(design);
+      const [byWord] = hosts(root, 'new-by-word');
+      const groups = hosts(byWord, 'new-branch-group');
+      expect(groups).toHaveLength(1);
+      const rules = hosts(groups[0], 'new-branch-rule');
+      expect(rules).toHaveLength(2);
+      rules.forEach((r) => expect(styleOf(r).backgroundColor).toBe(colours().panel.line));
+      const [box] = hosts(groups[0], 'probable-box');
+      expect(!!box).toBe(true);
+      expect(hosts(box, 'probable-tick')).toHaveLength(1);
+      expect(hosts(box, 'probable-cross')).toHaveLength(1);
+      expect(texts(box)).toContain('Zaid, probably your sister?');
+      expect(texts(box)).toContain("Born 1950 · worked out from Omar's family");
+    });
+
+    it('the not-placed group is in the frame, below the tree, with its header and today\'s words', async () => {
+      const root = await mount(design);
+      const [card] = hosts(root, 'unplaced-card');
+      const group = groupOf(card);
+      expect(!!group).toBe(true);
+      expect(inside(card, hosts(root, 'new-branch')[0])).toBe(false);
+      const title = root.findAllByType(Text).find((n) => textOf(n) === 'Family, connection not known yet');
+      const hint = root.findAllByType(Text).find((n) => textOf(n) === 'You know they are family. Place them in the tree when you know how.');
+      expect(title.props.accessibilityRole).toBe('header');
+      expect(styleOf(title)).toMatchObject({ fontSize: 17, lineHeight: 22, fontWeight: '600', color: colours().panel.text });
+      expect(styleOf(hint)).toMatchObject({ fontSize: 12, lineHeight: 16, color: colours().panel.secondary });
+      expect(hosts(group, 'new-branch-rule')).toHaveLength(2);
+      const hand = rowNamed(root, 'Hand Made');
+      expect(styleOf(hosts(hand, 'new-person-name')[0]).fontSize).toBe(15);
+      expect(linesTextOf(hand)).toBe('Added by hand, no account');
+      expect(hosts(group, 'unplaced-place-x1')).toHaveLength(1);
+      expect(hosts(group, 'unplaced-place-x2')).toHaveLength(1);
+    });
+
+    it('each group lines up with the households: marginStart 16, the tree gutter', async () => {
+      const root = await mount(design);
+      const groups = hosts(root, 'new-branch-group');
+      expect(groups).toHaveLength(2);
+      groups.forEach((g) => expect(styleOf(g).marginStart).toBe(BRANCH_FRAME.gutter));
+      groups.forEach((g) => ['left', 'right', 'marginLeft', 'marginRight'].forEach((k) => expect(styleOf(g)[k]).toBeUndefined()));
+    });
+  });
+
+  it('A: each group is a surface card, radius 12, 1pt neutral border, no shadow, 8 above; no hairline above', async () => {
+    const root = await mount('cards');
+    hosts(root, 'new-branch-group').forEach((g) => {
+      expect(styleOf(g)).toMatchObject({
+        borderRadius: 12, borderWidth: 1, borderColor: colours().panel.line, backgroundColor: colours().panel.solid, marginTop: 8,
+      });
+      ['shadowOpacity', 'elevation'].forEach((k) => expect(styleOf(g)[k]).toBeUndefined());
+      expect(hosts(g, 'new-branch-group-hairline')).toHaveLength(0);
+    });
+    expect(hosts(root, 'frame-card')).toHaveLength(0);
+  });
+
+  it('B: no card, border or fill; a 1pt neutral hairline above each group, inset 12, hidden from screen readers', async () => {
+    const root = await mount('open');
+    hosts(root, 'new-branch-group').forEach((g) => {
+      const st = styleOf(g);
+      expect(st.borderWidth).toBe(0);
+      ['backgroundColor', 'borderColor', 'borderRadius', 'marginTop'].forEach((k) => expect(st[k]).toBeUndefined());
+      const [line] = hosts(g, 'new-branch-group-hairline');
+      expect(g.children[0].props.testID).toBe('new-branch-group-hairline');
+      expect(styleOf(line)).toEqual({ height: 1, marginStart: 12, marginEnd: 12, backgroundColor: colours().panel.line });
+      expect(line.props.importantForAccessibility).toBe('no-hide-descendants');
+    });
+    expect(hosts(root, 'frame-card')).toHaveLength(0);
+  });
+
+  it('A and B draw the same people and words in the groups', async () => {
+    let root = await mount('cards');
+    const a = [...hosts(root, 'new-by-word'), ...hosts(root, 'unplaced-card')].map((n) => texts(n));
+    act(() => tree.unmount());
+    root = await mount('open');
+    const b = [...hosts(root, 'new-by-word'), ...hosts(root, 'unplaced-card')].map((n) => texts(n));
+    expect(b).toEqual(a);
+  });
+});

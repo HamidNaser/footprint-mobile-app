@@ -42,7 +42,8 @@ const layout = {
   bodyContent: { paddingBottom: 16 },
 };
 
-// 111 T007: the Branch inset is BRANCH_FRAME.inset (12), or 16 on screens 600 or more wide; Everyone keeps 10.
+// 111 T007: the Branch inset is BRANCH_FRAME.inset (12), or 16 on screens 600 or more wide; Everyone's
+// list keeps 10. 111 T009: the tabs and toolbar sit at the Branch inset on both tabs, so they never move.
 const EVERYONE_INSET = 10;
 const WIDE_SCREEN = 600;
 const WIDE_INSET = 16;
@@ -55,18 +56,19 @@ export const branchInset = (width) => (width >= WIDE_SCREEN ? WIDE_INSET : BRANC
  */
 function BranchBody({ model }) {
   const look = useFamilyTreeStyle();
-  // No flash of another design: draw nothing until the pick is read.
-  if (look === null) return null;
   const { branchData, isLoading, error, refresh } = model.tree;
+  // 111 T009: the family's own states show as today, whatever the style.
   if (!branchData && isLoading) return <NewFamilyState text="Loading your family…" />;
   if (!branchData && error) return <NewFamilyState text="Couldn't load your family" onRetry={refresh} />;
+  // No flash of another design: the Branch drawing (households and the groups below) waits for the pick.
+  if (look === null) return null;
   const { unplacedData } = model.tree;
   const { onPlaceBox, onPlaceAccount, linkMissing } = model.extras;
   const { wordTarget, onWordClose } = model.menu;
   return (
     <>
       <NewBranch model={model} look={look} />
-      <NewByWord model={model} />
+      <NewByWord model={model} look={look} />
       {model.who.isFamilyOf ? null : (
         <NewUnplaced
           people={unplacedData}
@@ -76,6 +78,7 @@ function BranchBody({ model }) {
           linkMissing={linkMissing}
           wordTarget={wordTarget}
           onWordClose={onWordClose}
+          look={look}
         />
       )}
     </>
@@ -100,8 +103,8 @@ export default function NewFamilyView({ model }) {
   const waiting = extras.waitingCount > 0 ? extras.waitingCount : null;
   const inlineActions = useInlineActionsState(model);
   const { width } = useWindowDimensions();
-  const inset = activeId === 'me' ? branchInset(width) : EVERYONE_INSET;
-  const sideInset = { paddingHorizontal: inset };
+  const headerInset = { paddingHorizontal: branchInset(width) };
+  const listInset = { paddingHorizontal: activeId === 'me' ? branchInset(width) : EVERYONE_INSET };
 
   const actions = [
     { label: 'Add a relative', platformTarget: true, iconSize: 20, renderIcon: (p) => <AddRelativeIcon {...p} />, onPress: extras.openAddRelative },
@@ -112,7 +115,7 @@ export default function NewFamilyView({ model }) {
   return (
     <NewPage testID="new-family">
       <NewHeader title="Family" />
-      <View style={[layout.content, sideInset]}>
+      <View style={[layout.content, headerInset]}>
         <View style={layout.tabsGap}>
           <UnderlineTabs large tabs={TABS} activeId={activeId} onChange={tab.setActiveView} />
         </View>
@@ -132,7 +135,7 @@ export default function NewFamilyView({ model }) {
       </View>
       <ScrollView
         style={layout.body}
-        contentContainerStyle={[layout.bodyContent, sideInset]}
+        contentContainerStyle={[layout.bodyContent, listInset]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
