@@ -720,3 +720,165 @@ describe.each(['white', 'dark'])('111 edge states and carried-over fixes (%s)', 
     });
   });
 });
+
+// 111 T013 (FR-022, FR-024, SC-006, US3-3 to US3-5): a pick in Settings applies at once to a mounted
+// Family screen, without a remount or a new download, keeping the open households, the tab and the
+// scroll view; it survives a reload from storage; Light/Dark never changes the design.
+describe('111 T013: a pick applies at once and survives a reload', () => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  const { ScrollView } = require('react-native');
+  const ME = {
+    id: 'me', name: 'Hamid Naser', birthYear: 1994, avatar: null, linkedUserId: 'u-me', isMe: true,
+    spouse: { id: 'sp', name: 'Sarah Naser', gender: 'female', avatar: null, linkedUserId: 'u-sarah' },
+    children: [{ id: 'c1', name: 'Zain Naser', avatar: null, linkedUserId: 'u-zain' }], linksDown: true,
+  };
+  const DAD = {
+    id: 'dad', name: 'Mahmoud Awad', birthYear: 1960, avatar: null, linkedUserId: 'u-dad',
+    spouse: null, children: [{ id: 'sis', name: 'Rana Awad', avatar: null, linkedUserId: 'u-rana' }], linksDown: false,
+  };
+  const toggles = () => tree.root.findAll((n) => n.props.testID === 'new-household-toggle' && typeof n.props.onPress === 'function' && typeof n.type !== 'string');
+  const expanded = () => toggles().map((t) => t.props.accessibilityState.expanded);
+  const branch = () => tree.root.findByType(NewBranch);
+  const scrollView = () => tree.root.findByType(ScrollView);
+  const screen = () => tree.root.findByType(FamilyScreen);
+  const tabSelected = (id) => hostsById(tree, `underline-tab-${id}`)[0].props.accessibilityState.selected;
+  // Frames: A draws each household as a card (radius 12), B draws none.
+  const frameRadii = () => hostsById(tree, 'new-household-frame').map((h) => Object.assign({}, ...[].concat(h.props.style).flat(Infinity).filter(Boolean)).borderRadius);
+  let store;
+  let state;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLook = 'white';
+    mockWaiting.count = null;
+    mockNav = {
+      navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), popToTop: jest.fn(),
+      addListener: jest.fn(() => () => {}), getState: () => ({ routes: [{ key: 'k-home', name: 'FamilyHome' }] }),
+    };
+    useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Hamid', lastName: 'Naser', name: 'Hamid Naser', avatarUrl: null }, accessToken: 'tok' });
+    state = treeState({ branchData: { branches: [ME, DAD] } });
+    useFamilyTree.mockReturnValue(state);
+    getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
+    findFamilyLink.mockResolvedValue(null);
+    getEveryone.mockResolvedValue([]);
+    getMemoryCounts.mockResolvedValue({});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    // A real store behind the AsyncStorage mock, so a reload reads what was saved.
+    store = {};
+    AsyncStorage.getItem.mockImplementation(async (k) => (k in store ? store[k] : null));
+    AsyncStorage.setItem.mockImplementation(async (k, v) => { store[k] = v; });
+    FamilyTreeStyleService.resetForTests();
+  });
+  afterEach(() => {
+    act(() => tree?.unmount());
+    jest.restoreAllMocks();
+    AsyncStorage.getItem.mockImplementation(async () => null);
+    AsyncStorage.setItem.mockImplementation(async () => undefined);
+    FamilyTreeStyleService.resetForTests();
+  });
+
+  it('a save redraws the mounted Branch in B at once: same instances, no remount, no new request', async () => {
+    await mount();
+    expect(branch().props.look).toBe('cards');
+    const before = { branch: branch(), scroll: scrollView(), screen: screen(), tabs: tree.root.findByType(UnderlineTabs) };
+    const counts = {
+      access: getFamilyAccess.mock.calls.length, everyone: getEveryone.mock.calls.length,
+      of: getFamilyOf.mock.calls.length, offers: getFamilyOffers.mock.calls.length,
+    };
+
+    await act(async () => { await FamilyTreeStyleService.save('u-me', 'open'); });
+    await flush();
+
+    expect(branch().props.look).toBe('open');
+    // The same component instances: nothing was remounted (no key change, no new screen).
+    expect(branch()).toBe(before.branch);
+    expect(scrollView()).toBe(before.scroll);
+    expect(screen()).toBe(before.screen);
+    expect(tree.root.findByType(UnderlineTabs)).toBe(before.tabs);
+    // No new download: the tree is not refreshed or cleared, and no service is asked again.
+    expect(state.refresh).not.toHaveBeenCalled();
+    expect(state.clearTree).not.toHaveBeenCalled();
+    expect(clearFamilyTreeCache).not.toHaveBeenCalled();
+    expect(getFamilyAccess.mock.calls.length).toBe(counts.access);
+    expect(getEveryone.mock.calls.length).toBe(counts.everyone);
+    expect(getFamilyOf.mock.calls.length).toBe(counts.of);
+    expect(getFamilyOffers.mock.calls.length).toBe(counts.offers);
+  });
+
+  it('keeps which households are open, the Branch tab and the scroll view across the switch', async () => {
+    await mount();
+    expect(expanded()).toEqual([true, false]);
+    await press(toggles()[1]);
+    await press(toggles()[0]);
+    expect(expanded()).toEqual([false, true]);
+    const scroll = scrollView();
+
+    await act(async () => { await FamilyTreeStyleService.save('u-me', 'open'); });
+    await flush();
+
+    expect(branch().props.look).toBe('open');
+    expect(expanded()).toEqual([false, true]);
+    expect(tabSelected('me')).toBe(true);
+    expect(tabSelected('members')).toBe(false);
+    expect(scrollView()).toBe(scroll);
+  });
+
+  it('the frame changes on screen: A cards before, no cards after', async () => {
+    await mount();
+    expect(frameRadii()).toHaveLength(2);
+    expect(frameRadii().every((r) => r === 12)).toBe(true);
+    await act(async () => { await FamilyTreeStyleService.save('u-me', 'open'); });
+    await flush();
+    expect(frameRadii()).toHaveLength(2);
+    expect(frameRadii().some((r) => r === 12)).toBe(false);
+    expect(hostsById(tree, 'new-household-separator')).toHaveLength(1);
+  });
+
+  it('after a reload (the pick read again from storage) B is still drawn', async () => {
+    await FamilyTreeStyleService.save('u-me', 'open');
+    expect(JSON.parse(store['@footprint/family_tree_style'])).toEqual({ 'u-me': 'open' });
+    // The app is closed and opened again: the service forgets everything and reads storage.
+    FamilyTreeStyleService.resetForTests();
+    expect(FamilyTreeStyleService.isLoaded()).toBe(false);
+    await mount();
+    expect(AsyncStorage.getItem).toHaveBeenCalledWith('@footprint/family_tree_style');
+    expect(branch().props.look).toBe('open');
+  });
+
+  it.each([['unknown', { 'u-me': 'tree' }], ['retired', { 'u-me': 'classic' }], ['another account only', { 'u-other': 'open' }]])(
+    'a stored %s value reads as A, the same on every read',
+    async (_name, saved) => {
+      store['@footprint/family_tree_style'] = JSON.stringify(saved);
+      await mount();
+      expect(branch().props.look).toBe('cards');
+      act(() => tree.unmount());
+      FamilyTreeStyleService.resetForTests();
+      await mount();
+      expect(branch().props.look).toBe('cards');
+    },
+  );
+
+  it.each(['cards', 'open'])('changing Light/Dark keeps design %s', async (design) => {
+    if (design === 'open') await FamilyTreeStyleService.save('u-me', 'open');
+    const setItemsBefore = AsyncStorage.setItem.mock.calls.length;
+    await mount();
+    const mounted = branch();
+    expect(mounted.props.look).toBe(design);
+    for (const look of ['dark', 'white', 'dark']) {
+      mockLook = look;
+      await act(async () => {
+        tree.update(
+          <FamilyViewProvider initialView="me">
+            <FamilyScreen navigation={mockNav} route={{ name: 'FamilyHome', key: 'k-home' }} newLook={NewFamilyView} />
+          </FamilyViewProvider>,
+        );
+      });
+      await flush();
+      expect(branch().props.look).toBe(design);
+      expect(branch()).toBe(mounted);
+    }
+    // Light/Dark never writes the pick.
+    expect(AsyncStorage.setItem.mock.calls.length).toBe(setItemsBefore);
+    expect(FamilyTreeStyleService.get('u-me')).toBe(design);
+  });
+});

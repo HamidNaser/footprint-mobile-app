@@ -512,7 +512,7 @@ describe('111 T012: Family tree style beside the other screens (FR-019 to FR-021
     expect(any(tree, 'screen-styles-family-option-classic')).toBeUndefined();
     expect(any(tree, 'screen-styles-family-option-new')).toBeUndefined();
     expect(any(tree, 'screen-styles-family-in-use-new')).toBeUndefined();
-    // Only Home's Classic row says "Classic".
+    // "Classic" appears only on Home's row and Places' row; Family has none.
     expect(tree.root.findAll((n) => n.type === Text && textOf(n) === 'Classic')).toHaveLength(2); // Home and Places
   });
 
