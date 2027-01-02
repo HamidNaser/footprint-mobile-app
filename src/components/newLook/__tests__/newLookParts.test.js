@@ -1,6 +1,6 @@
 // 088 T007: the shared New parts (circle, person row, back header, icons). White and Dark.
 import React from 'react';
-import { Text, processColor } from 'react-native';
+import { Text, View, processColor } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import { screenStyleColours } from '../../../theme/screenStyleColours';
@@ -116,6 +116,16 @@ describe.each(['white', 'dark'])('shared New parts (%s)', (look) => {
       expect(flat(find(t, 'initials-circle').props.style)).toMatchObject({ width: 38, height: 38, backgroundColor: screenStyleColours(look).te.filledPill });
       const kid = branchRow({ small: true });
       expect(flat(find(kid, 'initials-circle').props.style)).toMatchObject({ width: 34, height: 34 });
+    });
+
+    // 111 T016 (approved pictures: a 3-line child is 70, adult rows 56 + 4): Branch rows pad 8 top and bottom;
+    // without `branch` the row keeps today's 6.
+    it('branch rows pad 8 top and bottom (with or without a tap); without branch today\'s 6', () => {
+      expect(flat(find(branchRow(), 'new-person-press').props.style)).toMatchObject({ paddingVertical: 8, paddingHorizontal: 8 });
+      const still = mount(<NewPersonRow branch name="Maya" lines={['1980']} />);
+      expect(flat(still.root.findByProps({ testID: 'new-person-row' }).findAllByType(View).find((v) => flat(v.props.style)?.minHeight === 56).props.style)).toMatchObject({ paddingVertical: 8 });
+      const plain = mount(<NewPersonRow name="Sarah" lines={['x']} onPress={() => {}} />);
+      expect(flat(find(plain, 'new-person-press').props.style)).toMatchObject({ paddingVertical: 6, paddingHorizontal: 8, minHeight: 44 });
     });
 
     it('name 15/20 semibold primary, wraps; second line 12.5/17 secondary with today\'s text', () => {

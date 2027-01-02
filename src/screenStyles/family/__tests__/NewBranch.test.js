@@ -46,6 +46,7 @@ import { Platform, StyleSheet, Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import NewBranch, { BRANCH_FRAME, useBranchSizes } from '../NewBranch';
+import { NewBranchEmpty } from '../NewBranch';
 import { NewPersonRow } from '../../../components/newLook/NewPersonRow';
 import { branchConnector } from '../../../theme/branchColours';
 import NewFamilyView from '../NewFamilyView';
@@ -244,6 +245,7 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
         chevron: 20,
         target: Platform.OS === 'android' ? 48 : 44,
         dot: 6,
+        dotCentre: 6,
         line: 1.25,
         childrenLabel: { fontSize: 12.5, lineHeight: 17, marginTop: 8, marginBottom: 4 },
         childGutter: 16,
@@ -292,6 +294,22 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
       root = await draw(makeModel({ tree: { branchData: { branches: [lone], byWord: [{ id: 'x', name: 'X' }] } } }));
       expect(texts(root)).not.toContain('No family recorded yet.');
     });
+
+    // 111 T016 (approved pictures edge-single / edge-empty): the note is 12.5/17 in the secondary colour, not 11 at 75%.
+    it('"No family recorded yet." is 12.5/17 secondary, centred, with no opacity (Branch and the loading draw alike)', async () => {
+      const stand = { id: 'u-me', name: 'Hamid Naser', avatar: null, birthYear: null, linkedUserId: 'u-me', isMe: true, spouse: null, children: [], linksDown: false };
+      const m = makeModel({ tree: { branchData: { branches: [] }, standInOwner: stand } });
+      const check = (root) => {
+        const note = root.findAllByType(Text).find((n) => textOf(n) === 'No family recorded yet.');
+        const st = styleOf(note);
+        expect(st).toMatchObject({ fontSize: 12.5, lineHeight: 17, textAlign: 'center', paddingVertical: 12, color: colours().panel.secondary });
+        expect(st.opacity).toBeUndefined();
+      };
+      check(await draw(m));
+      act(() => tree.unmount());
+      await act(async () => { tree = renderer.create(<NewBranchEmpty model={m} />); });
+      check(tree.root);
+    });
   });
 
   describe('the open card', () => {
@@ -327,6 +345,25 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
       expect(styleOf(label)).toEqual({
         fontSize: 12.5, lineHeight: 17, marginTop: 8, marginBottom: 4, paddingStart: 8, color: colours().panel.secondary,
       });
+    });
+
+    // 111 T016 (approved pictures: adult rows 60, rules 61 apart; Maya's open card 344): 4 under each
+    // adult row and 4 under the children list; the child rows themselves get nothing extra (Lina 56).
+    it('4 under each adult row and under the children list, none under a child row', async () => {
+      const root = await draw(makeModel());
+      const [first] = hosts(root, 'new-household');
+      const adults = hosts(first, 'new-branch-adult');
+      expect(adults).toHaveLength(2);
+      adults.forEach((a) => {
+        expect(styleOf(a)).toEqual({ paddingBottom: 4 });
+        expect(hosts(a, 'new-person-row')).toHaveLength(1);
+      });
+      expect(styleOf(hosts(first, 'new-branch-children')[0])).toMatchObject({ paddingStart: 20, paddingBottom: 4 });
+      hosts(first, 'new-branch-child').forEach((c) => expect(styleOf(c)?.paddingBottom).toBeUndefined());
+      // A one-person household: its only row has the 4 too.
+      act(() => tree.unmount());
+      const lone = await draw(makeModel({ tree: { branchData: { branches: [{ ...ME, spouse: null, children: [], linksDown: false }] } } }));
+      expect(hosts(lone, 'new-branch-adult').map(styleOf)).toEqual([{ paddingBottom: 4 }]);
     });
 
     it('every second-line form: years, "(wife) · Born Y", "(husband)", "with X", "Added by hand, no account"', async () => {
@@ -426,16 +463,16 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
       await measure(root);
       const connector = branchConnector(look);
       const [list] = hosts(root, 'new-branch-children');
-      // The nested gutter: the list is padded 24 (the 8 to the content inset plus the 16 gutter), so
-      // each child's circle starts 32 in (its row pads 8).
-      expect(styleOf(list)).toMatchObject({ paddingStart: 24 });
+      // 111 T016 (approved pictures): the circle is 32 from the household's inner edge, 16 after the
+      // upright (the 16 nested gutter): the list is padded 20 inside the body's 4, and its row pads 8.
+      expect(styleOf(list)).toMatchObject({ paddingStart: 20 });
       expect(hosts(root, 'new-branch-child')).toHaveLength(n);
       const branches = hosts(root, 'new-branch-branch');
       expect(branches).toHaveLength(n);
       branches.forEach((b, i) => {
-        // From the upright (4 into the gutter: 12) to 3 short of the circle at 32: 17 long, at the child's centre.
+        // From the upright (12 in the body: 16 from the edge) to 3 short of the circle (28 in the body): 13 long, at the child's centre.
         expect(styleOf(b)).toEqual({
-          position: 'absolute', start: 12, width: 17, height: 1.25, top: i * CHILD_STEP + CHILD_ROW / 2 - 0.625, backgroundColor: connector,
+          position: 'absolute', start: 12, width: 13, height: 1.25, top: i * CHILD_STEP + CHILD_ROW / 2 - 0.625, backgroundColor: connector,
         });
       });
       const uprights = hosts(root, 'new-branch-upright');
@@ -486,16 +523,16 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
       const households = hosts(root, 'new-household');
       households.forEach((h) => {
         const [dot] = hosts(h, 'new-branch-dot');
-        // In the row's 16 gutter, centred; level with the header's measured centre (1 + 60 / 2).
+        // 111 T016: centred 6 from the gutter start (the approved pictures); level with the header's measured centre (1 + 60 / 2).
         expect(styleOf(dot)).toEqual({
-          position: 'absolute', start: 5, width: 6, height: 6, borderRadius: 3, top: HEADER.y + HEADER.height / 2 - 3, backgroundColor: colours().panel.accent,
+          position: 'absolute', start: 3, width: 6, height: 6, borderRadius: 3, top: HEADER.y + HEADER.height / 2 - 3, backgroundColor: colours().panel.accent,
         });
         expect(styleOf(hosts(h, 'new-branch-gutter')[0])).toMatchObject({ width: 16 });
       });
       const lines = hosts(root, 'new-branch-line');
       expect(lines).toHaveLength(1);
       expect(styleOf(lines[0])).toEqual({
-        position: 'absolute', start: 7.375, width: 1.25, top: centre(0), height: centre(1) - centre(0), backgroundColor: branchConnector(look),
+        position: 'absolute', start: 5.375, width: 1.25, top: centre(0), height: centre(1) - centre(0), backgroundColor: branchConnector(look),
       });
       expect(lines[0].props.testID).toBe('new-branch-line');
     });
@@ -690,13 +727,15 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
       expect(hosts(root, 'new-household-separator')).toHaveLength(0);
     });
 
-    it('the insets are as in A: the frame keeps a 1pt clear edge in place of the border, so the header and rows sit where they do in A', async () => {
+    // 111 T016: rewritten from "the insets are as in A: the frame keeps a 1pt clear edge in place of
+    // the border" (padding 1): the approved B picture is header + hairline (closed 61), with no clear edge.
+    it('B has no clear edge: no padding on the household frame or the group, as the approved B picture', async () => {
       const root = await drawB();
-      const a = hosts(root, 'new-household-frame').map(styleOf)[0];
       await redrawAs('open');
-      const b = hosts(root, 'new-household-frame').map(styleOf)[0];
-      expect(a.borderWidth + (a.padding ?? 0)).toBe(b.borderWidth + b.padding);
-      expect(b.padding).toBe(1);
+      hosts(root, 'new-household-frame').map(styleOf).forEach((b) => {
+        expect(b.borderWidth).toBe(0);
+        ['padding', 'paddingHorizontal', 'paddingVertical', 'paddingTop', 'paddingBottom', 'paddingStart', 'paddingEnd'].forEach((k) => expect(b[k]).toBeUndefined());
+      });
     });
 
     it('pressing a header in B uses today\'s feedback only: no pressed style, no scale', async () => {
@@ -992,6 +1031,15 @@ describe.each(['white', 'dark'])('The groups below the tree (%s)', (colourLook) 
       expect(line.props.importantForAccessibility).toBe('no-hide-descendants');
     });
     expect(hosts(root, 'frame-card')).toHaveLength(0);
+  });
+
+  // 111 T016: the approved B picture has no 1pt clear edge round a group either.
+  it('B: a group has no clear-edge padding', async () => {
+    const root = await mount('open');
+    hosts(root, 'new-branch-group').forEach((g) => {
+      const st = styleOf(g);
+      ['padding', 'paddingHorizontal', 'paddingVertical', 'paddingTop', 'paddingBottom', 'paddingStart', 'paddingEnd'].forEach((k) => expect(st[k]).toBeUndefined());
+    });
   });
 
   it('A and B draw the same people and words in the groups', async () => {

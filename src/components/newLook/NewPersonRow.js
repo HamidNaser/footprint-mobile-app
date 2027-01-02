@@ -10,7 +10,8 @@
  * 111 T005: `branch` (optional) draws the Branch tab's sizes: min 56 high; circle 38 (34 when `small`, the
  * existing child signal) as photo or white initials on a solid accent circle, 8 after it; name 15/20
  * semibold and second line 12.5/17 secondary, both wrapping and never cut; star and dots 20 visible,
- * each in its own 44 (iOS) / 48 (Android) column; inline actions padded 8. Absent, nothing changes.
+ * each in its own 44 (iOS) / 48 (Android) column; padded 8 top and bottom (111 T016); inline actions padded 8.
+ * Absent, nothing changes.
  */
 import React, { cloneElement, isValidElement } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
@@ -20,7 +21,8 @@ import { NewInitialsCircle } from './NewInitialsCircle';
 import { ChevronRightIcon, VerticalDotsIcon } from './icons';
 
 const branchLayout = {
-  main: { minHeight: 56, gap: 8 },
+  // 111 T016: 8 top and bottom, as the approved pictures (a 3-line child row is 70); without `branch`, today's 6.
+  main: { minHeight: 56, gap: 8, paddingVertical: 8 },
   name: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   second: { fontSize: 12.5, lineHeight: 17 },
   actions: { paddingStart: 8, paddingEnd: 8 },

@@ -12,19 +12,21 @@
  *   inset 12: under the header, between the adults, before "Children · N".
  * - Frame B (111 T008, FR-018): no card, border or fill; households sit on the page with no gap, a
  *   1pt neutral hairline inset 12 between them (never across the tree gutter, none after the last).
- *   Everything else, the tree included, is A's.
- * - Rows: `NewPersonRow branch` (children `small`). Second lines, stars, dots and taps are today's.
- * - Tree (FR-010): a 6 dot in the full accent at each header's centre, in a 16 gutter at the start
+ *   Everything else, the tree included, is A's. 111 T016: no clear edge in place of A's border, as the
+ *   approved B picture (a closed household is header + hairline, 61), so B's content sits 1pt from A's.
+ * - Rows: `NewPersonRow branch` (children `small`), 4 under each adult row and under the children list
+ *   (111 T016, the approved pictures: adult rows 60). Second lines, stars, dots and taps are today's.
+ * - Tree (FR-010): a 6 dot in the full accent at each header's centre, centred 6 from the start of a 16 gutter at the start
  *   of the household; one 1.25 line in the connector (the accent blended over the page, computed in
  *   `src/theme/branchColours`) from dot to dot, only where the household `linksDown`, never below
  *   the last; one household is a dot only.
  * - Children (FR-012): "Children · N" 12.5/17 secondary, 8 above and 4 below; a 1.25 upright 4 into
- *   a 16 nested gutter, ending at the last child's centre, with a branch to each child's circle
- *   stopping 3 short of it.
+ *   the content (16 from the household's edge), ending at the last child's centre, then the 16 nested
+ *   gutter to each child's circle (32 from the edge), with a branch to it stopping 3 short.
  * - Every tree position comes from `onLayout` (no fixed heights): until measured a dot or branch is
  *   drawn unseen (opacity 0) and a line is not drawn. Tree pieces take no touches and are hidden
  *   from screen readers. Logical start/end only, so everything mirrors in right-to-left.
- * - "No family recorded yet." when you are alone, as today.
+ * - "No family recorded yet." when you are alone, as today, 12.5/17 secondary (the approved pictures).
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
@@ -69,6 +71,8 @@ export function useBranchSizes() {
     chevron: 20,
     target,
     dot: 6,
+    // 111 T016: the dot and line centre, from the gutter's start (the approved pictures).
+    dotCentre: 6,
     line: 1.25,
     childrenLabel: { fontSize: 12.5, lineHeight: 17, marginTop: 8, marginBottom: 4 },
     childGutter: 16,
@@ -90,22 +94,24 @@ const layout = {
   gutter: { width: BRANCH_FRAME.gutter },
   tree: { position: 'absolute', top: 0, bottom: 0, start: 0, width: BRANCH_FRAME.gutter },
   frameA: { flex: 1, borderRadius: BRANCH_FRAME.radius, borderWidth: BRANCH_FRAME.border },
-  // B keeps a clear edge the width of A's border, so the header, rows and tree sit where they do in A.
-  frameB: { flex: 1, borderWidth: 0, padding: BRANCH_FRAME.border },
+  // 111 T016: B has no clear edge in place of A's border (the approved B picture: header + hairline).
+  frameB: { flex: 1, borderWidth: 0 },
   separator: { height: 1, marginStart: BRANCH_FRAME.inset, marginEnd: BRANCH_FRAME.inset },
   // 111 T009: a group below the tree starts after the tree gutter, so it lines up with the households.
   groupA: { marginStart: BRANCH_FRAME.gutter, marginTop: BRANCH_FRAME.cardGap, borderRadius: BRANCH_FRAME.radius, borderWidth: BRANCH_FRAME.border },
-  groupB: { marginStart: BRANCH_FRAME.gutter, borderWidth: 0, padding: BRANCH_FRAME.border },
+  groupB: { marginStart: BRANCH_FRAME.gutter, borderWidth: 0 },
   groupHeader: { justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'center' },
   titles: { flex: 1 },
   chevron: { alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: BODY_PAD },
+  // 111 T016: 4 under each adult row and under the children list (the approved pictures).
+  adult: { paddingBottom: 4 },
   rule: { height: 1, marginStart: ROW_PAD, marginEnd: ROW_PAD },
   childrenLabel: { paddingStart: ROW_PAD },
   childActions: { paddingStart: ROW_PAD, paddingEnd: ROW_PAD },
   childLines: { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 },
-  hint: { fontSize: 11, opacity: 0.75, textAlign: 'center', paddingVertical: 12 },
+  hint: { fontSize: 12.5, lineHeight: 17, textAlign: 'center', paddingVertical: 12 },
 };
 
 // The star's own touch area, at least 44 (a stable object, so the star is not redrawn needlessly);
@@ -232,10 +238,11 @@ function Children({ list }) {
   const sizes = useBranchSizes();
   const [items, setItem] = useMeasures();
   const [rows, setRow] = useMeasures();
-  // In the list's own coordinates: 8 to the content inset, then the 16 gutter; the rows pad 8 more.
-  const listPad = ROW_PAD + sizes.childGutter;
+  // In the body's coordinates (the household's edge plus 4): the upright 4 into the content (12), the
+  // circle the 16 nested gutter after it (28, so 32 from the edge); the rows pad 8, so the list pads 20.
   const uprightAt = ROW_PAD + sizes.uprightInset;
-  const circleAt = listPad + ROW_PAD;
+  const circleAt = uprightAt + sizes.childGutter;
+  const listPad = circleAt - ROW_PAD;
   const branchLength = circleAt - sizes.branchGap - uprightAt;
   // Kept per child (its key), not per position, so a child that moves keeps its own measure.
   const centreOf = (key) => (items[key] && rows[key] ? items[key].y + rows[key].height / 2 : null);
@@ -246,7 +253,7 @@ function Children({ list }) {
       <Text testID="new-branch-children-label" style={[sizes.childrenLabel, layout.childrenLabel, { color: secondary }]}>
         {`Children · ${list.length}`}
       </Text>
-      <View testID="new-branch-children" style={{ paddingStart: listPad }}>
+      <View testID="new-branch-children" style={{ paddingStart: listPad, paddingBottom: layout.adult.paddingBottom }}>
         {list.map(({ key, row, actions }) => (
           <View key={key} testID="new-branch-child-item" onLayout={(e) => setItem(key, { y: e.nativeEvent.layout.y })}>
             <View testID="new-branch-child" onLayout={(e) => setRow(key, { height: e.nativeEvent.layout.height })}>
@@ -295,18 +302,22 @@ function HouseholdBody({ household, model, rowProps }) {
   return (
     <View testID="new-household-body" style={layout.body}>
       <Rule />
-      <NewPersonRow
-        {...rowProps(head, model.people.onChainCardPress, household.key)}
-        branch
-        lines={linesOf(head, { years: yearsLine(head) })}
-      />
+      <View testID="new-branch-adult" style={layout.adult}>
+        <NewPersonRow
+          {...rowProps(head, model.people.onChainCardPress, household.key)}
+          branch
+          lines={linesOf(head, { years: yearsLine(head) })}
+        />
+      </View>
       {spouse ? <Rule /> : null}
       {spouse ? (
-        <NewPersonRow
-          {...rowProps(spouse, model.people.onMemberPress, household.key)}
-          branch
-          lines={linesOf(spouse, { role: spouseRole(spouse), years: yearsOf(spouse) })}
-        />
+        <View testID="new-branch-adult" style={layout.adult}>
+          <NewPersonRow
+            {...rowProps(spouse, model.people.onMemberPress, household.key)}
+            branch
+            lines={linesOf(spouse, { role: spouseRole(spouse), years: yearsOf(spouse) })}
+          />
+        </View>
       ) : null}
       {children.length > 0 ? <Rule /> : null}
       {children.length > 0 ? <Children list={list} /> : null}
@@ -360,16 +371,15 @@ function ownerIsAlone(model, branches) {
 
 /** Drawn while the tree style is still loading: only the empty state, never a household (no flash of A). */
 export function NewBranchEmpty({ model }) {
-  const { panel } = useFrameColours();
+  const { secondary } = useBranchColours();
   return ownerIsAlone(model, branchesOf(model)) ? (
     <View testID="new-branch">
-      <Text style={[layout.hint, { color: panel.text }]}>No family recorded yet.</Text>
+      <Text style={[layout.hint, { color: secondary }]}>No family recorded yet.</Text>
     </View>
   ) : null;
 }
 
 export default function NewBranch({ model, look = 'cards' }) {
-  const { panel } = useFrameColours();
   const { dot, connector, secondary } = useBranchColours();
   const sizes = useBranchSizes();
   const { branchData, standInOwner } = model.tree;
@@ -428,7 +438,7 @@ export default function NewBranch({ model, look = 'cards' }) {
           testID="new-branch-line"
           {...HIDDEN}
           style={{
-            position: 'absolute', start: BRANCH_FRAME.gutter / 2 - sizes.line / 2, width: sizes.line, top: from, height: to - from, backgroundColor: connector,
+            position: 'absolute', start: sizes.dotCentre - sizes.line / 2, width: sizes.line, top: from, height: to - from, backgroundColor: connector,
           }}
         />,
       );
@@ -452,7 +462,7 @@ export default function NewBranch({ model, look = 'cards' }) {
                 {...HIDDEN}
                 style={[
                   {
-                    position: 'absolute', start: BRANCH_FRAME.gutter / 2 - sizes.dot / 2, width: sizes.dot, height: sizes.dot,
+                    position: 'absolute', start: sizes.dotCentre - sizes.dot / 2, width: sizes.dot, height: sizes.dot,
                     borderRadius: sizes.dot / 2, top: (centre ?? 0) - sizes.dot / 2, backgroundColor: dot,
                   },
                   centre == null ? UNSEEN : null,
@@ -474,7 +484,7 @@ export default function NewBranch({ model, look = 'cards' }) {
       {/* After the households, so the line is drawn above the gap between cards. */}
       {lines.length > 0 ? <View testID="new-branch-tree" style={layout.tree} {...HIDDEN}>{lines}</View> : null}
       {ownerAlone ? (
-        <Text style={[layout.hint, { color: panel.text }]}>No family recorded yet.</Text>
+        <Text style={[layout.hint, { color: secondary }]}>No family recorded yet.</Text>
       ) : null}
     </View>
   );
