@@ -779,6 +779,67 @@ describe('the premium Journal footer (102 T020)', () => {
     expect(findPressableByTextIn(row(tree, 'c2'), 'Reply')).toBeDefined();
   });
 
+  // 110 T003 (FR-009; research R2): with `journalFooter` AND Home's `likeSummary`, the Journal's
+  // one-row footer is drawn, fed by Home's like summary.
+  describe('with Home\'s likeSummary too (110 T003)', () => {
+    const SUMMARY = { likes: 12, likedByMe: false };
+    const count = (tree, value) => tree.root.findAll((n) => n.type === 'Text' && [].concat(n.props.children).join('') === value)[0];
+
+    it('draws the Journal row: count, comment count and arrow on the left, Gallery, heart, comment on the right', async () => {
+      const tree = await collapsed({ likeSummary: SUMMARY, commentsCount: 4, journalFooter: { ...FOOT, onOpenGallery: jest.fn() } });
+      expect(count(tree, '12')).toBeDefined();
+      expect(count(tree, '4')).toBeDefined();
+      expect(icons(tree, 'chevron-down')).toHaveLength(1);
+      expect(named(tree, 'Open gallery')).toBeDefined();
+      expect(named(tree, 'Heart')).toBeDefined();
+      expect(named(tree, 'Comments')).toBeDefined();
+      expect(allText(tree)).not.toContain('reactions');
+    });
+
+    it('hides zero counts and the Gallery without photos or video', async () => {
+      const tree = await collapsed({ likeSummary: { likes: 0, likedByMe: false } });
+      expect(count(tree, '0')).toBeUndefined();
+      expect(icons(tree, 'chevron-down')).toHaveLength(0);
+      expect(named(tree, 'Open gallery')).toBeUndefined();
+      expect(named(tree, 'Heart')).toBeDefined();
+      expect(named(tree, 'Comments')).toBeDefined();
+    });
+
+    it('takes "liked by me" from the like summary: named for removing, filled heart, tap removes it, long press opens the picker', async () => {
+      const onReact = jest.fn();
+      const tree = await collapsed({ likeSummary: { likes: 3, likedByMe: true }, onReact });
+      const heart = named(tree, 'Remove heart');
+      expect(heart).toBeDefined();
+      expect(typeof heart.props.onLongPress).toBe('function');
+      expect(iconsIn(heart, 'heart')).toHaveLength(1);
+      await act(async () => { heart.props.onPress(); });
+      expect(onReact).toHaveBeenCalledWith(null);
+    });
+
+    it('tapping the heart when not liked reacts with heart; the comment button toggles', async () => {
+      const onReact = jest.fn();
+      const onToggleExpand = jest.fn();
+      const tree = await mount({ isExpanded: false, journalFooter: FOOT, likeSummary: SUMMARY, onReact, onToggleExpand });
+      await act(async () => { named(tree, 'Heart').props.onPress(); });
+      expect(onReact).toHaveBeenCalledWith('heart');
+      await act(async () => { named(tree, 'Comments').props.onPress(); });
+      expect(onToggleExpand).toHaveBeenCalledTimes(1);
+    });
+
+    it('comments are added through onSubmitComment', async () => {
+      CommentsApi.getComments.mockResolvedValue([]);
+      const onSubmitComment = jest.fn().mockResolvedValue({ id: 'n1', author: { id: ME, name: 'Mira Sample' }, text: 'Hi', createdAt: Date.now() });
+      const tree = await mount({ journalFooter: FOOT, likeSummary: SUMMARY, onSubmitComment, entryId: 'entry-1', currentUserId: ME });
+      const input = tree.root.findAll((n) => n.type === 'TextInput')[0];
+      await act(async () => { input.props.onChangeText('Hi'); });
+      const send = tree.root.findAll((n) => typeof n.props.onPress === 'function' && /send|post/i.test(String(n.props.accessibilityLabel || n.props.testID || '')))[0];
+      expect(send).toBeDefined();
+      await act(async () => { send.props.onPress(); });
+      await flush();
+      expect(onSubmitComment).toHaveBeenCalledWith('Hi');
+    });
+  });
+
   it('without journalFooter the row is today\'s: no names on the heart and comment, no Gallery icon', async () => {
     const tree = await mount({ reactions: REACTIONS, isExpanded: false });
     expect(named(tree, 'Open gallery')).toBeUndefined();

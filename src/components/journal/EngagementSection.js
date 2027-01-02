@@ -444,7 +444,7 @@ export const EngagementSection = memo(({
     <View style={styles.container}>
       {/* 086 final review (FR-039, FR-044): with `likeSummary`, the New Home row -- heart and
           comment icons first, then "N reactions" at 11, named buttons that reach 44. */}
-      {likeSummary ? (
+      {likeSummary && !journalFooter ? (
         <View style={styles.collapsedView}>
           {!readOnly && (
             <>
@@ -583,6 +583,9 @@ export const EngagementSection = memo(({
               <Text style={styles.actionEmoji}>
                 {getReactionByKey(userReaction)?.emoji || '❤️'}
               </Text>
+            ) : likeSummary?.likedByMe ? (
+              // 110 T003: Home's like summary has no emoji, so a liked memory shows the filled heart.
+              <Ionicons name="heart" size={20} color={primaryColor} />
             ) : (
               <Ionicons name="heart-outline" size={20} color={footIcon} />
             )}
